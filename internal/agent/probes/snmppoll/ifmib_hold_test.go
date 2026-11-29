@@ -154,3 +154,44 @@ func TestRetainRecentlySeen_HoldsACollapsedInterfaceTableOnce(t *testing.T) {
 		t.Fatalf("the same read twice is real: %d ports, want 1", got)
 	}
 }
+
+// walkRecorder records the order of the table walks of a sweep.
+type walkRecorder struct {
+	*fakeClient
+	order []string
+}
+
+func (w *walkRecorder) WalkRaw(base string) ([]snmpRawBind, error) {
+	w.order = append(w.order, base)
+	return w.fakeClient.WalkRaw(base)
+}
+
+// TestSweep_ReadsTheInventoryBeforeTheLargeTables checks the interface and
+// address tables are read before LLDP, CDP and the routing table, so a
+// sweep that spends its budget on a large table keeps the interfaces.
+func TestSweep_ReadsTheInventoryBeforeTheLargeTables(t *testing.T) {
+	rec := &walkRecorder{fakeClient: &fakeClient{walkRawResult: map[string][]snmpRawBind{
+		oidSysNameBase: {{OID: oidSysName, Value: []byte("sw1")}},
+		ifName:         {{OID: ifName + ".1", Value: []byte("Gi0/1")}},
+	}}}
+	s := newEntitySource(&config{Target: "192.0.2.10", TopologyInterval: time.Minute}, testLogger(t))
+	s.sweep(rec, time.Unix(1780272000, 0))
+
+	pos := func(base string) int {
+		for i, b := range rec.order {
+			if b == base {
+				return i
+			}
+		}
+		t.Fatalf("%s was not walked; order: %v", base, rec.order)
+		return -1
+	}
+	for _, late := range []string{lldpLocBase, cdpCacheEntry, ipCidrRouteEntry} {
+		if pos(ifName) > pos(late) {
+			t.Errorf("ifName walked after %s; order: %v", late, rec.order)
+		}
+	}
+	if pos(oidSysNameBase) > pos(ifName) {
+		t.Errorf("a small read must come before the interface table; order: %v", rec.order)
+	}
+}

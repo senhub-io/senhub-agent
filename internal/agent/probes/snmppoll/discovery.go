@@ -457,6 +457,22 @@ func (p *snmppollProbe) pollDiscoveredDevice(ctx context.Context, d discoveredDe
 
 	partial := false
 
+	ifaces, skippedWalks, err := collectInterfaces(client)
+	if len(skippedWalks) > 0 {
+		p.moduleLogger.Debug().Str("target", d.MgmtIP).Strs("skipped_walks", skippedWalks).Msg("discovery topology: optional ifTable walks failed")
+	}
+	if err != nil {
+		p.moduleLogger.Debug().Err(err).Str("target", d.MgmtIP).Msg("discovery topology: ifTable walk failed")
+		ifaces = nil
+		partial = true
+	}
+	addrs, err := collectIPAddrs(client)
+	if err != nil {
+		p.moduleLogger.Debug().Err(err).Str("target", d.MgmtIP).Msg("discovery topology: ipAddrTable walk failed")
+		addrs = nil
+		partial = true
+	}
+	// The inventory above is read first, as in the target sweep.
 	topo, err := collectLLDP(client)
 	if err != nil {
 		p.moduleLogger.Debug().Err(err).Str("target", d.MgmtIP).Msg("discovery topology: LLDP walk failed")
@@ -473,21 +489,6 @@ func (p *snmppollProbe) pollDiscoveredDevice(ctx context.Context, d discoveredDe
 	if err != nil {
 		p.moduleLogger.Debug().Err(err).Str("target", d.MgmtIP).Msg("discovery topology: routing walk failed")
 		routes = nil
-		partial = true
-	}
-	ifaces, skippedWalks, err := collectInterfaces(client)
-	if len(skippedWalks) > 0 {
-		p.moduleLogger.Debug().Str("target", d.MgmtIP).Strs("skipped_walks", skippedWalks).Msg("discovery topology: optional ifTable walks failed")
-	}
-	if err != nil {
-		p.moduleLogger.Debug().Err(err).Str("target", d.MgmtIP).Msg("discovery topology: ifTable walk failed")
-		ifaces = nil
-		partial = true
-	}
-	addrs, err := collectIPAddrs(client)
-	if err != nil {
-		p.moduleLogger.Debug().Err(err).Str("target", d.MgmtIP).Msg("discovery topology: ipAddrTable walk failed")
-		addrs = nil
 		partial = true
 	}
 

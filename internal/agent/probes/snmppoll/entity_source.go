@@ -701,32 +701,10 @@ func (s *snmpEntitySource) maybeSweep(client snmpClient, now time.Time) {
 // ifIndex→ifName map for the metric collector's correlation tags.
 func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult, bool) {
 	partial := false
-	topo, err := collectLLDP(client)
-	if err != nil {
-		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
-			Msg("LLDP walk failed; emitting device without neighbours")
-		s.walkFailures.add("lldp")
-		partial = true
-		topo = lldpTopology{}
-	}
-	// A failed CDP walk asserts nothing: replaying the previous rows would
-	// report links this sweep did not see.
-	if cdp, err := collectCDP(client); err != nil {
-		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
-			Msg("CDP walk failed; emitting device without CDP links")
-		s.walkFailures.add("cdp")
-		partial = true
-	} else {
-		topo.CDP = cdp
-	}
-	routes, err := collectRoutes(client)
-	if err != nil {
-		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
-			Msg("routing walk failed; emitting device without routes")
-		s.walkFailures.add("routes")
-		partial = true
-		routes = nil
-	}
+	// A small read first: the sweep client takes a device whose first read
+	// times out for silent, and the interface table, now read first, is
+	// the read most likely to time out on a large device.
+	_, _ = client.WalkRaw(oidSysNameBase)
 	ifaces, skippedWalks, err := collectInterfaces(client)
 	if len(skippedWalks) > 0 {
 		s.moduleLogger.Debug().Str("target", s.cfg.Target).Strs("skipped_walks", skippedWalks).
@@ -765,6 +743,35 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 		s.walkFailures.add("ipaddr")
 		partial = true
 		addrs = nil
+	}
+	// The inventory above is read first: the walks below can be large (a
+	// full routing table), and a sweep that spends its budget on them must
+	// not leave the device without its interfaces.
+	topo, err := collectLLDP(client)
+	if err != nil {
+		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
+			Msg("LLDP walk failed; emitting device without neighbours")
+		s.walkFailures.add("lldp")
+		partial = true
+		topo = lldpTopology{}
+	}
+	// A failed CDP walk asserts nothing: replaying the previous rows would
+	// report links this sweep did not see.
+	if cdp, err := collectCDP(client); err != nil {
+		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
+			Msg("CDP walk failed; emitting device without CDP links")
+		s.walkFailures.add("cdp")
+		partial = true
+	} else {
+		topo.CDP = cdp
+	}
+	routes, err := collectRoutes(client)
+	if err != nil {
+		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
+			Msg("routing walk failed; emitting device without routes")
+		s.walkFailures.add("routes")
+		partial = true
+		routes = nil
 	}
 	self := readSelfIdentity(client, s.cfg.Target, topo.Local)
 
