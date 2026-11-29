@@ -152,16 +152,17 @@ const NeighborLiveness = 24 * time.Hour
 // attribute a fact to its method. Names are aligned with the Toise team; an
 // entity that leaves Scope empty rides the generic entities scope.
 const (
-	ScopeSNMPLLDP  = "senhub-agent/snmp-lldp"  // reserved: LLDP neighbours are no longer built as devices
-	ScopeSNMPRoute = "senhub-agent/snmp-route" // device routing table (network.route)
-	ScopeSNMPIFMIB = "senhub-agent/snmp-ifmib" // device + IF-MIB ports/addresses
-	ScopeSNMPFDB   = "senhub-agent/snmp-fdb"   // MACs a device learned in its bridge forwarding table (network.neighbor)
-	ScopeSNMPARP   = "senhub-agent/snmp-arp"   // MACs known to a device only from its ARP table (network.neighbor)
-	ScopeHostRoute = "senhub-agent/host-route" // host kernel routing table
-	ScopeHostARP   = "senhub-agent/host-arp"   // host ARP/NDP neighbour inventory
-	ScopeHostSvc   = "senhub-agent/host-svc"   // host listening-service inventory
-	ScopeHostIface = "senhub-agent/host-iface" // host interface/address inventory
-	ScopeHostDep   = "senhub-agent/host-dep"   // host outbound dependency flows
+	ScopeSNMPLLDP     = "senhub-agent/snmp-lldp"     // reserved: LLDP neighbours are no longer built as devices
+	ScopeSNMPRoute    = "senhub-agent/snmp-route"    // device routing table (network.route)
+	ScopeSNMPIFMIB    = "senhub-agent/snmp-ifmib"    // device + IF-MIB ports/addresses
+	ScopeSNMPFDB      = "senhub-agent/snmp-fdb"      // MACs a device learned in its bridge forwarding table (network.neighbor)
+	ScopeSNMPARP      = "senhub-agent/snmp-arp"      // MACs known to a device only from its ARP table (network.neighbor)
+	ScopeHostRoute    = "senhub-agent/host-route"    // host kernel routing table
+	ScopeHostARP      = "senhub-agent/host-arp"      // host ARP/NDP neighbour inventory
+	ScopeHostSvc      = "senhub-agent/host-svc"      // host listening-service inventory
+	ScopeHostIface    = "senhub-agent/host-iface"    // host interface/address inventory
+	ScopeHostDep      = "senhub-agent/host-dep"      // host outbound dependency flows
+	ScopeHostSoftware = "senhub-agent/host-software" // host installed-software inventory
 )
 
 // Relationship is one embedded outgoing edge: its type plus the exact identity
