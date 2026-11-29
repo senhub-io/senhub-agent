@@ -269,6 +269,12 @@ alias LicenseRefusal = senhub-agent.go/internal/agent/services/extension.License
   field Reason string
   method (*senhub-agent.go/internal/agent/services/extension.LicenseRefusal) Error() string
   method (*senhub-agent.go/internal/agent/services/extension.LicenseRefusal) Unwrap() error
+alias ManagedFields = senhub-agent.go/internal/agent/services/extension.ManagedFields
+  field Added bool
+  field Open []string
+  field Set []string
+  field Type string
+  method Locked(field string) bool
 alias ManagedProbe = senhub-agent.go/internal/agent/services/extension.ManagedProbe
   field Enabled bool
   field Interval int
@@ -313,6 +319,7 @@ func Register(e senhub-agent.go/probesdk/extension.Extension)
 alias Service = senhub-agent.go/internal/agent/services/extension.Service
   imethod Shutdown(ctx context.Context) error
   imethod Start(ctx context.Context) error
+func SetManagedFieldsSource(fn func() map[string]senhub-agent.go/probesdk/extension.ManagedFields) (restore func())
 alias UpdateDirective = senhub-agent.go/internal/agent/services/extension.UpdateDirective
   field AllowDowngrade bool
   field Auto bool

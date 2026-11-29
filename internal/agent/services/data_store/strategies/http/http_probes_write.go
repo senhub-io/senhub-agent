@@ -11,6 +11,7 @@ import (
 
 	"senhub-agent.go/internal/agent/probes/spec"
 	"senhub-agent.go/internal/agent/services/configuration"
+	"senhub-agent.go/internal/agent/services/extension"
 	"senhub-agent.go/internal/agent/services/governance"
 )
 
@@ -48,6 +49,11 @@ func (h *HTTPSyncStrategy) handleProbeCreate(w http.ResponseWriter, r *http.Requ
 	}
 	req, ok := h.decodeProbeWrite(w, r)
 	if !ok {
+		return
+	}
+	// A probe the fleet server created already holds this name.
+	if mf, managed := extension.ManagedFieldsFor(req.Name); managed && mf.Added {
+		writeManagedFieldLocked(w, "/managed_probes/"+escapeJSONPointerToken(req.Name))
 		return
 	}
 	ps, warnings, ok := h.checkProbeWrite(w, req, nil)
@@ -103,6 +109,20 @@ func (h *HTTPSyncStrategy) handleProbeUpdate(w http.ResponseWriter, r *http.Requ
 			}
 		}
 	}
+	if mf, managed := extension.ManagedFieldsFor(name); managed {
+		kept := map[string]bool{}
+		if ps, has := spec.For(existing.Type); has {
+			for _, sp := range ps.SecretPaths() {
+				kept[sp] = true
+			}
+		}
+		cur := probeFields{Type: existing.Type, Enabled: existing.Enabled, Params: existing.Params}
+		next := probeFields{Type: req.Type, Enabled: req.Enabled, Params: req.Params, Kept: kept}
+		if path := lockedProbeChange(name, mf, cur, next); path != "" {
+			writeManagedFieldLocked(w, path)
+			return
+		}
+	}
 	// A body that says nothing about enabled asks for a params-only
 	// edit: it must not bring back a probe the operator disabled.
 	if req.Enabled == nil && found {
@@ -129,6 +149,12 @@ func (h *HTTPSyncStrategy) handleProbeDelete(w http.ResponseWriter, r *http.Requ
 	}
 	name := mux.Vars(r)["name"]
 	if refuseEnvProbe(w, name) {
+		return
+	}
+	// The fleet server manages this probe: removing its local file would
+	// pull the probe from under it.
+	if _, managed := extension.ManagedFieldsFor(name); managed {
+		writeManagedFieldLocked(w, "/managed_probes/"+escapeJSONPointerToken(name))
 		return
 	}
 	path, err := configuration.DeleteProbeFragment(h.agentConfig.GetConfigPath(), name)
