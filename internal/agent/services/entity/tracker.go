@@ -127,6 +127,9 @@ func (t *Tracker) Reconcile(current []Event, now time.Time, reasons map[string]s
 		if t.refresh > 0 && !changed && !gridDue {
 			continue // unchanged before the next grid slot: suppressed heartbeat
 		}
+		if !changed && ev.Entity != nil && ev.Entity.ConfirmEvery > 0 && now.Sub(p.at) < ev.Entity.ConfirmEvery-t.refresh/4 {
+			continue // unchanged and confirmed recently enough for its own cadence
+		}
 		t.publish(ev)
 		t.pub[k] = published{hash: h, at: now}
 		if t.grid.IsZero() {

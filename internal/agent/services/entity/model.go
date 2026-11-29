@@ -131,6 +131,11 @@ type Entity struct {
 	// for it, and the consumer retires it when the announced interval runs
 	// out. Outside identity and change hashing.
 	RetireByExpiry bool
+	// ConfirmEvery, when set, spaces the re-emission of an unchanged state:
+	// the tracker re-publishes it on a grid slot only once this long has
+	// passed since it last published it. A change is still published at
+	// once. Outside identity and change hashing.
+	ConfirmEvery time.Duration
 }
 
 // NeighborLiveness is the interval announced on a neighbour read from a
