@@ -85,6 +85,9 @@ type discoveredState struct {
 	obs    entity.Observation
 	at     time.Time
 	misses int
+	// ifaceHeld is set once a run was held for an interface table that
+	// collapsed; the next run that reads the same accepts it.
+	ifaceHeld bool
 }
 
 // discoveredTopologyResult is one polled device's observation plus whether
@@ -339,6 +342,18 @@ func (p *snmppollProbe) retainRecentlySeen(fresh map[string]discoveredTopologyRe
 		p.discovered = map[string]*discoveredState{}
 	}
 	for id, res := range fresh {
+		if prev, ok := p.discovered[id]; ok {
+			// An interface table that suddenly lost most of its rows was
+			// most likely read incompletely: keep the previous view for
+			// one run rather than retract the ports it no longer lists.
+			if ifTableCollapsed(countInterfaceEntities(prev.obs), countInterfaceEntities(res.obs), nil) && !prev.ifaceHeld {
+				prev.ifaceHeld = true
+				prev.at = time.Now()
+				prev.misses = 0
+				continue
+			}
+			prev.ifaceHeld = false
+		}
 		if prev, ok := p.discovered[id]; ok && res.partial && p.entitySource != nil {
 			// A partial poll could not read some tables, so entities missing
 			// from it left unobserved, not removed as if they were seen gone.
@@ -741,4 +756,16 @@ func idMergeKey(id map[string]any) string {
 		b.WriteByte(';')
 	}
 	return b.String()
+}
+
+// countInterfaceEntities counts the network.interface entities of an
+// observation.
+func countInterfaceEntities(obs entity.Observation) int {
+	n := 0
+	for _, e := range obs.Entities {
+		if e.Type == entityTypeNetworkInterface {
+			n++
+		}
+	}
+	return n
 }

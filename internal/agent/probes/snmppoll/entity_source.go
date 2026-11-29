@@ -229,6 +229,10 @@ type snmpEntitySource struct {
 	cdpUnresolved atomic.Int64
 	// walkFailures counts failed topology walks per table.
 	walkFailures walkFailures
+
+	// ifaceHoldUsed is set once a sweep was held for an interface table
+	// that collapsed; the next sweep that reads the same accepts it.
+	ifaceHoldUsed bool
 	// holdReleaseLogged keeps the end-of-hold warning to one per outage; a
 	// successful sweep clears it.
 	holdReleaseLogged atomic.Bool
@@ -295,7 +299,10 @@ type sweepResult struct {
 	self deviceIdentity
 	// identityHeld marks a sweep refused because an incomplete identity
 	// resolved an id other than the established one.
-	identityHeld  bool
+	identityHeld bool
+
+	// ifaceHeld marks a sweep refused because its interface table collapsed.
+	ifaceHeld     bool
 	topo          lldpTopology
 	routes        []routeRow
 	routesOmitted int
@@ -634,6 +641,9 @@ func (s *snmpEntitySource) maybeSweep(client snmpClient, now time.Time) {
 		}
 		known := s.deviceID
 		s.mu.Unlock()
+		if res.ifaceHeld {
+			return
+		}
 		if res.identityHeld {
 			s.moduleLogger.Warn().Str("target", s.cfg.Target).Str("device_id", known).
 				Str("incomplete_id", res.deviceID).Dur("retry_in", delay).
@@ -722,6 +732,25 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 		s.moduleLogger.Debug().Str("target", s.cfg.Target).Strs("skipped_walks", skippedWalks).
 			Msg("optional ifTable walks failed")
 	}
+	s.mu.Lock()
+	prevIfaces, holdUsed := len(s.cache.ifaces), s.ifaceHoldUsed
+	s.mu.Unlock()
+	if ifTableCollapsed(prevIfaces, len(ifaces), err) {
+		if err == nil {
+			s.walkFailures.add("ifmib")
+		}
+		if !holdUsed {
+			s.mu.Lock()
+			s.ifaceHoldUsed = true
+			s.mu.Unlock()
+			s.moduleLogger.Warn().Str("target", s.cfg.Target).Int("previous", prevIfaces).Int("read", len(ifaces)).
+				Msg("interface table read far fewer rows than the last sweep; keeping the previous snapshot for one sweep")
+			return sweepResult{ifaceHeld: true}, false
+		}
+	}
+	s.mu.Lock()
+	s.ifaceHoldUsed = false
+	s.mu.Unlock()
 	if err != nil {
 		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
 			Msg("ifTable walk failed; emitting device without interfaces")

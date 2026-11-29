@@ -2,6 +2,8 @@
 
 Nothing released yet since 0.7.1. Changes land here as they are merged.
 
+- **SNMP topology: an incomplete interface read no longer removes a device's ports.** When the interface table of a polled or discovered device came back truncated, or its walk failed, the sweep took what it read as the whole table: the missing ports were removed from the map, then recreated at the next sweep, with every link on them. A table that suddenly loses more than half its rows, or does not read, is now held for one sweep and the previous view kept; the same read on the next sweep is accepted as a real change. Each such read counts in `senhub.snmp.topology.walk_failures{table="ifmib"}`.
+
 - **SNMP topology: Cisco CDP links reach the map.** `snmp_poll` now reads the CDP neighbour table beside LLDP, so a segment where only CDP runs is drawn. A CDP neighbour is linked once the agent polls that device too, matched by serial, `sysName` or management address and by port name, and only when the match is unique; its management address seeds the discovery crawl meanwhile. A neighbour not yet matched marks its local interface `senhub.link.peer_state = unread` and is counted by `senhub.snmp.cdp.unresolved`. A link LLDP already reports is not drawn twice.
 
 - **SNMP topology: failed table reads are counted.** `senhub.snmp.topology.walk_failures` counts, per target and per table (`lldp`, `cdp`, `routes`, `ifmib`, `ipaddr`, `fdb`, `arp`), the topology walks that failed since the agent started. A failed LLDP or CDP walk leaves the device without those links until the next successful read, so this counter shows how often that happens.
