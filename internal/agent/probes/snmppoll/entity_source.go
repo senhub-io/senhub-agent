@@ -227,6 +227,8 @@ type snmpEntitySource struct {
 	identityCollisions atomic.Uint64
 	// cdpUnresolved is how many CDP neighbours the last sweep left unlinked.
 	cdpUnresolved atomic.Int64
+	// walkFailures counts failed topology walks per table.
+	walkFailures walkFailures
 	// holdReleaseLogged keeps the end-of-hold warning to one per outage; a
 	// successful sweep clears it.
 	holdReleaseLogged atomic.Bool
@@ -693,6 +695,7 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 	if err != nil {
 		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
 			Msg("LLDP walk failed; emitting device without neighbours")
+		s.walkFailures.add("lldp")
 		partial = true
 		topo = lldpTopology{}
 	}
@@ -701,6 +704,7 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 	if cdp, err := collectCDP(client); err != nil {
 		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
 			Msg("CDP walk failed; emitting device without CDP links")
+		s.walkFailures.add("cdp")
 		partial = true
 	} else {
 		topo.CDP = cdp
@@ -709,6 +713,7 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 	if err != nil {
 		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
 			Msg("routing walk failed; emitting device without routes")
+		s.walkFailures.add("routes")
 		partial = true
 		routes = nil
 	}
@@ -720,6 +725,7 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 	if err != nil {
 		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
 			Msg("ifTable walk failed; emitting device without interfaces")
+		s.walkFailures.add("ifmib")
 		partial = true
 		ifaces = nil
 	}
@@ -727,6 +733,7 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 	if err != nil {
 		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
 			Msg("ipAddrTable walk failed; emitting device without addresses")
+		s.walkFailures.add("ipaddr")
 		partial = true
 		addrs = nil
 	}
@@ -809,6 +816,7 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 			s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
 				Int("kept_rows", len(prevFDB)).
 				Msg("bridge FDB walk failed; keeping the previous rows")
+			s.walkFailures.add("fdb")
 			fdbs = prevFDB
 		}
 		arps, err = collectARP(client)
@@ -816,6 +824,7 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 			s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
 				Int("kept_rows", len(prevARP)).
 				Msg("ARP walk failed; keeping the previous rows")
+			s.walkFailures.add("arp")
 			arps = prevARP
 		}
 	}
@@ -1609,12 +1618,14 @@ func (s *snmpEntitySource) discoveredL2Rows(deviceID string, client snmpClient) 
 	} else {
 		s.moduleLogger.Debug().Err(err).Str("device", deviceID).Int("kept_rows", len(prev.fdb)).
 			Msg("bridge FDB walk failed; keeping the previous rows")
+		s.walkFailures.add("fdb")
 	}
 	if arps, err := collectARP(client); err == nil {
 		next.arp = arps
 	} else {
 		s.moduleLogger.Debug().Err(err).Str("device", deviceID).Int("kept_rows", len(prev.arp)).
 			Msg("ARP walk failed; keeping the previous rows")
+		s.walkFailures.add("arp")
 	}
 	s.discL2Mu.Lock()
 	if s.discL2 == nil {
@@ -2214,4 +2225,9 @@ func (s *snmpEntitySource) appendCDP(obs *entity.Observation, selfID string, cdp
 // CDPUnresolved is how many CDP neighbours the last sweep left unlinked.
 func (s *snmpEntitySource) CDPUnresolved() int64 {
 	return s.cdpUnresolved.Load()
+}
+
+// WalkFailures returns the failed topology walks per table since the start.
+func (s *snmpEntitySource) WalkFailures() map[string]uint64 {
+	return s.walkFailures.snapshot()
 }
