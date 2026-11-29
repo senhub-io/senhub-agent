@@ -2,6 +2,7 @@
 
 Nothing released yet since 0.7.1. Changes land here as they are merged.
 
+- **OpAMP (Enterprise): the catalogue marks target parameters.** Each parameter of the probe catalogue the agent publishes now carries `target: true` when it says where the probe connects (host, address, port, URL, connection string). A fleet server uses it to refuse, before sending, a setting the agent would reject.
 - **SNMP topology: an incomplete interface read no longer removes a device's ports.** When the interface table of a polled or discovered device came back truncated, or its walk failed, the sweep took what it read as the whole table: the missing ports were removed from the map, then recreated at the next sweep, with every link on them. A table that suddenly loses more than half its rows, or does not read, is now held for one sweep and the previous view kept; the same read on the next sweep is accepted as a real change. Each such read counts in `senhub.snmp.topology.walk_failures{table="ifmib"}`.
 
 - **SNMP topology: the interfaces are read before the large tables.** A topology sweep has a time budget; past it, the remaining walks are skipped. The interface table was read after LLDP, CDP and the routing table, so a device with a large routing table could come out of a sweep with no interfaces at all. The sweep now reads the interfaces and addresses first, after one small read that shows the device answers.

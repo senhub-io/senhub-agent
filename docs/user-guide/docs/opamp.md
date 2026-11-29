@@ -58,7 +58,7 @@ The local file wins. A probe disabled locally stays disabled. Every change is ve
 
 ## Managed probes (v2)
 
-The agent publishes its catalogue of probe types and parameters. The server can only create types in that catalogue. `exec` is never in the catalogue unless the operator lists it in `opamp.overlay.managed_probe_types`. When that list is set, only its types can be managed. Managed outputs are not supported in this version.
+The agent publishes its catalogue of probe types and parameters. Each parameter carries its type, whether it is required, whether it is a secret, and `target: true` when it says where the probe connects (a host, an address, a port, a URL). The server can only create types in that catalogue. `exec` is never in the catalogue unless the operator lists it in `opamp.overlay.managed_probe_types`. When that list is set, only its types can be managed. Managed outputs are not supported in this version.
 
 ## Auto-update pause (v2)
 
