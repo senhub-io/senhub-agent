@@ -78,3 +78,17 @@ func TestWriteManagedFieldLocked(t *testing.T) {
 		t.Errorf("unexpected error message: %q", body.Error)
 	}
 }
+
+func TestLockedProbeChangeNestedBlock(t *testing.T) {
+	mf := extension.ManagedFields{Set: []string{"params.auth"}}
+	cur := probeFields{Params: map[string]interface{}{"auth": map[string]interface{}{"user": "u", "port": 1, "password": "${secret:pg.auth.password}"}}}
+	kept := map[string]bool{"auth.password": true}
+	same := probeFields{Params: map[string]interface{}{"auth": map[string]interface{}{"user": "u", "port": float64(1)}}, Kept: kept}
+	if got := lockedProbeChange("pg", mf, cur, same); got != "" {
+		t.Errorf("a block resent without its kept secret and with JSON numbers must pass, got %q", got)
+	}
+	changed := probeFields{Params: map[string]interface{}{"auth": map[string]interface{}{"user": "other", "port": 1}}, Kept: kept}
+	if got := lockedProbeChange("pg", mf, cur, changed); got != "/managed_probes/pg/params/auth" {
+		t.Errorf("a changed value inside a locked block must be refused, got %q", got)
+	}
+}

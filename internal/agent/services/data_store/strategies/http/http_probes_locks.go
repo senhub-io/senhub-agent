@@ -63,13 +63,57 @@ func paramChanged(k string, cur, next probeFields) bool {
 	if !inNext {
 		return inCur && !next.Kept[k]
 	}
-	return !inCur || !valuesEqual(nv, cv)
+	if !inCur {
+		return true
+	}
+	return !valuesEqual(withKeptNested(k, nv, cv, next.Kept), cv)
+}
+
+// withKeptNested copies into a block the nested values the writer keeps
+// from the stored file (a secret at "<k>.<path>"), so a block resent
+// without its stored secret compares equal to the stored one.
+func withKeptNested(k string, next, cur interface{}, kept map[string]bool) interface{} {
+	nm, ok := next.(map[string]interface{})
+	if !ok {
+		return next
+	}
+	cm, _ := cur.(map[string]interface{})
+	out := make(map[string]interface{}, len(nm))
+	for key, v := range nm {
+		out[key] = withKeptNested(k+"."+key, v, cm[key], kept)
+	}
+	for key, v := range cm {
+		if _, has := out[key]; !has && kept[k+"."+key] {
+			out[key] = v
+		}
+	}
+	return out
 }
 
 // valuesEqual compares two param values, treating integers and floats of
 // the same value as equal.
 func valuesEqual(a, b interface{}) bool {
-	return reflect.DeepEqual(normalizeNumber(a), normalizeNumber(b))
+	return reflect.DeepEqual(normalizeValue(a), normalizeValue(b))
+}
+
+// normalizeValue normalizes numbers at any depth, so a block decoded from
+// JSON (float64) equals the same block read from YAML (int).
+func normalizeValue(v interface{}) interface{} {
+	switch t := v.(type) {
+	case map[string]interface{}:
+		out := make(map[string]interface{}, len(t))
+		for k, x := range t {
+			out[k] = normalizeValue(x)
+		}
+		return out
+	case []interface{}:
+		out := make([]interface{}, len(t))
+		for i, x := range t {
+			out[i] = normalizeValue(x)
+		}
+		return out
+	}
+	return normalizeNumber(v)
 }
 
 // normalizeNumber turns integer values into float64 so that int, int64
