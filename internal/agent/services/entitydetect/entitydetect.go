@@ -20,6 +20,7 @@ import (
 	"net"
 	"os"
 	"reflect"
+	"runtime"
 	"sync"
 	"time"
 
@@ -32,6 +33,7 @@ import (
 	"senhub-agent.go/internal/agent/services/entity/hostiface"
 	"senhub-agent.go/internal/agent/services/entity/hostnet"
 	"senhub-agent.go/internal/agent/services/entity/hostsvc"
+	"senhub-agent.go/internal/agent/services/entity/hostsw"
 	"senhub-agent.go/internal/agent/services/entity/macindex"
 	"senhub-agent.go/internal/agent/services/governance"
 	"senhub-agent.go/internal/agent/services/logger"
@@ -94,6 +96,12 @@ type Config struct {
 	// aggregate (aggregated_into) and describe the membership. Off by
 	// default: the consumer must first register the relation.
 	AggregationEnabled bool
+
+	// SoftwareEnabled gates the installed-software inventory, read every
+	// SoftwareInterval. Off by default: the consumer must first register
+	// the host.software type.
+	SoftwareEnabled  bool
+	SoftwareInterval time.Duration
 }
 
 // Service is the lifecycle wrapper around the detector.
@@ -254,6 +262,13 @@ func (s *Service) startLocked(ctx context.Context) error {
 		entity.RegisterSource(hostnet.New(hostIDFn)),
 		entity.RegisterSource(hostsvc.New(hostIDFn)),
 		entity.RegisterSource(hostiface.New(hostIDFn)))
+
+	if cfg.SoftwareEnabled && (runtime.GOOS == "linux" || runtime.GOOS == "windows") {
+		warn := func(err error) {
+			s.logger.Warn().Err(err).Msg("installed software unreadable; keeping the last inventory read")
+		}
+		s.unregisters = append(s.unregisters, entity.RegisterSource(hostsw.New(hostIDFn, cfg.SoftwareInterval, warn)))
+	}
 
 	macindex.SetEnabled(cfg.NeighborsResolvesTo)
 	entity.SetAggregationEnabled(cfg.AggregationEnabled)

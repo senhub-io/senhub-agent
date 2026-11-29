@@ -77,6 +77,17 @@ type EntitiesConfig struct {
 	// which process owns a socket it cannot read. On by default: it does
 	// nothing unless the helper's socket exists.
 	EBPF *EntitiesEBPFConfig `yaml:"ebpf,omitempty"`
+	// Software reports the host's installed software (dpkg, rpm, the
+	// Windows Uninstall keys) as host.software entities. Off by default:
+	// a Toise older than the type rejects them.
+	Software *EntitiesSoftwareConfig `yaml:"software,omitempty"`
+}
+
+// EntitiesSoftwareConfig is the installed-software inventory.
+type EntitiesSoftwareConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Interval is how often the package databases are read; "" means 1h.
+	Interval string `yaml:"interval,omitempty"`
 }
 
 // EntitiesEBPFConfig is the switch of the eBPF helper client.

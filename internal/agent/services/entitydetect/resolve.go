@@ -16,6 +16,10 @@ const DefaultInterval = 5 * time.Minute
 
 const defaultDependsOnDebounce = 3
 
+// defaultSoftwareInterval is how often the package databases are read
+// when entities.software names no interval.
+const defaultSoftwareInterval = time.Hour
+
 // Resolve decides whether entity detection runs and how.
 //
 // Two sources, in order:
@@ -37,6 +41,7 @@ func Resolve(global *configuration.EntitiesConfig, storage []configuration.Stora
 		AgentService:      "senhub-agent",
 		AgentVersion:      cliArgs.Version,
 		EBPFEnabled:       true,
+		SoftwareInterval:  defaultSoftwareInterval,
 	}
 
 	if e := global; e != nil {
@@ -60,6 +65,12 @@ func Resolve(global *configuration.EntitiesConfig, storage []configuration.Stora
 		}
 		if a := e.Aggregation; a != nil {
 			cfg.AggregationEnabled = a.Enabled
+		}
+		if sw := e.Software; sw != nil {
+			cfg.SoftwareEnabled = sw.Enabled
+			if d, err := time.ParseDuration(sw.Interval); err == nil && d > 0 {
+				cfg.SoftwareInterval = d
+			}
 		}
 		if c := e.InboundCallers; c != nil {
 			// The records ride the OTLP log signal: without an OTLP output

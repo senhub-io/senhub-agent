@@ -2352,6 +2352,32 @@ network topology.
 Adding a type to this list is a cross-team change: agree it with the consumer
 first, ship their side, then emit. The reverse order is silent data loss.
 
+### `host.software` — installed software (0.7.2, off by default)
+
+Emitted by the `hostsw` source when `entities.software.enabled` is true, under
+the scope `senhub-agent/host-software`. Model validated with toise and named
+with otel on 27/11/2026. The consumer must register the type and the
+`installed_on` relationship before the agent sends them, which is why the
+source is off by default.
+
+| Part | Keys |
+|---|---|
+| Identity | `host.id`, `artifact.type` (`deb`, `rpm`, `msi`, `exe`), `senhub.software.id` |
+| Attributes | `artifact.name`, `artifact.version`; when known `artifact.purl`, `senhub.software.arch`, `senhub.software.vendor`, `senhub.software.install_time` (Unix seconds) |
+| Relationship | `installed_on` → `host` |
+
+`senhub.software.id` is derived from the native key:
+- dpkg: `name:arch`;
+- rpm: `name.arch`, or the full NEVRA (`name-[epoch:]version-release.arch`) for the packages installed side by side (kernel and the other dnf installonly defaults), so a new kernel is a new entity;
+- Windows: the registry view and the Uninstall subkey, `HKLM64\<key>` or `HKLM32\<key>`.
+
+Windows entries with `SystemComponent=1`, with a `ParentKeyName` (updates) or without `DisplayName` are left out.
+
+Cadence:
+- the databases are read every `entities.software.interval` (1 h);
+- a change is sent at once, and an unchanged entity is announced again every 6 hours (`Entity.ConfirmEvery`) with a declared lifetime of 24 hours;
+- a read that fails or is partial (a database not read whole, one Windows view missing) retracts nothing, and the last successful read stays in force with its own `event_time`.
+
 ### Why a delete happened (#806)
 
 `entity.delete.reason` says why **this producer** retired an entity. It is a
