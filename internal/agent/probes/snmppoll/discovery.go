@@ -296,6 +296,11 @@ func (p *snmppollProbe) crawlPollDevice(ctx context.Context, target string) (str
 			neighbours = append(neighbours, n.MgmtIP)
 		}
 	}
+	// A CDP-only neighbour cannot be linked before it is polled itself:
+	// its management address is how the crawl reaches it.
+	if cdp, err := collectCDP(client); err == nil {
+		neighbours = append(neighbours, cdpSeeds(cdp)...)
+	}
 	return deviceID, neighbours
 }
 
@@ -443,6 +448,12 @@ func (p *snmppollProbe) pollDiscoveredDevice(ctx context.Context, d discoveredDe
 		topo = lldpTopology{}
 		partial = true
 	}
+	if cdp, err := collectCDP(client); err != nil {
+		p.moduleLogger.Debug().Err(err).Str("target", d.MgmtIP).Msg("discovery topology: CDP walk failed")
+		partial = true
+	} else {
+		topo.CDP = cdp
+	}
 	routes, err := collectRoutes(client)
 	if err != nil {
 		p.moduleLogger.Debug().Err(err).Str("target", d.MgmtIP).Msg("discovery topology: routing walk failed")
@@ -504,6 +515,10 @@ func (p *snmppollProbe) pollDiscoveredDevice(ctx context.Context, d discoveredDe
 	previousVersionRoutes := selectRoutes(routes, self.MgmtIP, maxRoutes, true, fc).kept
 	routes, routesOmitted := sel.kept, sel.omitted
 	obs := buildObservation(self, topo, routes, ifaces, addrs, resolveNeighbor)
+	if p.entitySource != nil {
+		reg, at := p.entitySource.registry, time.Now()
+		appendCDPLinks(&obs, deviceID, topo.CDP, ifaces, func(n cdpNeighbor) (string, string, bool) { return reg.resolveCDP(n, at) })
+	}
 	if !partial && p.entitySource != nil {
 		previous := buildObservation(self, topo, previousVersionRoutes, ifaces, addrs, resolveNeighbor)
 		p.entitySource.retirePreviousVersionRoutes(deviceID, previous, obs)

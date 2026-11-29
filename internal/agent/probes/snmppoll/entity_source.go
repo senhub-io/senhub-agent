@@ -225,6 +225,8 @@ type snmpEntitySource struct {
 	// identityCollisions counts sweeps whose device id another target of
 	// this agent already holds for a visibly different device.
 	identityCollisions atomic.Uint64
+	// cdpUnresolved is how many CDP neighbours the last sweep left unlinked.
+	cdpUnresolved atomic.Int64
 	// holdReleaseLogged keeps the end-of-hold warning to one per outage; a
 	// successful sweep clears it.
 	holdReleaseLogged atomic.Bool
@@ -483,6 +485,7 @@ func (s *snmpEntitySource) build(res sweepResult, now time.Time) (entity.Observa
 		return resolveDeviceID(n)
 	}
 	obs := buildObservationAs(res.deviceID, res.self, res.topo, res.routes, res.ifaces, res.addrs, resolveNeighbor)
+	s.appendCDP(&obs, res.deviceID, res.topo.CDP, res.ifaces, now)
 	s.dropOwnInterfaceAddressBindings(&obs, res)
 	dropLinksToDownPorts(&obs, s.registry, now)
 	maxRoutes := s.cfg.MaxRoutes
@@ -692,6 +695,15 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 			Msg("LLDP walk failed; emitting device without neighbours")
 		partial = true
 		topo = lldpTopology{}
+	}
+	// A failed CDP walk asserts nothing: replaying the previous rows would
+	// report links this sweep did not see.
+	if cdp, err := collectCDP(client); err != nil {
+		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
+			Msg("CDP walk failed; emitting device without CDP links")
+		partial = true
+	} else {
+		topo.CDP = cdp
 	}
 	routes, err := collectRoutes(client)
 	if err != nil {
@@ -2188,4 +2200,18 @@ func chassisMACAlias(selfID string, self deviceIdentity) string {
 	// Built by the same function the neighbour side uses, so the two keys
 	// cannot drift apart.
 	return resolveDeviceID(deviceIdentity{ChassisMAC: self.ChassisMAC})
+}
+
+// appendCDP draws the links the CDP cache gives and records how many
+// neighbours it could not resolve.
+func (s *snmpEntitySource) appendCDP(obs *entity.Observation, selfID string, cdp []cdpNeighbor, ifaces []ifaceRow, now time.Time) {
+	unresolved := appendCDPLinks(obs, selfID, cdp, ifaces, func(n cdpNeighbor) (string, string, bool) {
+		return s.registry.resolveCDP(n, now)
+	})
+	s.cdpUnresolved.Store(int64(unresolved))
+}
+
+// CDPUnresolved is how many CDP neighbours the last sweep left unlinked.
+func (s *snmpEntitySource) CDPUnresolved() int64 {
+	return s.cdpUnresolved.Load()
 }

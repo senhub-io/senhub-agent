@@ -54,6 +54,8 @@ type polledRegistry struct {
 	started time.Time
 	// warmupOverride replaces the interval-derived window in tests.
 	warmupOverride time.Duration
+	// cdp resolves CDP neighbours, which carry no chassis MAC.
+	cdp cdpIndex
 }
 
 type registryEntry struct {
@@ -125,6 +127,9 @@ func (r *polledRegistry) warmup() time.Duration {
 // device's effective sweep cadence. No-op when the device exposes no chassis
 // MAC (nothing to reconcile a neighbour against) or has no resolved id.
 func (r *polledRegistry) recordPolled(self deviceIdentity, canonicalID string, cadence time.Duration, now time.Time) {
+	if canonicalID != "" {
+		r.cdp.record(self, canonicalID, now.Add(freshFor(cadence)))
+	}
 	if canonicalID == "" || len(self.ChassisMAC) == 0 {
 		return
 	}
@@ -246,6 +251,7 @@ func (r *polledRegistry) recordPortStates(deviceID string, ifaces []ifaceRow, in
 	}
 	until := now.Add(freshFor(interval))
 	r.portsRead[deviceID] = until
+	r.cdp.recordPorts(deviceID, ifaces, until)
 	delete(r.unreachable, deviceID)
 	for _, ifc := range ifaces {
 		if ifc.Name == "" || ifc.OperStatus == 0 {
@@ -378,4 +384,12 @@ func freshFor(interval time.Duration) time.Duration {
 		interval = defaultTopologyInterval
 	}
 	return silentAfterSweeps * interval
+}
+
+// resolveCDP resolves a CDP neighbour to a polled device and its port name.
+func (r *polledRegistry) resolveCDP(n cdpNeighbor, now time.Time) (string, string, bool) {
+	if r == nil {
+		return "", "", false
+	}
+	return r.cdp.resolve(n, now)
 }

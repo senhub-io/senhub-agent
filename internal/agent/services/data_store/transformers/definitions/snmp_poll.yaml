@@ -127,6 +127,19 @@ metrics:
     tag_to_attribute:
       instance: snmp.target
 
+  - name: "snmp_poll_cdp_unresolved"
+    channel: "snmp_cdp_unresolved"
+    display_name: "SNMP {instance} CDP Neighbours Unresolved"
+    unit: "#"
+    category: "status"
+    description: "CDP neighbours the last topology sweep could not match to a polled device and port, so drew no link for; their local interface carries senhub.link.peer_state=unread"
+    otel:
+      name: senhub.snmp.cdp.unresolved
+      unit: "{neighbor}"
+      type: gauge
+    tag_to_attribute:
+      instance: snmp.target
+
   - name: "snmp_poll_engine_id_mac_mismatch"
     channel: "snmp_engine_id_mac_mismatch"
     display_name: "SNMP {instance} Engine ID MAC Mismatch"

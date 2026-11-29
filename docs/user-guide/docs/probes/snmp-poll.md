@@ -241,9 +241,9 @@ table and the row index becomes that tag.
 ### Discovery
 
 A `discovery` block makes the probe crawl outward from seed devices
-through their LLDP neighbor tables (CDP is not read), bounded by CIDR ranges and depth and
+through their LLDP and CDP neighbor tables, bounded by CIDR ranges and depth and
 device caps, and report every device found on the entity rail: the
-device, its interfaces and addresses, its routes and its LLDP links.
+device, its interfaces and addresses, its routes and its LLDP and CDP links.
 Discovered devices give topology only, no metrics: metrics stay with
 the polled `target`.
 
@@ -503,6 +503,7 @@ series' tags.
 | `senhub.snmp.discovery.duration` | `snmp_poll_discovery_last_duration_seconds` | SNMP {instance} Discovery Duration | s | Wall-clock time of the last discovery crawl |
 | `senhub.snmp.discovery.failures` | `snmp_poll_discovery_failures` | SNMP {instance} Discovery Failures {reason} | # | Devices the crawl could not use since the agent started, by reason: unreachable (no SNMP answer) or identity (no device id resolvable) |
 | `senhub.snmp.identity.collisions` | `snmp_poll_identity_collisions` | SNMP {instance} Identity Collisions | # | Sweeps since the agent started in which this target resolved to a device id another target of the same agent holds for a different device (other sysName or chassis MAC) |
+| `senhub.snmp.cdp.unresolved` | `snmp_poll_cdp_unresolved` | SNMP {instance} CDP Neighbours Unresolved | # | CDP neighbours the last topology sweep could not match to a polled device and port, so drew no link for; their local interface carries senhub.link.peer_state=unread |
 | `senhub.snmp.engine_id.mac_mismatch` | `snmp_poll_engine_id_mac_mismatch` | SNMP {instance} Engine ID MAC Mismatch | # | 1 when the last topology sweep read an snmpEngineID that embeds a MAC other than the LLDP chassis MAC (engine id set by configuration or kept across a stack master change), 0 otherwise or when either is unreadable |
 | `senhub.snmp.discovery.seeds` | `snmp_poll_discovery_seeds` | SNMP {instance} Discovery Seeds {source} | # | Seeds the last discovery crawl started from, by source: configured (discovery.seeds) or host (the host's default gateways) |
 | `snmp.sys.uptime` | `snmp.sys.uptime` | SNMP {instance} Uptime | centiseconds | sysUpTime — time since the network management portion of the system was last re-initialized (hundredths of a second) |

@@ -113,9 +113,22 @@ and follows them. Discovered devices give topology only, no metrics.
 | `interval` | `topology_interval` (`1m`) | Crawl cadence |
 | `profile` | required | SNMP version (v2c only) and community of the crawled devices |
 
-The agent reads LLDP. It does not read CDP. Only neighbours that
+The agent reads LLDP and CDP. Only neighbours that
 advertise a named port are linked, and a link is not reported while
-either of its ports reads down. See [SNMP Poll](probes/snmp-poll.md#discovery)
+either of its ports reads down.
+
+A CDP neighbour carries no chassis MAC, so it is linked only once the
+agent also polls that device. The device is matched by serial number,
+`sysName` or management address, and the port by name. A match must be
+unique: a name or an address that several polled devices share links
+nothing. Until then the neighbour's management address seeds the
+crawl, the local interface carries `senhub.link.peer_state = unread`,
+and `senhub.snmp.cdp.unresolved` counts these neighbours. A link that
+LLDP already reports is not reported twice.
+
+When a sweep cannot read a device's LLDP or CDP table, it reports none of
+the links that table gave: it does not repeat the previous read as if it
+were new. Those links are then missing until the next successful read. See [SNMP Poll](probes/snmp-poll.md#discovery)
 for the rest, including governance rules by match.
 
 The crawl reports itself with the `senhub.snmp.discovery.*` metrics.
