@@ -566,6 +566,8 @@ clean:
 # race suite at a time on the machine (scripts/race-lock.sh). No step is
 # skipped: a missing tool fails the target with its install command.
 check: ## Contrôles obligatoires avant push (vet, lint, govulncheck, gosec, tests -race)
+	@echo '==> gofmt'
+	@test -z "$$(gofmt -l .)" || (gofmt -l . && exit 1)
 	@echo '==> go vet'
 	go vet ./...
 	@echo '==> golangci-lint'

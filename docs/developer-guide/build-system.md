@@ -86,7 +86,7 @@ open coverage.html
 
 ### Checks before pushing
 
-`make check` is the gate before every push. It runs `go vet`,
+`make check` is the gate before every push. It runs `gofmt`, `go vet`,
 `golangci-lint`, `govulncheck`, `gosec`, then the tests under the race
 detector, and stops at the first failure. A missing tool fails it with
 its install command; no step is skipped.
