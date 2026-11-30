@@ -2,6 +2,8 @@ package snmppoll
 
 import (
 	"encoding/hex"
+	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -119,10 +121,43 @@ func (s *snmpEntitySource) armRekey(res sweepResult, degraded bool, now time.Tim
 	// retired only when the announcer still answers SameAs (its persistent
 	// marker otherwise says it was already announced), and only from the
 	// cycle the announcer publishes the old device's delete.
+	//
+	// On a fresh install the old keys were never emitted by this agent, so
+	// the aliases would point at identities that never existed; the
+	// one-shot decision taken at start forbids them there. The path above,
+	// where the id changed for the same device between two sweeps, is a
+	// live observation and stays as it is.
 	var migrated []entity.Entity
-	for _, old := range []string{id072DeviceID(res.self), legacyDeviceID(res.self)} {
+	olds := []string{id072DeviceID(res.self), legacyDeviceID(res.self)}
+	if !entity.IdentityMigrationsAllowed() {
+		olds = nil
+	}
+	for _, old := range olds {
 		if old == "" || old == res.deviceID || (hadPrev && old == prev.deviceID) {
 			continue
+		}
+		// A shared old id (an engine id copied with a configuration) must
+		// not be migrated by two targets at once: two same_as aliases
+		// toward one old id would let the consumer group them and retire
+		// each other's entities. The registry records this target's
+		// proposal; while it warms up nothing is armed, so every target
+		// gets to propose before any of them migrates. A migration already
+		// armed before the ambiguity appeared is left to finish: an alias
+		// already emitted is not taken back.
+		if s.registry != nil {
+			target := net.JoinHostPort(s.cfg.Target, strconv.Itoa(int(s.cfg.Port)))
+			ambiguous, firstWarn := s.registry.proposeLegacy(old, target, s.interval, now)
+			if s.registry.warming(now) {
+				continue
+			}
+			if ambiguous {
+				if firstWarn {
+					s.moduleLogger.Warn().Str("target", s.cfg.Target).
+						Str("legacy_device_id", old).Str("device_id", res.deviceID).
+						Msg("legacy device id shared by several targets; not migrating it")
+				}
+				continue
+			}
 		}
 		ann := s.armMigration(old, res.deviceID)
 		if ann == nil {

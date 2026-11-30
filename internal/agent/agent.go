@@ -168,6 +168,18 @@ func NewAgentWithArgs(args *agentCliArgs.ParsedArgs) Agent {
 			Msg("cannot record that identity re-keys were announced; they will be announced again at the next start")
 	})
 
+	// Decide once per installation whether declared identity migrations may
+	// be announced: they only make sense if this agent already emitted the
+	// old keys, i.e. it was running before this version. On a fresh install
+	// they would alias identities that never existed. Read before Write: the
+	// instance id file existing now is what says this start is not the first.
+	_, prior := instanceid.Read(rekeyStateDir)
+	hadPrior := prior == nil
+	if _, err := entity.DecideIdentityMigrations(rekeyStateDir, hadPrior); err != nil {
+		logger.Warn().Err(err).Str("state_dir", rekeyStateDir).
+			Msg("cannot persist the identity migration decision; it applies to this process only")
+	}
+
 	// Another agent on this host reads this file to recognise this one as
 	// the node it reports itself as, instead of minting a second.
 	if key := localConfiguration.GetAuthenticationKey(); key != "" {

@@ -39,6 +39,17 @@ type polledRegistry struct {
 	// report to one per pair.
 	byID        map[string]idClaim
 	warnedPairs map[string]bool
+	// legacy holds, per old id a declared migration would move away from,
+	// which target proposed it and until when: an engine id copied with a
+	// configuration can be the legacy spelling of two distinct devices, and
+	// two same_as aliases toward one old id would let the consumer group
+	// them and retire each other's entities.
+	legacy map[string]legacyClaim
+	// legacyAmbiguous marks old ids that two distinct targets proposed;
+	// such an id is never migrated, for the life of the process.
+	legacyAmbiguous map[string]bool
+	// legacyWarned keeps the ambiguity report to one warning per old id.
+	legacyWarned map[string]bool
 	// downPorts holds the interfaces a recent sweep read as not up, keyed
 	// by device id and interface name, so a link a neighbour still lists
 	// can be checked against the far end's own view of its port.
@@ -72,6 +83,13 @@ type idClaim struct {
 	expires    time.Time
 }
 
+// legacyClaim is one target's proposal to migrate away from an old id,
+// fresh until now + freshFor(cadence) of the proposing source.
+type legacyClaim struct {
+	target  string
+	expires time.Time
+}
+
 // maxWarnedPairs bounds the warned-pair memory; past it the set is cleared
 // and a still-colliding pair warns once more.
 const maxWarnedPairs = 1024
@@ -83,11 +101,14 @@ var sharedPolledRegistry = newPolledRegistry()
 
 func newPolledRegistry() *polledRegistry {
 	return &polledRegistry{
-		byMAC:       map[string]registryEntry{},
-		byID:        map[string]idClaim{},
-		warnedPairs: map[string]bool{},
-		downPorts:   map[string]time.Time{},
-		started:     time.Now(),
+		byMAC:           map[string]registryEntry{},
+		byID:            map[string]idClaim{},
+		warnedPairs:     map[string]bool{},
+		downPorts:       map[string]time.Time{},
+		legacy:          map[string]legacyClaim{},
+		legacyAmbiguous: map[string]bool{},
+		legacyWarned:    map[string]bool{},
+		started:         time.Now(),
 	}
 }
 
@@ -184,6 +205,11 @@ func (r *polledRegistry) evictLocked(now time.Time) {
 			delete(r.byID, k)
 		}
 	}
+	for k, c := range r.legacy {
+		if now.After(c.expires) {
+			delete(r.legacy, k)
+		}
+	}
 }
 
 // claimID records that target resolved to id. It reports a collision when a
@@ -219,6 +245,40 @@ func (r *polledRegistry) claimID(id, target string, self deviceIdentity, now tim
 	r.byID[id] = idClaim{target: target, sysName: name, chassisMAC: mac, expires: now.Add(freshFor(defaultTopologyInterval))}
 	r.evictLocked(now)
 	return idClaim{}, false, false
+}
+
+// proposeLegacy records that target proposes migrating away from oldID,
+// fresh until now + freshFor(cadence). It reports ambiguity when a DIFFERENT
+// target holds a fresh proposal of the same old id — two devices sharing a
+// copied engine id: the old id is then marked ambiguous durably, so neither
+// target ever migrates it (the first proposer included, on its next sweep).
+// A proposal of an id already marked ambiguous is ambiguous too. firstWarn
+// is true once per old id, for the warning the caller logs.
+func (r *polledRegistry) proposeLegacy(oldID, target string, cadence time.Duration, now time.Time) (ambiguous, firstWarn bool) {
+	if oldID == "" || target == "" {
+		return false, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.legacyAmbiguous[oldID] {
+		if !r.legacyWarned[oldID] {
+			r.legacyWarned[oldID] = true
+			return true, true
+		}
+		return true, false
+	}
+	if c, ok := r.legacy[oldID]; ok && c.target != target && !now.After(c.expires) {
+		r.legacyAmbiguous[oldID] = true
+		delete(r.legacy, oldID)
+		if !r.legacyWarned[oldID] {
+			r.legacyWarned[oldID] = true
+			return true, true
+		}
+		return true, false
+	}
+	r.legacy[oldID] = legacyClaim{target: target, expires: now.Add(freshFor(cadence))}
+	r.evictLocked(now)
+	return false, false
 }
 
 func pairKey(id, a, b string) string {

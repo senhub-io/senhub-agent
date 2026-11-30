@@ -1,6 +1,7 @@
 package entity
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -63,6 +64,76 @@ type RekeyAnnouncer struct {
 // the announcement at each start would retract the legacy node forever. One
 // small file per re-key lives in the state directory; a start that finds it
 // stays silent.
+// identityMigrationFile records, once per installation, whether declared
+// identity migrations may be announced.
+const identityMigrationFile = "identity-migration"
+
+// identityMigrations latches the decision for this process: 0 = never
+// decided, 1 = allowed, 2 = forbidden.
+var identityMigrations atomic.Int32
+
+// DecideIdentityMigrations decides, once per installation, whether declared
+// identity migrations may be announced, and latches it for this process.
+//
+// A declared migration (a same_as alias to the old spelling, then the
+// retirement of the old key, cf. armRekey in the SNMP probe) only makes
+// sense if this agent actually emitted the old key, i.e. it was already
+// running before this version. On a fresh install it would produce aliases
+// toward identities that never existed — noise on the consumer's alert
+// counter. The decision is taken once, at the first start under this
+// version, and kept: a fresh install that restarts must not migrate later.
+//
+// An empty dir decides nothing (allowed, no state change), which keeps
+// tests and tools stateless.
+func DecideIdentityMigrations(dir string, hadPriorState bool) (allowed bool, err error) {
+	if dir == "" {
+		return true, nil
+	}
+	path := filepath.Join(dir, identityMigrationFile)
+	if content, readErr := os.ReadFile(path); readErr == nil {
+		switch string(bytes.TrimSpace(content)) {
+		case "migrate":
+			identityMigrations.Store(1)
+			return true, nil
+		case "fresh":
+			identityMigrations.Store(2)
+			return false, nil
+		default:
+			// Unknown content: refuse rather than guess.
+			identityMigrations.Store(2)
+			return false, nil
+		}
+	}
+	allowed = hadPriorState
+	content := "fresh\n"
+	if allowed {
+		content = "migrate\n"
+	}
+	if mkdirErr := os.MkdirAll(dir, 0o755); mkdirErr == nil {
+		err = os.WriteFile(path, []byte(content), 0o644)
+	}
+	if allowed {
+		identityMigrations.Store(1)
+	} else {
+		identityMigrations.Store(2)
+	}
+	// A write failure still applies the computed decision for this process;
+	// the caller logs the error, and the next start decides again.
+	return allowed, err
+}
+
+// IdentityMigrationsAllowed reports whether declared identity migrations may
+// be announced. It is true while no decision was ever taken (tests, tools)
+// or once the decision was "migrate".
+func IdentityMigrationsAllowed() bool {
+	return identityMigrations.Load() == 0 || identityMigrations.Load() == 1
+}
+
+// ResetIdentityMigrations clears the latched decision. For tests and tools.
+func ResetIdentityMigrations() {
+	identityMigrations.Store(0)
+}
+
 type markerStore struct {
 	dir      string
 	warn     func(error)
