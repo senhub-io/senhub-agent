@@ -152,7 +152,7 @@ func consoleNotServed(url string) bool {
 		Transport: &http.Transport{
 			// The probe talks to the local agent, whose certificate is
 			// commonly self-signed; only the status code is read.
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // #nosec G402 -- local agent, self-signed certificate, only the status code is read and the request carries a placeholder key, never the administration key
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
