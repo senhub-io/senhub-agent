@@ -16,6 +16,8 @@ type cdpIndex struct {
 	names      map[string]map[string]time.Time // lower(trim(sysName)) → device id → expiry
 	mgmt       map[string]map[string]time.Time // canonIP(mgmt) → device id → expiry
 	ports      map[string]map[string]string    // device id → lower(ifName or ifDescr) → ifName
+	shortPorts map[string]map[string]string    // device id → cdpPortKey(ifName or ifDescr) → ifName
+	shortAmbig map[string]map[string]bool      // device id → cdpPortKey → ambiguous (two different ports)
 	portsUntil map[string]time.Time            // device id → expiry of its port names
 }
 
@@ -59,6 +61,39 @@ func splitCDPDeviceID(id string) (name, serial string) {
 	return id, ""
 }
 
+// cdpPortPrefixes maps long Cisco port-name prefixes to their short forms,
+// ordered longest first so a prefix that contains another (gigabitethernet
+// vs ethernet) is tried before the shorter one.
+var cdpPortPrefixes = []struct{ long, short string }{
+	{"tengigabitethernet", "te"},
+	{"twentyfivegige", "twe"},
+	{"fortygigabitethernet", "fo"},
+	{"hundredgige", "hu"},
+	{"gigabitethernet", "gi"},
+	{"fastethernet", "fa"},
+	{"ethernet", "et"},
+	{"port-channel", "po"},
+	{"tunnel", "tu"},
+	{"loopback", "lo"},
+	{"vlan", "vl"},
+	{"serial", "se"},
+	{"management", "ma"},
+}
+
+// cdpPortKey reduces a port name to the key CDP neighbours can be matched on:
+// lowercased, spaces stripped, and a long Cisco prefix replaced by its
+// abbreviation when a digit follows it ("Ethernet0/3" and "Et0/3" both give
+// "et0/3"). A prefix not followed by a digit ("Ethernetfoo") is left alone.
+func cdpPortKey(s string) string {
+	s = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(s)), " ", "")
+	for _, p := range cdpPortPrefixes {
+		if rest, ok := strings.CutPrefix(s, p.long); ok && rest != "" && rest[0] >= '0' && rest[0] <= '9' {
+			return p.short + rest
+		}
+	}
+	return s
+}
+
 // record indexes a polled device's identity keys.
 func (x *cdpIndex) record(self deviceIdentity, deviceID string, expires time.Time) {
 	x.mu.Lock()
@@ -95,31 +130,57 @@ func (x *cdpIndex) record(self deviceIdentity, deviceID string, expires time.Tim
 	}
 }
 
-// recordPorts replaces the port-name table of a device.
+// recordPorts replaces the port-name table of a device. Each ifName and
+// ifDescr is indexed twice: by its exact lowercased key, and by its
+// abbreviated cdpPortKey. When two different interfaces of the same device
+// share an abbreviated key, that key is marked ambiguous and resolves
+// nothing — an ambiguous match is never chosen at random.
 func (x *cdpIndex) recordPorts(deviceID string, ifaces []ifaceRow, expires time.Time) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.ports == nil {
 		x.ports = make(map[string]map[string]string)
 	}
+	if x.shortPorts == nil {
+		x.shortPorts = make(map[string]map[string]string)
+	}
+	if x.shortAmbig == nil {
+		x.shortAmbig = make(map[string]map[string]bool)
+	}
 	if x.portsUntil == nil {
 		x.portsUntil = make(map[string]time.Time)
 	}
 	// Drop expired port tables on the way.
 	names := make(map[string]string)
+	shorts := make(map[string]string)
+	ambiguous := make(map[string]bool)
+	addShort := func(key, name string) {
+		if key == "" || ambiguous[key] {
+			return
+		}
+		if prev, ok := shorts[key]; ok && prev != name {
+			ambiguous[key] = true
+			return
+		}
+		shorts[key] = name
+	}
 	for _, ifc := range ifaces {
 		if ifc.Name == "" {
 			continue
 		}
 		names[strings.ToLower(ifc.Name)] = ifc.Name
+		addShort(cdpPortKey(ifc.Name), ifc.Name)
 		if ifc.Descr != "" {
 			key := strings.ToLower(ifc.Descr)
 			if _, ok := names[key]; !ok {
 				names[key] = ifc.Name
 			}
+			addShort(cdpPortKey(ifc.Descr), ifc.Name)
 		}
 	}
 	x.ports[deviceID] = names
+	x.shortPorts[deviceID] = shorts
+	x.shortAmbig[deviceID] = ambiguous
 	x.portsUntil[deviceID] = expires
 }
 
@@ -135,6 +196,8 @@ func (x *cdpIndex) resolve(n cdpNeighbor, now time.Time) (string, string, bool) 
 		if !until.After(now) {
 			delete(x.portsUntil, id)
 			delete(x.ports, id)
+			delete(x.shortPorts, id)
+			delete(x.shortAmbig, id)
 		}
 	}
 
@@ -186,15 +249,23 @@ func (x *cdpIndex) resolve(n cdpNeighbor, now time.Time) (string, string, bool) 
 	return x.resolvePort(candidate, n, now)
 }
 
-// resolvePort looks the neighbour's remote port up in a device's port table.
+// resolvePort looks the neighbour's remote port up in a device's port tables:
+// first by exact lowercased name, then by abbreviated key. An abbreviated key
+// shared by two different interfaces of the device resolves nothing.
 func (x *cdpIndex) resolvePort(deviceID string, n cdpNeighbor, now time.Time) (string, string, bool) {
 	until, ok := x.portsUntil[deviceID]
 	if !ok || !until.After(now) {
 		return "", "", false
 	}
-	ifName, ok := x.ports[deviceID][strings.ToLower(strings.TrimSpace(n.Port))]
-	if !ok {
+	if ifName, ok := x.ports[deviceID][strings.ToLower(strings.TrimSpace(n.Port))]; ok {
+		return deviceID, ifName, true
+	}
+	key := cdpPortKey(n.Port)
+	if x.shortAmbig[deviceID][key] {
 		return "", "", false
 	}
-	return deviceID, ifName, true
+	if ifName, ok := x.shortPorts[deviceID][key]; ok {
+		return deviceID, ifName, true
+	}
+	return "", "", false
 }

@@ -33,7 +33,7 @@ func TestParseInterfaces(t *testing.T) {
 		{OID: dot3Duplex + ".2", Value: 2}, // half
 	}
 
-	rows := parseInterfaces(names, speeds, opers, types, mtus, macs, duplexes)
+	rows := parseInterfaces(names, speeds, opers, types, mtus, macs, duplexes, nil)
 	if len(rows) != 2 {
 		t.Fatalf("rows = %d (%+v), want 2 (unnamed dropped)", len(rows), rows)
 	}
@@ -50,7 +50,7 @@ func TestParseInterfaces(t *testing.T) {
 
 func TestParseInterfaces_NameOnly(t *testing.T) {
 	// Speed/oper walks may fail (best-effort) — a named interface still parses.
-	rows := parseInterfaces([]snmpRawBind{{OID: ifName + ".7", Value: []byte("Te1/1")}}, nil, nil, nil, nil, nil, nil)
+	rows := parseInterfaces([]snmpRawBind{{OID: ifName + ".7", Value: []byte("Te1/1")}}, nil, nil, nil, nil, nil, nil, nil)
 	if len(rows) != 1 || rows[0].Name != "Te1/1" || rows[0].SpeedMbps != 0 || rows[0].OperStatus != 0 {
 		t.Errorf("rows = %+v, want one Te1/1 with zero speed/oper", rows)
 	}
