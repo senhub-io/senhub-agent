@@ -91,20 +91,25 @@ func (s *Source) doRead() {
 	pkgs, err := s.read(ctx)
 
 	s.mu.Lock()
-	s.reading = false
 	if err == nil {
 		s.pkgs = pkgs
 		s.readAt = s.now()
 		s.failing = false
+		s.reading = false
 		s.mu.Unlock()
 		return
 	}
-	if !s.failing {
-		s.failing = true
-		if s.warn != nil && !errors.Is(err, errUnsupported) {
-			s.warn(err)
-		}
+	report := !s.failing && s.warn != nil && !errors.Is(err, errUnsupported)
+	s.failing = true
+	s.mu.Unlock()
+	// Outside the lock: the callback may log, or call back into the
+	// source. The read stays marked running until it has, so no other
+	// read starts meanwhile.
+	if report {
+		s.warn(err)
 	}
+	s.mu.Lock()
+	s.reading = false
 	s.mu.Unlock()
 }
 

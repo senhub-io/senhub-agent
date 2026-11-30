@@ -4,6 +4,8 @@ package hostsw
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	"golang.org/x/sys/windows/registry"
 )
@@ -76,9 +78,14 @@ func readStringValue(k registry.Key, name string) string {
 
 // readUint64Value reads an integer value, 0 when absent.
 func readUint64Value(k registry.Key, name string) uint64 {
-	v, _, err := k.GetIntegerValue(name)
-	if err != nil {
-		return 0
+	if v, _, err := k.GetIntegerValue(name); err == nil {
+		return v
 	}
-	return v
+	// Some installers write these flags as a string ("1").
+	if sv, _, err := k.GetStringValue(name); err == nil {
+		if v, err := strconv.ParseUint(strings.TrimSpace(sv), 10, 64); err == nil {
+			return v
+		}
+	}
+	return 0
 }
