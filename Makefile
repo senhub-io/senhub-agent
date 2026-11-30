@@ -560,7 +560,6 @@ clean:
 	@rm -f coverage.html
 	@go clean -testcache
 
-# NEW: Aide avec tous les targets
 QK_GOTOOLCHAIN := $(shell sh scripts/go-toolchain.sh)
 # A make assignment beats the environment on purpose: an ambient
 # GOTOOLCHAIN must not change what the checks compile with; a
@@ -599,6 +598,7 @@ hooks: ## Installe le crochet pre-push versionné (scripts/hooks)
 	chmod +x scripts/hooks/* scripts/race-lock.sh scripts/check-stamp.sh
 	@echo 'pre-push hook installed: make check runs before every push'
 
+# NEW: Aide avec tous les targets
 help: ## Affiche cette aide
 	@echo "$(GREEN)senhub-agent - Commandes disponibles:$(NC)"
 	@echo ""
