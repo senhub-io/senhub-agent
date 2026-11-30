@@ -714,7 +714,9 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 	prevIfaces, holdUsed := len(s.cache.ifaces), s.ifaceHoldUsed
 	s.mu.Unlock()
 	if ifTableCollapsed(prevIfaces, len(ifaces), err) {
-		if err == nil {
+		// A truncated read is counted here; a failed walk is counted here
+		// when the sweep is held, and below otherwise.
+		if err == nil || !holdUsed {
 			s.walkFailures.add("ifmib")
 		}
 		if !holdUsed {
@@ -1654,14 +1656,12 @@ func (s *snmpEntitySource) discoveredL2Rows(deviceID string, client snmpClient) 
 	} else {
 		s.moduleLogger.Debug().Err(err).Str("device", deviceID).Int("kept_rows", len(prev.fdb)).
 			Msg("bridge FDB walk failed; keeping the previous rows")
-		s.walkFailures.add("fdb")
 	}
 	if arps, err := collectARP(client); err == nil {
 		next.arp = arps
 	} else {
 		s.moduleLogger.Debug().Err(err).Str("device", deviceID).Int("kept_rows", len(prev.arp)).
 			Msg("ARP walk failed; keeping the previous rows")
-		s.walkFailures.add("arp")
 	}
 	s.discL2Mu.Lock()
 	if s.discL2 == nil {

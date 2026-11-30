@@ -1,6 +1,7 @@
 package snmppoll
 
 import (
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -74,5 +75,25 @@ func TestMaybeSweep_CountsAFailedCDPWalk(t *testing.T) {
 	}
 	if got["lldp"] != 0 {
 		t.Errorf("lldp walk failures = %d, want 0", got["lldp"])
+	}
+}
+
+func TestMaybeSweep_CountsAFailedInterfaceWalkThatIsHeld(t *testing.T) {
+	binds := []snmpRawBind{}
+	for i := 1; i <= 6; i++ {
+		binds = append(binds, snmpRawBind{OID: fmt.Sprintf("%s.%d", ifName, i), Value: []byte(fmt.Sprintf("Gi0/%d", i))})
+	}
+	fc := &fakeClient{walkRawResult: map[string][]snmpRawBind{
+		oidSysNameBase: {{OID: oidSysName, Value: []byte("sw1")}},
+		ifName:         binds,
+	}}
+	s := newEntitySource(&config{Target: "192.0.2.10", TopologyInterval: time.Minute}, testLogger(t))
+	now := time.Unix(1780272000, 0)
+	s.now = func() time.Time { return now }
+	s.maybeSweep(fc, now)
+	now = now.Add(10 * time.Minute)
+	s.maybeSweep(walkFailing{fakeClient: fc, base: ifName}, now)
+	if got := s.WalkFailures()["ifmib"]; got != 1 {
+		t.Fatalf("a failed interface walk that holds the sweep must be counted once, got %d", got)
 	}
 }

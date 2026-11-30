@@ -84,8 +84,8 @@ type lldpNeighbor struct {
 type lldpTopology struct {
 	Local     lldpLocal
 	Neighbors []lldpNeighbor
-	// CDP is the CDP cache, read beside LLDP; a failed walk keeps the
-	// previous read, since a table not read is not a table emptied.
+	// CDP is the CDP cache, read beside LLDP. A failed walk leaves it
+	// empty and marks the sweep partial: rows not read are not replayed.
 	CDP []cdpNeighbor
 }
 
