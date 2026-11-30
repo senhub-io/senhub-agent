@@ -372,7 +372,9 @@ func (r *polledRegistry) persistAmbiguousLocked(id string) {
 	if r.stateDir != nil {
 		dir = r.stateDir()
 	}
-	if dir == "" {
+	// An id built from a device's sysName could carry a line break and
+	// write a second, forged id: such an id stays in memory only.
+	if dir == "" || strings.ContainsAny(id, "\r\n") {
 		return
 	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
