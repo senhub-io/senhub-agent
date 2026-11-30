@@ -180,10 +180,13 @@ func NewAgentWithArgs(args *agentCliArgs.ParsedArgs) Agent {
 	// still says an earlier agent ran here.
 	_, statErr := os.Stat(filepath.Join(rekeyStateDir, instanceid.FileName))
 	hadPrior := !errors.Is(statErr, fs.ErrNotExist)
-	if _, err := entity.DecideIdentityMigrations(rekeyStateDir, hadPrior); err != nil {
+	migrate, err := entity.DecideIdentityMigrations(rekeyStateDir, hadPrior)
+	if err != nil {
 		logger.Warn().Err(err).Str("state_dir", rekeyStateDir).
 			Msg("cannot persist the identity migration decision; it applies to this process only")
 	}
+	decision := map[bool]string{true: "migrate", false: "fresh"}[migrate]
+	logger.Info().Str("decision", decision).Msg("identity migration decision for this installation")
 
 	// Another agent on this host reads this file to recognise this one as
 	// the node it reports itself as, instead of minting a second.
