@@ -161,17 +161,17 @@ func TestClaimID(t *testing.T) {
 		}
 	})
 
-	t.Run("different MAC but one sysName empty collides", func(t *testing.T) {
+	t.Run("different port MAC with empty sysName collides", func(t *testing.T) {
 		r := newPolledRegistry()
-		self1 := deviceIdentity{SysName: "", ChassisMAC: usableMAC}
-		self2 := deviceIdentity{SysName: "", ChassisMAC: otherMAC}
+		self1 := deviceIdentity{SysName: "", PortMAC: usableMAC}
+		self2 := deviceIdentity{SysName: "", PortMAC: otherMAC}
 		_, coll, _ := r.claimID("id", "a", self1, fresh)
 		if coll {
 			t.Fatal("first claim should not collide")
 		}
 		_, coll, _ = r.claimID("id", "b", self2, fresh)
 		if !coll {
-			t.Fatal("different chassis MACs should collide even with empty sysName")
+			t.Fatal("different port MACs should collide even with empty sysName")
 		}
 	})
 
@@ -246,9 +246,13 @@ func TestSweep_SharedEngineIDTwoDevices(t *testing.T) {
 		t.Errorf("collisions = %d with distinct ids, want 0", n)
 	}
 
+	// Without a MAC both resolve to the shared engine id: it is ambiguous,
+	// so both move one rung down, to their names; the first claimer at its
+	// next sweep.
 	a, b = sweepBoth(nil, nil)
-	if a.DeviceID() != b.DeviceID() {
-		t.Fatalf("without LLDP both should fall to the shared engine id, got %q and %q", a.DeviceID(), b.DeviceID())
+	a.maybeSweep(mk("access-sw", nil), time.Now().Add(time.Hour))
+	if a.DeviceID() != "name:access-sw" || b.DeviceID() != "name:core-sw" {
+		t.Fatalf("ids = %q, %q, want name:access-sw and name:core-sw", a.DeviceID(), b.DeviceID())
 	}
 	if n := a.IdentityCollisions(); n != 0 {
 		t.Errorf("first claimer counted %d collisions, want 0", n)

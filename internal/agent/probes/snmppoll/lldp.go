@@ -263,8 +263,17 @@ type deviceIdentity struct {
 	// IdentityMAC is a polled device's own MAC read over SNMP: the bridge
 	// address (dot1dBaseBridgeAddress), else the lowest-numbered ethernet
 	// interface's ifPhysAddress. selfDeviceID keys the device on it, never
-	// on its LLDP chassis MAC.
+	// on its LLDP chassis MAC. It is the first of IdentityMACs.
 	IdentityMAC []byte
+	// IdentityMACs are the usable identity-MAC candidates in precedence
+	// order: the bridge address, then the lowest-numbered ethernet
+	// interface's ifPhysAddress when it differs. readSelfIdentity fills it;
+	// callers that only set IdentityMAC keep working (it is used alone).
+	IdentityMACs [][]byte
+	// PortMAC is the ifPhysAddress of the lowest-numbered ethernet
+	// (ifType 6) interface, when it is a usable identity MAC; nil otherwise.
+	// The second MAC rung and a distinct-device proof.
+	PortMAC []byte
 	// ChassisMAC is the LLDP lldpLocChassisId / remote chassis-id, only
 	// when its subtype is MAC. A proof for the polled device
 	// (senhub.lldp.chassis_mac); the identity MAC of an LLDP neighbour.
@@ -336,16 +345,67 @@ func usableChassisMAC(b []byte) bool {
 	return b[0]&1 == 0
 }
 
-// selfDeviceID is the network.device.id of a polled device: resolveDeviceID
-// with its SNMP identity MAC on the MAC rung in place of its LLDP chassis MAC,
-// so turning LLDP on or off never changes the id.
+// selfDeviceID is the network.device.id of a polled device: the first of
+// its identity candidates, with its SNMP identity MAC(s) on the MAC rung in
+// place of its LLDP chassis MAC, so turning LLDP on or off never changes
+// the id.
 func selfDeviceID(self deviceIdentity) string {
-	id := self
-	id.ChassisMAC = nil
-	if usableIdentityMAC(self.IdentityMAC) {
-		id.ChassisMAC = self.IdentityMAC
+	return selfDeviceIDAvoiding(self, nil)
+}
+
+// selfDeviceIDAvoiding resolves a polled device's id like selfDeviceID but
+// skips candidates the ambiguous predicate rejects (values two distinct
+// devices resolved to). When every candidate is ambiguous, the last one is
+// kept: some id must still be emitted.
+func selfDeviceIDAvoiding(self deviceIdentity, ambiguous func(string) bool) string {
+	candidates := deviceIDCandidates(self)
+	for _, c := range candidates {
+		if ambiguous == nil || !ambiguous(c) {
+			return c
+		}
 	}
-	return resolveDeviceID(id)
+	if len(candidates) == 0 {
+		return ""
+	}
+	return candidates[len(candidates)-1]
+}
+
+// deviceIDCandidates lists the identity values of a polled device in
+// precedence order: serial (vendor-scoped), each usable identity MAC (the
+// bridge address first, then the port MAC), the engine id, the sysName,
+// then the management address. Older callers that only fill IdentityMAC get
+// it as their single MAC candidate.
+func deviceIDCandidates(id deviceIdentity) []string {
+	var out []string
+	if s := strings.TrimSpace(id.Serial); s != "" && strings.TrimSpace(id.VendorPEN) != "" {
+		out = append(out, "serial:"+strings.TrimSpace(id.VendorPEN)+":"+s)
+	}
+	macs := id.IdentityMACs
+	if len(macs) == 0 && usableIdentityMAC(id.IdentityMAC) {
+		macs = [][]byte{id.IdentityMAC}
+	}
+	seenMAC := map[string]bool{}
+	for _, m := range macs {
+		if !usableIdentityMAC(m) {
+			continue
+		}
+		h := macHex(m)
+		if h == "" || seenMAC[h] {
+			continue
+		}
+		seenMAC[h] = true
+		out = append(out, "mac:"+h)
+	}
+	if len(id.EngineID) > 0 {
+		out = append(out, "engine:"+hex.EncodeToString(id.EngineID))
+	}
+	if n := strings.TrimSpace(id.SysName); n != "" {
+		out = append(out, "name:"+n)
+	}
+	if ip := strings.TrimSpace(id.MgmtIP); ip != "" {
+		out = append(out, "mgmt:"+canonIP(ip))
+	}
+	return out
 }
 
 // usableIdentityMAC reports whether b is a usable identity MAC read over

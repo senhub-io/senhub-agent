@@ -108,8 +108,9 @@ func (s *snmpEntitySource) armRekey(res sweepResult, degraded bool, now time.Tim
 	s.rekeyMu.Unlock()
 
 	current := s.buildQuiet(res, now)
+	ambiguousPrev := s.registry != nil && s.registry.isAmbiguous(prev.deviceID)
 	var retired []entity.Entity
-	if hadPrev && prev.deviceID != res.deviceID && sameLogicalDevice(prev.self, res.self) {
+	if hadPrev && prev.deviceID != res.deviceID && sameLogicalDevice(prev.self, res.self) && !ambiguousPrev {
 		retired = ownedBy(droppedEntities(s.buildQuiet(prev, now), current), prev.deviceID)
 		s.moduleLogger.Info().Str("target", s.cfg.Target).
 			Str("previous_device_id", prev.deviceID).Str("device_id", res.deviceID).
@@ -128,6 +129,33 @@ func (s *snmpEntitySource) armRekey(res sweepResult, degraded bool, now time.Tim
 	// where the id changed for the same device between two sweeps, is a
 	// live observation and stays as it is.
 	var migrated []entity.Entity
+	// An established id that turned ambiguous (its value now resolves to
+	// two distinct devices) migrates like a declared spelling when this
+	// target was its only publisher: a live observation, not subject to the
+	// one-shot identity-migration switch. Published by another target too,
+	// the id is simply retired; published by nobody, nothing happens.
+	if s.registry != nil && hadPrev && prev.deviceID != res.deviceID && ambiguousPrev {
+		target := net.JoinHostPort(s.cfg.Target, strconv.Itoa(int(s.cfg.Port)))
+		publishedBySelf, publishedByOther := false, false
+		for _, t := range s.registry.publishers(prev.deviceID) {
+			if t == target {
+				publishedBySelf = true
+			} else {
+				publishedByOther = true
+			}
+		}
+		switch {
+		case publishedBySelf && !publishedByOther:
+			if ann := s.armMigration(prev.deviceID, res.deviceID); ann != nil {
+				if _, ok := ann.SameAs(); !ok {
+					break
+				}
+				migrated = append(migrated, ownedBy(droppedEntities(s.buildQuiet(prev, now), current), prev.deviceID)...)
+			}
+		case publishedByOther:
+			retired = append(retired, ownedBy(droppedEntities(s.buildQuiet(prev, now), current), prev.deviceID)...)
+		}
+	}
 	olds := []string{id072DeviceID(res.self), legacyDeviceID(res.self)}
 	if !entity.IdentityMigrationsAllowed() {
 		olds = nil

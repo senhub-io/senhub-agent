@@ -142,6 +142,15 @@ type markerStore struct {
 
 var markers atomic.Pointer[markerStore]
 
+// RekeyMarkerDir returns the directory of the active marker store, or ""
+// when markers are disabled (stateless mode, tests).
+func RekeyMarkerDir() string {
+	if ms := markers.Load(); ms != nil {
+		return ms.dir
+	}
+	return ""
+}
+
 // EnableRekeyMarkers makes announcers announce once per state directory
 // instead of at every process start. warn receives the first failure to
 // write a marker (the announcement is then repeated at the next start, as

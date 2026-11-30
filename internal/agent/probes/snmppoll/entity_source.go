@@ -229,6 +229,12 @@ type snmpEntitySource struct {
 	// identityCollisions counts sweeps whose device id another target of
 	// this agent already holds for a visibly different device.
 	identityCollisions atomic.Uint64
+	// macHoldLogged keeps the warm-up hold of a mac:-identified device to
+	// one log per source.
+	macHoldLogged atomic.Bool
+	// persistWarnLogged keeps the ambiguous-id persistence failure to one
+	// warning per source.
+	persistWarnLogged atomic.Bool
 	// cdpUnresolved is how many CDP neighbours the last sweep left unlinked.
 	cdpUnresolved atomic.Int64
 	// walkFailures counts failed topology walks per table.
@@ -394,6 +400,21 @@ func (s *snmpEntitySource) observeSingle() (entity.Observation, bool) {
 		return entity.Observation{}, false
 	}
 	now := s.now()
+	// During warm-up a device whose id is a bare MAC may be one of two
+	// distinct devices sharing that value; hold it until every target has
+	// been swept once so the ambiguous id is settled before publishing.
+	if s.registry != nil && s.registry.warming(now) {
+		s.mu.Lock()
+		id := s.deviceID
+		s.mu.Unlock()
+		if strings.HasPrefix(id, "mac:") {
+			if s.macHoldLogged.CompareAndSwap(false, true) {
+				s.moduleLogger.Info().Str("target", s.cfg.Target).
+					Msg("identity resolved to a MAC; holding the device until every target has been swept once")
+			}
+			return entity.Observation{}, false
+		}
+	}
 	obs, unresolved := s.build(res, now)
 	if unresolved > 0 && s.registry != nil && s.registry.warming(now) {
 		s.logHold(unresolved, s.registry.warmupRemaining(now))
@@ -406,6 +427,9 @@ func (s *snmpEntitySource) observeSingle() (entity.Observation, bool) {
 		// The cache came from an earlier successful sweep. A consumer must
 		// not see a fresh event_time on facts we have not re-read.
 		stampObservedAt(&obs, lastSweep)
+	}
+	if s.registry != nil && res.deviceID != "" {
+		s.registry.recordPublished(res.deviceID, net.JoinHostPort(s.cfg.Target, strconv.Itoa(int(s.cfg.Port))))
 	}
 	return obs, true
 }
@@ -788,6 +812,11 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 	self := readSelfIdentity(client, s.cfg.Target, topo.Local)
 
 	deviceID := selfDeviceID(self)
+	if s.registry != nil {
+		// Skip identity values the registry recorded as shared by two
+		// distinct devices.
+		deviceID = selfDeviceIDAvoiding(self, s.registry.isAmbiguous)
+	}
 	// An identity walk that failed can resolve a lower rung: never let it
 	// replace an id already established. The sweep is held like a failed
 	// one; a first sweep still publishes, or a device whose ENTITY-MIB an
@@ -826,7 +855,8 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 	// established mac: id is kept and the change logged once.
 	if established != "" && deviceID != established &&
 		strings.HasPrefix(established, "mac:") && strings.HasPrefix(deviceID, "mac:") &&
-		sameAnchorIdentity(prevSelf, self) {
+		sameAnchorIdentity(prevSelf, self) &&
+		!(s.registry != nil && s.registry.isAmbiguous(established)) {
 		key := established + ">" + deviceID
 		if cur, _ := s.identityMACWarned.Load().(string); cur != key {
 			s.identityMACWarned.Store(key)
@@ -836,7 +866,7 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 		}
 		deviceID = established
 	}
-	s.claimDeviceID(deviceID, self, now)
+	deviceID = s.claimDeviceID(deviceID, self, now)
 	s.checkEngineIDMAC(self)
 	var ifNames map[string]string
 	if len(ifaces) > 0 {
@@ -1083,15 +1113,24 @@ func readSelfIdentity(client snmpClient, mgmtIP string, loc lldpLocal) deviceIde
 		}
 	}
 	var ifTypes, ifPhysAddrs []snmpRawBind
-	if len(bridge) == 0 {
-		types, terr := client.WalkRaw(ifType)
-		macs, merr := client.WalkRaw(ifPhysAddr)
-		if terr != nil || merr != nil {
-			di.identityComplete = false
-		}
-		ifTypes, ifPhysAddrs = types, macs
+	types, terr := client.WalkRaw(ifType)
+	macs, merr := client.WalkRaw(ifPhysAddr)
+	if terr != nil || merr != nil {
+		di.identityComplete = false
 	}
-	di.IdentityMAC = identityMACFrom(bridge, ifTypes, ifPhysAddrs)
+	ifTypes, ifPhysAddrs = types, macs
+	// PortMAC doubles as the second identity-MAC candidate, so the columns
+	// are read even when a bridge address exists.
+	di.PortMAC = identityMACFrom(nil, ifTypes, ifPhysAddrs)
+	if usableIdentityMAC(bridge) {
+		di.IdentityMACs = append(di.IdentityMACs, bridge)
+	}
+	if di.PortMAC != nil && macHex(di.PortMAC) != macHex(bridge) {
+		di.IdentityMACs = append(di.IdentityMACs, di.PortMAC)
+	}
+	if len(di.IdentityMACs) > 0 {
+		di.IdentityMAC = di.IdentityMACs[0]
+	}
 	if loc.ChassisIdSubtype == subtypeMacAddress {
 		di.ChassisMAC = loc.ChassisId
 	}
@@ -2289,28 +2328,45 @@ func (s *snmpEntitySource) IdentityCollisions() uint64 {
 }
 
 // claimDeviceID records the resolved device id for s.cfg.Target and port and, on a
-// collision with a different target, increments the collision counter and logs
-// once per colliding pair. Call this immediately after resolveDeviceID(self) in
+// collision with a different target, increments the collision counter, logs
+// once per colliding pair, and falls back to the next identity rung (the
+// registry has marked the colliding id ambiguous). It returns the id the
+// sweep must use. Call this immediately after resolving the device id in
 // sweep.
-func (s *snmpEntitySource) claimDeviceID(id string, self deviceIdentity, now time.Time) {
+func (s *snmpEntitySource) claimDeviceID(id string, self deviceIdentity, now time.Time) string {
 	if s.registry == nil || id == "" {
-		return
+		return id
 	}
 	claimTarget := net.JoinHostPort(s.cfg.Target, strconv.Itoa(int(s.cfg.Port)))
-	other, collided, firstWarn := s.registry.claimID(id, claimTarget, self, now)
-	if !collided {
-		return
+	// Bounded by the number of identity candidates: each collision marks
+	// the id ambiguous, so the next resolution moves one rung down.
+	for range deviceIDCandidates(self) {
+		other, collided, firstWarn := s.registry.claimID(id, claimTarget, self, now)
+		if err := s.registry.persistErrOnce(); err != nil && s.persistWarnLogged.CompareAndSwap(false, true) {
+			s.moduleLogger.Warn().Err(err).Str("target", s.cfg.Target).
+				Msg("could not persist the ambiguous device id file")
+		}
+		if !collided {
+			return id
+		}
+		s.identityCollisions.Add(1)
+		next := selfDeviceIDAvoiding(self, s.registry.isAmbiguous)
+		if firstWarn {
+			s.moduleLogger.Warn().
+				Str("target", s.cfg.Target).
+				Str("other_target", other.target).
+				Str("device_id", id).
+				Str("next_device_id", next).
+				Str("sys_name", self.SysName).
+				Str("other_sys_name", other.sysName).
+				Msg("identity value shared by two devices; using the next identity rung")
+		}
+		if next == "" || next == id {
+			return id
+		}
+		id = next
 	}
-	s.identityCollisions.Add(1)
-	if firstWarn {
-		s.moduleLogger.Warn().
-			Str("target", s.cfg.Target).
-			Str("other_target", other.target).
-			Str("device_id", id).
-			Str("sys_name", self.SysName).
-			Str("other_sys_name", other.sysName).
-			Msg("two SNMP targets resolve to the same device id")
-	}
+	return id
 }
 
 // checkEngineIDMAC compares the MAC an engine id embeds with the device's

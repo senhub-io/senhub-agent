@@ -41,6 +41,21 @@ changed, a replaced module), the device keeps its identity. On an upgrade
 that changes a device's key, the agent announces it once: a `same_as` link
 from the new key to the old one, then the retirement of the old one.
 
+Some devices answer a value they share with another device: lab images
+often report the same bridge address, and a configuration copied to another
+switch carries its engine ID. When two polled targets that are visibly two
+devices (a different `sysName`, chassis serial, first Ethernet MAC or engine
+ID) resolve to the same value, the agent stops using that value for both and
+keys each on the next one it answers. The decision is kept in the agent's
+state directory, so it survives a restart and the removal of one of the two
+targets. A device already published under that value moves to its new key
+with a `same_as` link; if both had been published under it, the merged
+device is retired without a link. After the agent starts, a device keyed on
+a MAC is published once every target has had time to answer, so a shared
+value is detected before anything is sent. The agent only compares the
+targets it polls itself: two agents polling one device each cannot see that
+they share a value.
+
 Topology is off until the `entities` block is enabled, and only the
 [OTLP output](../otlp.md) carries it, see [Topology](../topology.md).
 
