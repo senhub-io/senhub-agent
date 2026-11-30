@@ -68,6 +68,9 @@
             this.params = opts.params || [];
             this.groupLabels = Object.assign({}, GROUP_LABELS, opts.groupLabels || {});
             this.hide = opts.hide || [];
+            // locked lists the top-level param keys a fleet server sets
+            // and keeps closed: their controls are shown, disabled.
+            this.locked = new Set(opts.locked || []);
             // secretName is the instance the server seals secrets under
             // (${secret:<secretName>.<path>}); the preview shows that
             // reference in place of a value the operator just typed.
@@ -380,8 +383,14 @@
             return wrap;
         }
         _finish(wrap, p, stored) {
+            const top = String(wrap.dataset.path || '').split('.')[0];
+            if (this.locked.has(top)) {
+                wrap.classList.add('locked');
+                wrap.querySelectorAll('input,select,textarea,button').forEach(function (n) { n.disabled = true; });
+            }
             const hint = el('span', 'hint');
             let t = p.description || '';
+            if (this.locked.has(top)) t = 'Set by the fleet server.' + (t ? ' ' + t : '');
             const sep = t ? (/[.!?]$/.test(t) ? ' ' : '. ') : '';
             if (p.secret && !stored) t += sep + 'Kept in the secret store, never in the file.';
             if (!p.secret && stored) t += sep + 'The agent hides this value; Replace to set a new one.';

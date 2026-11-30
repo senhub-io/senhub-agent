@@ -102,6 +102,8 @@ p { margin: 0; }
 .pill.lock { background: var(--well); color: var(--muted); border-color: var(--line); }
 .pill.pro { background: var(--orange-soft); color: var(--orange-ink); }
 .pill.file { background: transparent; color: var(--muted); border-color: var(--line-2); font-weight: 500; }
+.pill.fleet { background: var(--accent-soft); color: #0b6b7a; border-color: #b6ecf4; font-weight: 500; }
+.field.locked { opacity: .7; }
 .pill.acc { background: var(--accent-soft); color: var(--accent-ink); }
 .pill .dot { width: 6px; height: 6px; }
 .tag { display: inline-block; padding: 0 6px; border-radius: var(--r-sm); background: var(--well); border: 1px solid var(--line); font-size: var(--fs-xs); font-family: var(--mono); color: var(--ink-2); }

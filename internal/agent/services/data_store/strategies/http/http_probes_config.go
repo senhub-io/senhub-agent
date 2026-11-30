@@ -2,11 +2,14 @@ package http
 
 import (
 	"net/http"
+	"sort"
+	"strings"
 	"time"
 
 	"senhub-agent.go/internal/agent/probes/spec"
 	"senhub-agent.go/internal/agent/services/agentstate"
 	"senhub-agent.go/internal/agent/services/configuration"
+	"senhub-agent.go/internal/agent/services/extension"
 )
 
 // configuredProbe is one probe instance as the configurator lists it:
@@ -54,6 +57,8 @@ type configuredProbe struct {
 	// TargetError is the class of the last failing check (timeout,
 	// auth_denied, ...), set while the probe reports its target down.
 	TargetError string `json:"target_error,omitempty"`
+	// Fleet is set when a fleet server manages this probe.
+	Fleet *fleetFields `json:"fleet,omitempty"`
 }
 
 type configuredProbesResponse struct {
@@ -160,6 +165,7 @@ func (h *HTTPSyncStrategy) handleConfiguredProbes(w http.ResponseWriter, r *http
 		entry.Tier, entry.Authorized, entry.Reason = verdict.Tier, verdict.Authorized, verdict.Reason
 		out = append(out, entry)
 	}
+	out = withFleetProbes(out)
 	writeJSON(w, http.StatusOK, configuredProbesResponse{Probes: out, Count: len(out)})
 }
 
@@ -179,4 +185,55 @@ func intervalOf(params map[string]interface{}, fallback int) int {
 		}
 	}
 	return fallback
+}
+
+// fleetFields is what a fleet server sets on a probe it manages and what
+// it leaves open to local settings. Added marks a probe the server created,
+// which has no local file and is read-only here.
+type fleetFields struct {
+	Added bool     `json:"added,omitempty"`
+	Set   []string `json:"set"`
+	Open  []string `json:"open"`
+}
+
+// withFleetProbes marks the probes a fleet server manages and appends,
+// read-only, the ones it added that no local file declares.
+func withFleetProbes(list []configuredProbe) []configuredProbe {
+	present := make(map[string]bool, len(list))
+	for _, entry := range list {
+		present[strings.ToLower(entry.Name)] = true
+	}
+	for i := range list {
+		mf, ok := extension.ManagedFieldsFor(list[i].Name)
+		if !ok {
+			continue
+		}
+		list[i].Fleet = &fleetFields{Added: mf.Added, Set: mf.Set, Open: mf.Open}
+	}
+	all := extension.AllManagedFields()
+	names := make([]string, 0, len(all))
+	for name, mf := range all {
+		if !mf.Added {
+			continue
+		}
+		if present[strings.ToLower(name)] {
+			continue
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		mf := all[name]
+		list = append(list, configuredProbe{
+			Name:       name,
+			Type:       mf.Type,
+			Enabled:    true,
+			Params:     map[string]interface{}{},
+			Managed:    false,
+			Tier:       "free",
+			Authorized: true,
+			Fleet:      &fleetFields{Added: true, Set: mf.Set, Open: mf.Open},
+		})
+	}
+	return list
 }
