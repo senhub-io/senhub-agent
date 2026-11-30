@@ -109,7 +109,7 @@ func DecideIdentityMigrations(dir string, hadPriorState bool) (allowed bool, err
 	if allowed {
 		content = "migrate\n"
 	}
-	if mkdirErr := os.MkdirAll(dir, 0o755); mkdirErr == nil {
+	if err = os.MkdirAll(dir, 0o755); err == nil {
 		err = os.WriteFile(path, []byte(content), 0o644)
 	}
 	if allowed {

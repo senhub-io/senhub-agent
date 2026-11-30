@@ -8,7 +8,10 @@ package agent
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -173,8 +176,10 @@ func NewAgentWithArgs(args *agentCliArgs.ParsedArgs) Agent {
 	// old keys, i.e. it was running before this version. On a fresh install
 	// they would alias identities that never existed. Read before Write: the
 	// instance id file existing now is what says this start is not the first.
-	_, prior := instanceid.Read(rekeyStateDir)
-	hadPrior := prior == nil
+	// Only a missing file says this is the first start: an unreadable one
+	// still says an earlier agent ran here.
+	_, statErr := os.Stat(filepath.Join(rekeyStateDir, instanceid.FileName))
+	hadPrior := !errors.Is(statErr, fs.ErrNotExist)
 	if _, err := entity.DecideIdentityMigrations(rekeyStateDir, hadPrior); err != nil {
 		logger.Warn().Err(err).Str("state_dir", rekeyStateDir).
 			Msg("cannot persist the identity migration decision; it applies to this process only")
