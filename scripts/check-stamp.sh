@@ -4,6 +4,19 @@
 # versions of the tools the checks run, so a tool upgrade invalidates it.
 set -u
 
+# The pre-push hook calls this script outside make, so select the same
+# toolchain `make check` would use; a missing or failing resolver is
+# ignored rather than blocking a push.
+qk_tc=
+qk_dir=$(dirname "$0")
+if [ -f "$qk_dir/go-toolchain.sh" ]; then
+	qk_tc=$(sh "$qk_dir/go-toolchain.sh" 2>/dev/null) || qk_tc=
+fi
+if [ -n "$qk_tc" ]; then
+	GOTOOLCHAIN=$qk_tc
+	export GOTOOLCHAIN
+fi
+
 # Empty when no home is known: then nothing is recorded and every push runs
 # the full check, rather than set -u stopping make check.
 stamp_dir="${QK_STAMP_DIR:-}"

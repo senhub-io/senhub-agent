@@ -105,6 +105,13 @@ shared machine. The lock path comes from `SENHUB_RACE_LOCK`, then
 `hooks.raceLock` to the same directory in every clone that shares the
 machine. `sh scripts/race-lock_test.sh` tests the script.
 
+The Makefile builds and checks with the Go toolchain `go.mod` names (its
+`toolchain` line, else its `go` directive), resolved by
+`scripts/go-toolchain.sh`, so a head green locally is green in CI. A
+`GOTOOLCHAIN` exported in the shell is ignored; to try another toolchain,
+run `make check QK_GOTOOLCHAIN=go1.27.4`. The first run downloads the
+toolchain if it is missing.
+
 ### Testing Best Practices
 
 **CRITICAL**: ALWAYS use `make test` instead of running `go test` directly.

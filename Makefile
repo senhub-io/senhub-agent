@@ -561,6 +561,16 @@ clean:
 	@go clean -testcache
 
 # NEW: Aide avec tous les targets
+QK_GOTOOLCHAIN := $(shell sh scripts/go-toolchain.sh)
+# A make assignment beats the environment on purpose: an ambient
+# GOTOOLCHAIN must not change what the checks compile with; a
+# command-line override still wins.
+# Exported too, so scripts/check-stamp.sh keys the stamp on the same toolchain.
+export QK_GOTOOLCHAIN
+ifneq ($(QK_GOTOOLCHAIN),)
+export GOTOOLCHAIN := $(QK_GOTOOLCHAIN)
+endif
+
 # check is the gate before every push (scripts/hooks/pre-push): vet, lint,
 # known vulnerabilities, gosec, then the tests under the race detector, one
 # race suite at a time on the machine (scripts/race-lock.sh). No step is
