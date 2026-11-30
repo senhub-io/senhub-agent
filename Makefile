@@ -580,10 +580,11 @@ check: ## Contrôles obligatoires avant push (vet, lint, govulncheck, gosec, tes
 	@echo '==> go test -race'
 	GOMAXPROCS=4 scripts/race-lock.sh go test -race -p 2 ./...
 	@echo '==> check passed'
+	@scripts/check-stamp.sh record
 
 hooks: ## Installe le crochet pre-push versionné (scripts/hooks)
 	git config core.hooksPath scripts/hooks
-	chmod +x scripts/hooks/* scripts/race-lock.sh
+	chmod +x scripts/hooks/* scripts/race-lock.sh scripts/check-stamp.sh
 	@echo 'pre-push hook installed: make check runs before every push'
 
 help: ## Affiche cette aide

@@ -93,6 +93,11 @@ its install command; no step is skipped.
 
 `make hooks` installs the versioned `scripts/hooks/pre-push` hook (it
 sets `core.hooksPath`), which runs `make check` before every push.
+Run `make check` before `git push`: git opens the connection before the
+hook runs, and a long wait for the race lock can let the server drop it.
+On success on a clean tree, `scripts/check-stamp.sh` records the tree
+for 12 hours, and the hook skips the checks when every pushed tree was
+recorded.
 
 Race suites take `scripts/race-lock.sh`, so only one runs at a time on a
 shared machine. The lock path comes from `SENHUB_RACE_LOCK`, then
