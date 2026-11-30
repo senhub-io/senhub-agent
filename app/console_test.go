@@ -105,3 +105,21 @@ func TestConsoleNotServedDetectsAnAgentWithoutTheAdminRoutes(t *testing.T) {
 		t.Error("an agent that does not answer is not the not-served case")
 	}
 }
+
+func TestConsoleNotServedNeverSendsTheAdminKey(t *testing.T) {
+	var seen string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r.URL.Path
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	if !consoleNotServed(srv.URL + "/web/s3cr3t-admin-key/dashboard") {
+		t.Fatal("a 404 must still be reported as not served")
+	}
+	if strings.Contains(seen, "s3cr3t-admin-key") {
+		t.Fatalf("the unverified probe sent the administration key: %s", seen)
+	}
+	if seen != "/web/probe/dashboard" {
+		t.Errorf("probe path = %q, want /web/probe/dashboard", seen)
+	}
+}
