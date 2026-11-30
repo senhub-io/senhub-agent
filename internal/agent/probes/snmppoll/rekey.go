@@ -2,6 +2,7 @@ package snmppoll
 
 import (
 	"encoding/hex"
+	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -239,10 +240,28 @@ func (s *snmpEntitySource) armMigration(oldID, newID string) *entity.RekeyAnnoun
 func (s *snmpEntitySource) announceMigrations(obs *entity.Observation) {
 	s.rekeyMu.Lock()
 	anns := make([]*entity.RekeyAnnouncer, 0, len(s.migrations))
-	for _, a := range s.migrations {
+	oldIDs := make(map[string]struct{}, len(s.migrations))
+	for old, a := range s.migrations {
 		anns = append(anns, a)
+		oldIDs[old] = struct{}{}
 	}
 	s.rekeyMu.Unlock()
+
+	// A rekey migration supersedes a chassis alias pointing at the old
+	// id: the consumer keeps only one relation per (type, from, to) so
+	// the alias would shadow the migration same_as, and the old device
+	// is being deleted anyway. Drop such aliases both while the
+	// announcement window is open and after it closes.
+	kept := obs.Relations[:0]
+	for _, rel := range obs.Relations {
+		if rel.Attributes["basis"] == "lldp_chassis" {
+			if _, ok := oldIDs[fmt.Sprint(rel.ToID[idKeyNetworkDevice])]; ok {
+				continue
+			}
+		}
+		kept = append(kept, rel)
+	}
+	obs.Relations = kept
 	for _, a := range anns {
 		if rel, ok := a.SameAs(); ok {
 			obs.Relations = append(obs.Relations, rel)
