@@ -90,7 +90,7 @@ func DecideIdentityMigrations(dir string, hadPriorState bool) (allowed bool, err
 		return true, nil
 	}
 	path := filepath.Join(dir, identityMigrationFile)
-	if content, readErr := os.ReadFile(path); readErr == nil {
+	if content, readErr := os.ReadFile(path); readErr == nil { // #nosec G304 -- the agent's own state directory
 		switch string(bytes.TrimSpace(content)) {
 		case "migrate":
 			identityMigrations.Store(1)
@@ -109,8 +109,8 @@ func DecideIdentityMigrations(dir string, hadPriorState bool) (allowed bool, err
 	if allowed {
 		content = "migrate\n"
 	}
-	if err = os.MkdirAll(dir, 0o755); err == nil {
-		err = os.WriteFile(path, []byte(content), 0o644)
+	if err = os.MkdirAll(dir, 0o750); err == nil {
+		err = os.WriteFile(path, []byte(content), 0o600)
 	}
 	if allowed {
 		identityMigrations.Store(1)
