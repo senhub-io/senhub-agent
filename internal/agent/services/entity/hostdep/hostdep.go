@@ -328,9 +328,9 @@ func (s *Source) Observe() (entity.Observation, bool) {
 	// consequences: the tracker would read the absence as "nothing depends on
 	// anything any more" and retire every dependency the consumer holds. Say the
 	// view failed instead, which is what it did. The detector then serves the
-	// last good one until its TTL, and what finally goes is marked unmonitored
-	// rather than terminated (#806) — we stopped being able to look, the
-	// dependencies did not end.
+	// last good one until its TTL, and past it stops re-asserting them without
+	// a delete (#806) — we stopped being able to look, the dependencies did not
+	// end. Only a complete, successful read that no longer lists one removes it.
 	if unattributable > 0 && !hasAttributableDependant(deps) {
 		s.blindOne.Do(func() {
 			if s.onBlind != nil {

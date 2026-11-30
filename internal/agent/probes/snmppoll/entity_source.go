@@ -350,7 +350,7 @@ func (s *snmpEntitySource) Observe() (entity.Observation, bool) {
 	discEmpty := len(disc.Entities) == 0 && len(disc.Relations) == 0
 	if s.silent() {
 		// The device is reported through Unobserved; an empty single view
-		// now removes it as unmonitored rather than holding it.
+		// now stops re-asserting it, without a delete, rather than holding it.
 		singleOK = true
 	}
 	if !singleOK && discEmpty && !discRan {
@@ -425,7 +425,7 @@ const silentAfterSweeps = 3
 
 // silent reports whether the polled device has failed long enough to stop
 // being replayed. The first time it is, its last view is queued as
-// unobserved so the detector removes it as unmonitored.
+// unobserved: the agent stops re-asserting it and the consumer expires it.
 func (s *snmpEntitySource) silent() bool {
 	now := s.now()
 	s.mu.Lock()
@@ -786,7 +786,7 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 	established := s.deviceID
 	hadChassisSerials := len(s.cache.self.ChassisSerials) > 0
 	// A hold that outlasts the silence threshold ends: the target has gone
-	// silent, its entities have left as unmonitored, and the next sweep
+	// silent, its entities are no longer re-asserted, and the next sweep
 	// starts over as a first sweep. Without an end, a device that lost its
 	// ENTITY-MIB for good would be held, and absent, until the agent restarts.
 	holdExpired := !s.failingSince.IsZero() && now.Sub(s.failingSince) >= silentAfterSweeps*s.interval
@@ -2035,7 +2035,7 @@ func stampObservedAt(obs *entity.Observation, at time.Time) {
 
 // droppedEntities returns the entities of before that after no longer holds.
 // After a partial sweep these are what the failed walk could not read, so
-// they leave as unmonitored rather than as seen gone.
+// they stop being re-asserted, without a delete, rather than seen gone.
 func droppedEntities(before, after entity.Observation) []entity.Entity {
 	kept := make(map[string]bool, len(after.Entities))
 	for _, e := range after.Entities {

@@ -82,9 +82,13 @@ func NewTracker(publish func(Event), refresh time.Duration) *Tracker {
 // reasons maps an entity key to the Reason* value to stamp on its delete, for
 // the entities whose disappearance the caller can explain. A key with no entry
 // gets ReasonTerminated: the source answered and stopped listing the entity.
-// nil is fine and means every delete this cycle is a plain termination.
+// A key carrying the internal reasonForget is NOT deleted: its producer went
+// silent, so the agent stops re-asserting it and the consumer expires it at
+// the announced interval (silent producer); the tracker forgets it silently so
+// a later return is published in full. nil is fine and means every delete this
+// cycle is a plain termination.
 //
-// An entity marked RetireByExpiry is never deleted on absence; it is
+// An entity marked RetireByExpiry is never deleted on absence either; it is
 // forgotten silently once its announced interval has run since its last
 // published state. Absent ones still remembered are capped at dormantCap so a
 // flood of short-lived identities cannot grow the maps without bound: past
@@ -157,6 +161,16 @@ func (t *Tracker) Reconcile(current []Event, now time.Time, reasons map[string]s
 			} else {
 				dormant = append(dormant, k)
 			}
+			continue
+		}
+		// A silent producer says nothing either: its target went quiet, not
+		// away. No delete is emitted — the consumer expires the entity at
+		// the interval the last state announced (the silent-producer cause) —
+		// and the tracker forgets it so a later return is published in full.
+		if r, ok := reasons[k]; ok && r == reasonForget {
+			delete(t.seen, k)
+			delete(t.pub, k)
+			delete(t.expiry, k)
 			continue
 		}
 		del.Time = now

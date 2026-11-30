@@ -60,9 +60,12 @@ const (
 	// edge whose far end died. Reusing it would recreate one level down the
 	// ambiguity the two axes exist to remove.
 	ReasonParentRemoved = "parent_removed"
-	// ReasonUnmonitored: WE stopped observing. The source was unregistered (its
-	// probe stopped, or was removed from the configuration), or it failed for
-	// longer than lastGoodTTL. Says nothing about the resource.
+	// ReasonUnmonitored: WE stopped observing because the source was
+	// unregistered — its probe stopped, or was removed from the configuration.
+	// Says nothing about the resource. A source that merely went silent (a
+	// target that stopped answering) is no longer a delete at all: the agent
+	// forgets those entities and the consumer expires them at the announced
+	// interval (see reasonForget).
 	ReasonUnmonitored = "unmonitored"
 	// ReasonRekeyed: the resource did not change, only the producer's
 	// identity for it. A third family next to the resource's lifecycle and
@@ -84,6 +87,15 @@ const (
 	// removed, a resource that really ended, the opposite reading.
 	ReasonAgedOut = "aged_out"
 )
+
+// reasonForget is a value internal to the detector and the tracker, never
+// published. It marks an entity whose asserting source went silent (the
+// snmp_poll case of a device that stopped answering, or a source failing
+// beyond lastGoodTTL): the agent stops re-asserting the entity and emits no
+// delete; the consumer expires it at the announced interval (the silent
+// producer cause). The tracker forgets the entity silently so a later return
+// is published in full.
+const reasonForget = "forget"
 
 // Entity is a node: a thing in the infrastructure the agent reports on.
 //

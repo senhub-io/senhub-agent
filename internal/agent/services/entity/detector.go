@@ -48,7 +48,8 @@ func ReportInterval() time.Duration {
 // good observation once Observe starts reporting failures (ok=false). A
 // transient sweep failure must not delete a device tree in the consumer
 // (audit D3); a source failing for longer than this is treated as truly
-// gone and its entities expire through the normal delete path.
+// silent — its entities are forgotten without a delete and the consumer
+// expires them at the announced interval.
 const lastGoodTTL = 15 * time.Minute
 
 // At startup the agent's service.instance waits at most startupHoldTicks ticks
@@ -245,8 +246,10 @@ func (d *Detector) reconcile(t *Tracker, ts time.Time) {
 	}
 	// reasons collects why an entity is about to disappear, for the cases the
 	// detector can explain. The tracker sees only absence and would otherwise
-	// call every one of them a termination — including the two below, where
-	// nothing is known about the resource at all (#806).
+	// call every one of them a termination — including the ones below where
+	// nothing is known about the resource at all (#806). A silent producer's
+	// entities carry the internal reasonForget: no delete is emitted for them,
+	// the consumer expires them at the announced interval.
 	reasons := map[string]string{}
 	regs := registeredSources()
 	live := make(map[uint64]bool, len(regs))
@@ -267,7 +270,12 @@ func (d *Detector) reconcile(t *Tracker, ts time.Time) {
 			}
 		}
 		if u, isU := sourceAs[UnobservedSource](r.src); isU {
-			markUnmonitored(reasons, u.Unobserved())
+			// A source that can no longer read part of its view says those
+			// entities are unobserved, not gone — the snmp_poll case of a
+			// device that went silent after three sweeps. Mark them forget:
+			// the agent stops re-asserting them and the consumer expires
+			// them at the announced interval; no delete is emitted.
+			markForget(reasons, u.Unobserved())
 		}
 		switch {
 		case ok:
@@ -291,11 +299,12 @@ func (d *Detector) reconcile(t *Tracker, ts time.Time) {
 				}
 				o.Entities = replayed
 			} else {
-				// Failing beyond the TTL (or never succeeded): the
-				// empty set flows through and absence-deletes fire. We
-				// stopped seeing this slice of the graph; we did not
-				// learn that it went away.
-				markUnmonitored(reasons, cached.obs.Entities)
+				// Failing beyond the TTL (or never succeeded): the empty
+				// set flows through and the entities vanish from this
+				// cycle's snapshot — but silently. We stopped hearing from
+				// this slice of the graph; the consumer expires it at the
+				// announced interval (silent producer), no delete.
+				markForget(reasons, cached.obs.Entities)
 				o = Observation{}
 			}
 		}
@@ -304,8 +313,10 @@ func (d *Detector) reconcile(t *Tracker, ts time.Time) {
 		obs = obs.merge(o)
 	}
 	// Drop caches of unregistered sources so a stopped probe's topology
-	// expires instead of being served forever (audit D4). The probe stopped or
-	// was removed from the configuration: its targets are unobserved, not gone.
+	// expires instead of being served forever (audit D4). This is the one
+	// case that still deletes: the source itself was unregistered — its
+	// probe stopped or was removed from the configuration — so THIS PRODUCER
+	// really stopped observing, and the entities retire as unmonitored.
 	for id, cached := range d.lastGood {
 		if !live[id] {
 			markUnmonitored(reasons, cached.obs.Entities)
@@ -342,12 +353,26 @@ func (d *Detector) reconcile(t *Tracker, ts time.Time) {
 }
 
 // markUnmonitored records that every entity a source used to report is about
-// to vanish because the agent stopped observing it, not because it went away.
-// An entity another source still reports this cycle is not deleted at all, so
-// a stale mark for it is inert.
+// to vanish because the agent stopped observing it — the source was
+// unregistered (its probe stopped, or was removed from the configuration) —
+// and the delete must not read as the resource going away. An entity another
+// source still reports this cycle is not deleted at all, so a stale mark for
+// it is inert.
 func markUnmonitored(reasons map[string]string, entities []Entity) {
 	for i := range entities {
 		reasons[entityKey(entities[i].Type, entities[i].ID)] = ReasonUnmonitored
+	}
+}
+
+// markForget records that every entity a silent source used to report is
+// about to vanish without a delete: the agent stops re-asserting it and the
+// consumer expires it at the announced interval (silent-producer cause). The
+// tracker sees reasonForget and forgets the key without publishing. An entity
+// another source still reports this cycle is not absent at all, so a stale
+// mark for it is inert.
+func markForget(reasons map[string]string, entities []Entity) {
+	for i := range entities {
+		reasons[entityKey(entities[i].Type, entities[i].ID)] = reasonForget
 	}
 }
 

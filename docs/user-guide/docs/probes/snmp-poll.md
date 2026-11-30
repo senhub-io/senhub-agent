@@ -25,7 +25,10 @@ carries `senhub.link.peer_state`: `unread` (the far device is not polled),
 `stale` (its last reading is older than three of its sweeps) or
 `unreachable` (it stopped answering). The attribute is absent when both ends
 were read. A device that stops answering is no longer reported after three
-topology intervals; it leaves the map as unmonitored, not as gone.
+topology intervals. The agent sends no deletion for it: the consumer (Toise)
+expires its entities at the interval they were announced with, as a silent
+producer, so a short outage does not remove the device and its links. Only
+removing the target from the configuration retires it explicitly.
 
 Topology is off until the `entities` block is enabled, and only the
 [OTLP output](../otlp.md) carries it, see [Topology](../topology.md).
