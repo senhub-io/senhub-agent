@@ -31,6 +31,26 @@ tool_line() {
 	fi
 }
 
+# Other version commands, one per line (letters, digits, . _ - and spaces), in .check-stamp-tools at the root
+# of the repository (node --version, npm --version for a Node repository).
+# A file in the tree rather than a variable: the hook does not see make's
+# environment, and both sides must compute the same key.
+extra_tools() {
+	[ -f .check-stamp-tools ] || return 0
+	while IFS= read -r c || [ -n "$c" ]; do
+		c=$(printf '%s' "$c" | tr -d '\r')
+		case "$c" in '' | '#'*) continue ;; esac
+		# A command name and its flags only: no glob, no expansion, no
+		# operator, since the file comes with the tree being pushed.
+		case "$c" in *[!A-Za-z0-9._\ -]*)
+			warn "ignored in .check-stamp-tools: $c"
+			continue ;;
+		esac
+		# shellcheck disable=SC2086 # one command line, split into its words
+		printf '%s\n' "$(tool_line $c)"
+	done < .check-stamp-tools
+}
+
 key() {
 	{
 		printf '%s\n' "$1"
@@ -38,6 +58,7 @@ key() {
 		printf '%s\n' "$(tool_line golangci-lint --version)"
 		printf '%s\n' "$(tool_line govulncheck -version)"
 		printf '%s\n' "$(tool_line gosec -version)"
+		extra_tools
 	} | digest | cut -d' ' -f1
 }
 
