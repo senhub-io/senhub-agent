@@ -18,6 +18,8 @@ import (
 type BootGuard struct {
 	env    rollbackEnv
 	action bootAction
+	// confirmDelay overrides confirmAfter in tests; zero means confirmAfter.
+	confirmDelay time.Duration
 	// mu orders the delayed confirmation against a clean stop: whichever
 	// runs first settles the marker and the other does nothing, so a clean
 	// stop can never rewrite a marker the confirmation just removed.
@@ -72,7 +74,11 @@ func (g *BootGuard) ConfirmWhenHealthy(ctx context.Context) {
 		return
 	}
 	go func() {
-		timer := time.NewTimer(confirmAfter)
+		d := confirmAfter
+		if g.confirmDelay > 0 {
+			d = g.confirmDelay
+		}
+		timer := time.NewTimer(d)
 		defer timer.Stop()
 		select {
 		case <-ctx.Done():
