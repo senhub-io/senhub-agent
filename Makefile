@@ -459,7 +459,7 @@ boot-smoke: ## Boot smoke tests against example configs
 # NEW: Test avec détection de race conditions
 test-race: ## Test avec détection de race conditions
 	@echo "$(GREEN)🏃‍♂️ Tests avec détection de race conditions...$(NC)"
-	@go test -race -v ./...
+	@GOMAXPROCS=4 scripts/race-lock.sh go test -race -p 2 ./...
 	@echo "$(GREEN)✅ Tests race terminés$(NC)"
 
 # NEW: Tests de performance
@@ -561,6 +561,31 @@ clean:
 	@go clean -testcache
 
 # NEW: Aide avec tous les targets
+# check is the gate before every push (scripts/hooks/pre-push): vet, lint,
+# known vulnerabilities, gosec, then the tests under the race detector, one
+# race suite at a time on the machine (scripts/race-lock.sh). No step is
+# skipped: a missing tool fails the target with its install command.
+check: ## Contrôles obligatoires avant push (vet, lint, govulncheck, gosec, tests -race)
+	@echo '==> go vet'
+	go vet ./...
+	@echo '==> golangci-lint'
+	@command -v golangci-lint >/dev/null 2>&1 || { echo 'golangci-lint is required: see https://golangci-lint.run/welcome/install/'; exit 1; }
+	golangci-lint run --timeout=10m
+	@echo '==> govulncheck'
+	@command -v govulncheck >/dev/null 2>&1 || { echo 'govulncheck is required: go install golang.org/x/vuln/cmd/govulncheck@latest'; exit 1; }
+	govulncheck ./...
+	@echo '==> gosec'
+	@command -v gosec >/dev/null 2>&1 || { echo 'gosec is required: go install github.com/securego/gosec/v2/cmd/gosec@latest'; exit 1; }
+	gosec -quiet ./...
+	@echo '==> go test -race'
+	GOMAXPROCS=4 scripts/race-lock.sh go test -race -p 2 ./...
+	@echo '==> check passed'
+
+hooks: ## Installe le crochet pre-push versionné (scripts/hooks)
+	git config core.hooksPath scripts/hooks
+	chmod +x scripts/hooks/* scripts/race-lock.sh
+	@echo 'pre-push hook installed: make check runs before every push'
+
 help: ## Affiche cette aide
 	@echo "$(GREEN)senhub-agent - Commandes disponibles:$(NC)"
 	@echo ""
@@ -576,4 +601,4 @@ help: ## Affiche cette aide
 	@echo "$(YELLOW)🛠️  Outils:$(NC)"
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | grep -E '(install-tools|help)' | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(YELLOW)%-15s$(NC) %s\n", $$1, $$2}'
 
-.PHONY: all build helm-lint build-windows verify-windows-version build-linux build-darwin package package-windows package-windows-msi package-linux packages package-darwin run test test-race benchmark coverage lint lint-fix security install-tools pre-commit quality-check release clean watch create-dist docs-params docs-metrics probesdk-api check-alerts test-oracle test-mysql test-postgresql test-database test-zabbix-import help package-version test-release-manifest
+.PHONY: check hooks all build helm-lint build-windows verify-windows-version build-linux build-darwin package package-windows package-windows-msi package-linux packages package-darwin run test test-race benchmark coverage lint lint-fix security install-tools pre-commit quality-check release clean watch create-dist docs-params docs-metrics probesdk-api check-alerts test-oracle test-mysql test-postgresql test-database test-zabbix-import help package-version test-release-manifest

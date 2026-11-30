@@ -69,8 +69,11 @@ dist/
 # Run all tests
 make test
 
-# Run tests with race detection
+# Run tests with race detection (one race suite at a time on the machine)
 make test-race
+
+# Mandatory checks before every push: vet, lint, govulncheck, gosec, race tests
+make check
 
 # Run specific test
 go test -v ./path/to/package -run TestName
@@ -80,6 +83,22 @@ make test
 # View coverage report
 open coverage.html
 ```
+
+### Checks before pushing
+
+`make check` is the gate before every push. It runs `go vet`,
+`golangci-lint`, `govulncheck`, `gosec`, then the tests under the race
+detector, and stops at the first failure. A missing tool fails it with
+its install command; no step is skipped.
+
+`make hooks` installs the versioned `scripts/hooks/pre-push` hook (it
+sets `core.hooksPath`), which runs `make check` before every push.
+
+Race suites take `scripts/race-lock.sh`, so only one runs at a time on a
+shared machine. The lock path comes from `SENHUB_RACE_LOCK`, then
+`git config hooks.raceLock`, then a per-user temporary path; set
+`hooks.raceLock` to the same directory in every clone that shares the
+machine. `sh scripts/race-lock_test.sh` tests the script.
 
 ### Testing Best Practices
 

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Runs the mandatory checks before every push. Never bypass it.
+# Install (once per clone): make hooks
+set -euo pipefail
+zero=0000000000000000000000000000000000000000
+pushes=0
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+	[ "${local_sha#"$zero"}" = "" ] || pushes=1
+done
+# Deleting remote refs only pushes no code: nothing to check.
+[ "$pushes" = 1 ] || exit 0
+cd "$(git rev-parse --show-toplevel)"
+exec make check
