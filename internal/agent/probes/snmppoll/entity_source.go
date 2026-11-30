@@ -107,6 +107,10 @@ const (
 	entPhysicalClassChassis   = 3
 	oidSnmpEngineIDBase       = "1.3.6.1.6.3.10.2.1.1"
 	oidSnmpEngineID           = "1.3.6.1.6.3.10.2.1.1.0" // SNMP-FRAMEWORK-MIB
+	// dot1dBaseBridgeAddress (BRIDGE-MIB) is the bridge's own MAC: the identity
+	// MAC of a polled device, read over SNMP and never taken from LLDP.
+	oidDot1dBaseBridgeBase    = "1.3.6.1.2.1.17.1.1"
+	oidDot1dBaseBridgeAddress = "1.3.6.1.2.1.17.1.1.0"
 	oidSysNameBase            = "1.3.6.1.2.1.1.5"
 	oidSysName                = "1.3.6.1.2.1.1.5.0"
 	oidSysDescrBase           = "1.3.6.1.2.1.1.1"
@@ -249,7 +253,12 @@ type snmpEntitySource struct {
 	rekeyBase     sweepResult
 	rekeyHaveBase bool
 	rekeyBatches  []rekeyBatch
-	legacyRetired map[string]bool
+	// migrations holds the declared identity migrations armed for this
+	// target (the 0.7.2 and legacy id spellings), keyed by the old id.
+	migrations map[string]*entity.RekeyAnnouncer
+	// identityMACWarned holds the last kept identity-MAC change logged, so a
+	// module swap that persists logs once.
+	identityMACWarned atomic.Value // string
 	// previousRoutesRetired records the devices whose pre-filter routes
 	// this process has retired (retirePreviousVersionRoutes).
 	previousRoutesRetired map[string]bool
@@ -391,6 +400,7 @@ func (s *snmpEntitySource) observeSingle() (entity.Observation, bool) {
 		return entity.Observation{}, false
 	}
 	obs = s.appendResolvesNeighbors(obs, res)
+	s.announceMigrations(&obs)
 	s.announceRekey()
 	if replaying && !lastSweep.IsZero() {
 		// The cache came from an earlier successful sweep. A consumer must
@@ -777,13 +787,14 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 	}
 	self := readSelfIdentity(client, s.cfg.Target, topo.Local)
 
-	deviceID := resolveDeviceID(self)
+	deviceID := selfDeviceID(self)
 	// An identity walk that failed can resolve a lower rung: never let it
 	// replace an id already established. The sweep is held like a failed
 	// one; a first sweep still publishes, or a device whose ENTITY-MIB an
 	// ACL refuses would never appear.
 	s.mu.Lock()
 	established := s.deviceID
+	prevSelf := s.cache.self
 	hadChassisSerials := len(s.cache.self.ChassisSerials) > 0
 	// A hold that outlasts the silence threshold ends: the target has gone
 	// silent, its entities are no longer re-asserted, and the next sweep
@@ -808,6 +819,22 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 	}
 	if !self.identityComplete && established != "" && deviceID != established {
 		return sweepResult{self: self, deviceID: deviceID, identityHeld: true}, false
+	}
+	// A MAC change on the same device — a replaced module whose lowest
+	// ethernet interface got a new MAC — must not re-key it: when the
+	// engine id or the sysName read is unchanged and non-empty, the
+	// established mac: id is kept and the change logged once.
+	if established != "" && deviceID != established &&
+		strings.HasPrefix(established, "mac:") && strings.HasPrefix(deviceID, "mac:") &&
+		sameAnchorIdentity(prevSelf, self) {
+		key := established + ">" + deviceID
+		if cur, _ := s.identityMACWarned.Load().(string); cur != key {
+			s.identityMACWarned.Store(key)
+			s.moduleLogger.Info().Str("target", s.cfg.Target).
+				Str("device_id", established).Str("new_mac_id", deviceID).
+				Msg("identity MAC changed for the same device; keeping the established id")
+		}
+		deviceID = established
 	}
 	s.claimDeviceID(deviceID, self, now)
 	s.checkEngineIDMAC(self)
@@ -1041,10 +1068,115 @@ func readSelfIdentity(client snmpClient, mgmtIP string, loc lldpLocal) deviceIde
 	if di.SysName == "" {
 		di.SysName = loc.SysName
 	}
+	// Identity MAC, over SNMP only. The bridge scalar first; without a
+	// usable bridge address, the ifType / ifPhysAddress columns. A failed
+	// read marks the identity incomplete; an absent table does not (a
+	// device without BRIDGE-MIB has a complete identity).
+	var bridge []byte
+	if binds, err := readScalarRaw(client, oidDot1dBaseBridgeBase, oidDot1dBaseBridgeAddress); err != nil {
+		di.identityComplete = false
+	} else {
+		for _, b := range binds {
+			if b.OID == oidDot1dBaseBridgeAddress {
+				bridge = snmpcore.AsBytes(b.Value)
+			}
+		}
+	}
+	var ifTypes, ifPhysAddrs []snmpRawBind
+	if len(bridge) == 0 {
+		types, terr := client.WalkRaw(ifType)
+		macs, merr := client.WalkRaw(ifPhysAddr)
+		if terr != nil || merr != nil {
+			di.identityComplete = false
+		}
+		ifTypes, ifPhysAddrs = types, macs
+	}
+	di.IdentityMAC = identityMACFrom(bridge, ifTypes, ifPhysAddrs)
 	if loc.ChassisIdSubtype == subtypeMacAddress {
 		di.ChassisMAC = loc.ChassisId
 	}
 	return di
+}
+
+// identityMACFrom picks the device's identity MAC from raw reads: the bridge
+// address when it is a usable factory unicast MAC, else the ifPhysAddress of
+// the lowest-numbered ethernet (ifType 6) interface carrying a usable one.
+// Pure, so the selection is unit-testable without a client.
+func identityMACFrom(bridge []byte, types, macs []snmpRawBind) []byte {
+	if usableIdentityMAC(bridge) {
+		return bridge
+	}
+	ethernet := map[string]bool{}
+	for _, b := range types {
+		idx, ok := strings.CutPrefix(b.OID, ifType+".")
+		if !ok {
+			continue
+		}
+		if v, ok := snmpcore.AsInt(b.Value); ok && v == 6 { // ethernetCsmacd
+			ethernet[idx] = true
+		}
+	}
+	lowest := ""
+	var mac []byte
+	for _, b := range macs {
+		idx, ok := strings.CutPrefix(b.OID, ifPhysAddr+".")
+		if !ok || !ethernet[idx] {
+			continue
+		}
+		v := snmpcore.AsBytes(b.Value)
+		if !usableIdentityMAC(v) {
+			continue
+		}
+		if lowest == "" || ifIndexLess(idx, lowest) {
+			lowest, mac = idx, v
+		}
+	}
+	return mac
+}
+
+// ifIndexLess compares two ifIndex suffixes numerically (10 sorts after 2),
+// falling back to the byte order when a suffix is not a plain number.
+func ifIndexLess(a, b string) bool {
+	an, aok := parseIfIndex(a)
+	bn, bok := parseIfIndex(b)
+	if aok && bok {
+		return an < bn
+	}
+	return a < b
+}
+
+// parseIfIndex parses a single numeric sub-id.
+func parseIfIndex(s string) (int, bool) {
+	if s == "" {
+		return 0, false
+	}
+	n := 0
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n, true
+}
+
+// sameAnchorIdentity reports whether two reads of one target carry the same
+// non-empty engine id: the device is the same, only its identity MAC moved
+// (a replaced module). The sysName is no evidence: a replacement device
+// usually takes the name of the one it replaces.
+func sameAnchorIdentity(a, b deviceIdentity) bool {
+	if len(a.EngineID) > 0 && len(a.EngineID) == len(b.EngineID) {
+		same := true
+		for i := range a.EngineID {
+			if a.EngineID[i] != b.EngineID[i] {
+				same = false
+			}
+		}
+		if same {
+			return true
+		}
+	}
+	return false
 }
 
 // chassisHardware reads the manufacturer / model / firmware nameplate of the
@@ -1179,7 +1311,7 @@ func asString(v any) string {
 //
 // Returns empty when the device cannot be identified (no usable id rung).
 func buildObservation(self deviceIdentity, topo lldpTopology, routes []routeRow, ifaces []ifaceRow, addrs []ipAddr, resolveNeighbor func(deviceIdentity) string) entity.Observation {
-	return buildObservationAs(resolveDeviceID(self), self, topo, routes, ifaces, addrs, resolveNeighbor)
+	return buildObservationAs(selfDeviceID(self), self, topo, routes, ifaces, addrs, resolveNeighbor)
 }
 
 // buildObservationAs is buildObservation with the device's own id given, so
@@ -1306,9 +1438,12 @@ func buildObservationAs(selfID string, self deviceIdentity, topo lldpTopology, r
 	// key. The link is skipped when either port cannot be named by exact
 	// identity (no phantom port — point 7): an unnamed local port, an
 	// unresolvable neighbour, or a MAC-only remote port.
+	// The device seen through its own LLDP table resolves by its LLDP chassis
+	// MAC, which may differ from the SNMP identity MAC it is keyed by.
+	selfLLDPID := resolveDeviceID(deviceIdentity{ChassisMAC: self.ChassisMAC})
 	for _, n := range topo.Neighbors {
 		nID := resolveNeighbor(neighborIdentity(n))
-		if nID == "" || nID == selfID {
+		if nID == "" || nID == selfID || (selfLLDPID != "" && nID == selfLLDPID) {
 			continue
 		}
 
@@ -2241,12 +2376,17 @@ func engineIDMAC(e []byte) ([]byte, bool) {
 // when that differs from the id it is keyed by here; "" when the device is
 // already keyed by its chassis MAC or advertises no usable one.
 func chassisMACAlias(selfID string, self deviceIdentity) string {
-	if strings.HasPrefix(selfID, "mac:") || !usableChassisMAC(self.ChassisMAC) {
+	if !usableChassisMAC(self.ChassisMAC) {
 		return ""
 	}
 	// Built by the same function the neighbour side uses, so the two keys
-	// cannot drift apart.
-	return resolveDeviceID(deviceIdentity{ChassisMAC: self.ChassisMAC})
+	// cannot drift apart. The SNMP identity MAC usually equals the LLDP
+	// chassis MAC; when it does not, the neighbours' key is the alias.
+	alias := resolveDeviceID(deviceIdentity{ChassisMAC: self.ChassisMAC})
+	if alias == selfID {
+		return ""
+	}
+	return alias
 }
 
 // appendCDP draws the links the CDP cache gives and records how many

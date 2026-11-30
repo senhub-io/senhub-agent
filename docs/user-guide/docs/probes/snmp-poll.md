@@ -30,6 +30,17 @@ expires its entities at the interval they were announced with, as a silent
 producer, so a short outage does not remove the device and its links. Only
 removing the target from the configuration retires it explicitly.
 
+A polled device is keyed by the first of these it answers: its chassis
+serial (with the vendor's enterprise number), the MAC read over SNMP (the
+bridge address, or else the hardware address of its first physical Ethernet
+interface), its SNMP engine ID, its `sysName`, then the polled address. The
+LLDP chassis MAC is reported as `senhub.lldp.chassis_mac` but never keys the
+polled device, so turning LLDP on or off does not change its identity. When
+the bridge address changes while the engine ID stays (a stack whose master
+changed, a replaced module), the device keeps its identity. On an upgrade
+that changes a device's key, the agent announces it once: a `same_as` link
+from the new key to the old one, then the retirement of the old one.
+
 Topology is off until the `entities` block is enabled, and only the
 [OTLP output](../otlp.md) carries it, see [Topology](../topology.md).
 

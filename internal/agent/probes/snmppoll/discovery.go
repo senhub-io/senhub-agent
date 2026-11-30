@@ -282,7 +282,7 @@ func (p *snmppollProbe) crawlPollDevice(ctx context.Context, target string) (str
 	}
 
 	self := readSelfIdentity(client, target, topo.Local)
-	deviceID := resolveDeviceID(self)
+	deviceID := selfDeviceID(self)
 	if deviceID == "" {
 		p.discoveryMet.addFailure("identity")
 		p.moduleLogger.Warn().Str("target", target).Msg("discovery: unable to resolve device identity")
@@ -493,7 +493,7 @@ func (p *snmppollProbe) pollDiscoveredDevice(ctx context.Context, d discoveredDe
 	}
 
 	self := readSelfIdentity(client, d.MgmtIP, topo.Local)
-	deviceID := resolveDeviceID(self)
+	deviceID := selfDeviceID(self)
 	if deviceID == "" {
 		p.discoveryMet.addFailure("identity")
 		p.moduleLogger.Warn().Str("target", d.MgmtIP).Msg("discovery topology: unable to resolve device identity")

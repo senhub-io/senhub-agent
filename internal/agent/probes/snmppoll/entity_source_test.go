@@ -152,13 +152,23 @@ func TestBuildObservation_NoIdentity(t *testing.T) {
 }
 
 func TestBuildObservation_SkipsSelfLoop(t *testing.T) {
-	self := deviceIdentity{ChassisMAC: []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55}}
+	// Keyed by its SNMP identity MAC; its own LLDP table shows it under its
+	// LLDP chassis MAC, a different value.
+	self := deviceIdentity{
+		IdentityMAC: []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x00},
+		ChassisMAC:  []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55},
+	}
 	topo := lldpTopology{Neighbors: []lldpNeighbor{
 		{ChassisIdSubtype: subtypeMacAddress, ChassisId: []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55}},
 	}}
 	obs := buildObservation(self, topo, nil, nil, nil, resolveDeviceID)
-	if len(obs.Entities) != 1 || len(obs.Relations) != 0 {
-		t.Errorf("self-loop should be skipped, got %+v", obs)
+	if len(obs.Entities) != 1 {
+		t.Errorf("self only expected, got %+v", obs)
+	}
+	for _, r := range obs.Relations {
+		if r.Type != entity.RelSameAs {
+			t.Errorf("self-loop should be skipped, got %+v", r)
+		}
 	}
 }
 

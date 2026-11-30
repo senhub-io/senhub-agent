@@ -214,6 +214,9 @@ func TestSweep_SharedEngineIDTwoDevices(t *testing.T) {
 			oidSysNameBase:      {{OID: oidSysName, Value: []byte(sysName)}},
 		}
 		if chassisMAC != nil {
+			// A switch's bridge address is, in practice, the chassis MAC its
+			// LLDP announces; the id comes from the bridge address.
+			walks[oidDot1dBaseBridgeBase] = []snmpRawBind{{OID: oidDot1dBaseBridgeAddress, Type: gosnmp.OctetString, Value: chassisMAC}}
 			walks[lldpLocBase] = []snmpRawBind{
 				{OID: lldpLocChassisIdSubtype, Type: gosnmp.Integer, Value: subtypeMacAddress},
 				{OID: lldpLocChassisId, Type: gosnmp.OctetString, Value: chassisMAC},

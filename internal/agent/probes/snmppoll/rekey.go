@@ -16,6 +16,20 @@ import (
 // die of liveness expiry with no reason, and a consumer would read hundreds
 // of things gone at once. The previous sweep is held in memory only: an id
 // that changes while the agent is stopped retires by expiry.
+//
+// Declared migrations are the announced flavour of the same move: when the
+// 0.7.2 or the legacy precedence would have keyed the device differently,
+// a RekeyAnnouncer draws the same_as alias from the new id to the old one
+// for a few cycles, publishes the delete of the old device one cycle after
+// the alias (so the consumer can resolve the alias against a live target),
+// and leaves a persistent marker so a restart does not announce it again.
+// The entities the old id owned follow from that same cycle.
+
+// rekeyMigrationDelay is the number of observation cycles a migration batch
+// waits before its first publication: the first cycle carries the same_as
+// alias alone, and the announcer publishes the delete of the old device on
+// its second Announce call, the cycle the owned entities follow in.
+const rekeyMigrationDelay = 1
 
 // legacyDeviceID is the id the precedence before the chassis MAC moved
 // above the engine id gave: serial > engine > mac > name > mgmt.
@@ -34,6 +48,13 @@ func legacyDeviceID(id deviceIdentity) string {
 	default:
 		return ""
 	}
+}
+
+// id072DeviceID is the id the 0.7.2 precedence gave the same identity:
+// serial > LLDP chassis MAC > engine > name > mgmt — the resolveDeviceID of
+// 0.7.2 applied to the polled device's ChassisMAC.
+func id072DeviceID(id deviceIdentity) string {
+	return resolveDeviceID(id)
 }
 
 // sameLogicalDevice reports whether two sweeps of one target read the same
@@ -57,16 +78,20 @@ func sameLogicalDevice(a, b deviceIdentity) bool {
 type rekeyBatch struct {
 	entities []entity.Entity
 	left     int
-	reason   string
+	// delay is the number of cycles to wait before the first publication;
+	// announceRekey decrements it before publishing. Zero (the previous
+	// behaviour) publishes on the next cycle.
+	delay  int
+	reason string
 }
 
 // armRekey compares a published sweep with the previously published one
-// and with the legacy precedence, and queues the entities a previous id
-// owned. A degraded sweep (a walk failed, the budget cut it, an identity
-// walk did not answer) is recorded but never compared: a lower rung read
-// through a timeout would retire a device that did not change. A complete
-// sweep after a degraded first one does compare, so the id that first
-// sweep published is retired once the device reads in full.
+// and with the declared spellings (0.7.2 and legacy), and queues the
+// entities a previous id owned. A degraded sweep (a walk failed, the budget
+// cut it, an identity walk did not answer) is recorded but never compared: a
+// lower rung read through a timeout would retire a device that did not
+// change. A complete sweep after a degraded first one does compare, so the
+// id that first sweep published is retired once the device reads in full.
 func (s *snmpEntitySource) armRekey(res sweepResult, degraded bool, now time.Time) {
 	if res.deviceID == "" {
 		return
@@ -78,7 +103,6 @@ func (s *snmpEntitySource) armRekey(res sweepResult, degraded bool, now time.Tim
 		s.rekeyMu.Unlock()
 		return
 	}
-	announced := s.legacyRetired[legacyDeviceID(res.self)]
 	s.rekeyMu.Unlock()
 
 	current := s.buildQuiet(res, now)
@@ -90,24 +114,78 @@ func (s *snmpEntitySource) armRekey(res sweepResult, degraded bool, now time.Tim
 			Int("retired", len(retired)).
 			Msg("device id changed for the same device; retiring the previous id as rekeyed")
 	}
-	legacy := legacyDeviceID(res.self)
-	if legacy != "" && legacy != res.deviceID && !announced && !(hadPrev && legacy == prev.deviceID) {
-		old := res
-		old.deviceID = legacy
-		retired = append(retired, ownedBy(droppedEntities(s.buildQuiet(old, now), current), legacy)...)
-		s.rekeyMu.Lock()
-		if s.legacyRetired == nil {
-			s.legacyRetired = map[string]bool{}
+	// Declared migrations: the 0.7.2 and legacy spellings of this device's
+	// id, each announced once per target. The entities the old id owned are
+	// retired only when the announcer still answers SameAs (its persistent
+	// marker otherwise says it was already announced), and only from the
+	// cycle the announcer publishes the old device's delete.
+	var migrated []entity.Entity
+	for _, old := range []string{id072DeviceID(res.self), legacyDeviceID(res.self)} {
+		if old == "" || old == res.deviceID || (hadPrev && old == prev.deviceID) {
+			continue
 		}
-		s.legacyRetired[legacy] = true
+		ann := s.armMigration(old, res.deviceID)
+		if ann == nil {
+			continue
+		}
+		if _, ok := ann.SameAs(); !ok {
+			continue
+		}
+		oldRes := res
+		oldRes.deviceID = old
+		migrated = append(migrated, ownedBy(droppedEntities(s.buildQuiet(oldRes, now), current), old)...)
+	}
+	if len(retired) > 0 {
+		s.rekeyMu.Lock()
+		s.rekeyBatches = append(s.rekeyBatches, rekeyBatch{entities: dedupeEntities(retired), left: entity.RekeyAnnounceCycles, reason: entity.ReasonRekeyed})
 		s.rekeyMu.Unlock()
 	}
-	if len(retired) == 0 {
-		return
+	if len(migrated) > 0 {
+		s.rekeyMu.Lock()
+		s.rekeyBatches = append(s.rekeyBatches, rekeyBatch{entities: dedupeEntities(migrated), left: entity.RekeyAnnounceCycles, delay: rekeyMigrationDelay, reason: entity.ReasonRekeyed})
+		s.rekeyMu.Unlock()
 	}
+}
+
+// armMigration arms the announcer of one declared migration, once per old id
+// per target. It returns nil when that old id was already armed.
+func (s *snmpEntitySource) armMigration(oldID, newID string) *entity.RekeyAnnouncer {
 	s.rekeyMu.Lock()
-	s.rekeyBatches = append(s.rekeyBatches, rekeyBatch{entities: dedupeEntities(retired), left: entity.RekeyAnnounceCycles, reason: entity.ReasonRekeyed})
+	defer s.rekeyMu.Unlock()
+	if s.migrations == nil {
+		s.migrations = map[string]*entity.RekeyAnnouncer{}
+	}
+	if _, done := s.migrations[oldID]; done {
+		return nil
+	}
+	ann := entity.NewRekeyAnnouncerWithIDs(
+		entity.TypeNetworkDevice,
+		map[string]any{idKeyNetworkDevice: oldID},
+		entity.TypeNetworkDevice,
+		map[string]any{idKeyNetworkDevice: newID},
+	)
+	s.migrations[oldID] = ann
+	return ann
+}
+
+// announceMigrations advances every armed declared migration, once per
+// successful observation cycle: the same_as alias is appended to the
+// observation while its window is open, and Announce publishes the delete
+// of the old device one cycle after the alias started, then stops on its
+// own and leaves the persistent marker.
+func (s *snmpEntitySource) announceMigrations(obs *entity.Observation) {
+	s.rekeyMu.Lock()
+	anns := make([]*entity.RekeyAnnouncer, 0, len(s.migrations))
+	for _, a := range s.migrations {
+		anns = append(anns, a)
+	}
 	s.rekeyMu.Unlock()
+	for _, a := range anns {
+		if rel, ok := a.SameAs(); ok {
+			obs.Relations = append(obs.Relations, rel)
+		}
+		a.Announce()
+	}
 }
 
 // ownedBy keeps the entities whose identity carries deviceID: an entity
@@ -127,12 +205,19 @@ func ownedBy(in []entity.Entity, deviceID string) []entity.Entity {
 // cycle, for entity.RekeyAnnounceCycles cycles: a delete can be dropped
 // under backpressure, and the consumer's delete is idempotent. Each batch
 // counts its own cycles, and a batch is never changed once queued, so the
-// publisher reads it without the lock.
+// publisher reads it without the lock. A batch with a delay waits that many
+// cycles first (a declared migration waits for the announcer to publish the
+// old device's delete).
 func (s *snmpEntitySource) announceRekey() {
 	s.rekeyMu.Lock()
 	batches := make([]rekeyBatch, 0, len(s.rekeyBatches))
 	kept := s.rekeyBatches[:0:0]
 	for _, b := range s.rekeyBatches {
+		if b.delay > 0 {
+			b.delay--
+			kept = append(kept, b)
+			continue
+		}
 		batches = append(batches, b)
 		if b.left--; b.left > 0 {
 			kept = append(kept, b)
