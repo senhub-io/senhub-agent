@@ -128,3 +128,22 @@ func TestCDPPortKey(t *testing.T) {
 		}
 	}
 }
+
+func TestCDPResolveSharedDescrResolvesNothing(t *testing.T) {
+	var x cdpIndex
+	now := time.Now()
+	ttl := now.Add(time.Hour)
+	x.record(deviceIdentity{SysName: "srv-a"}, "srv-a", ttl)
+	x.recordPorts("srv-a", []ifaceRow{
+		{Index: "1", Name: "eno1", Descr: "Intel Ethernet Controller"},
+		{Index: "2", Name: "eno2", Descr: "Intel Ethernet Controller"},
+		{Index: "3", Name: "Gi0/1", Descr: "eno1"},
+	}, ttl)
+
+	if _, port, ok := x.resolve(cdpNeighbor{DeviceID: "srv-a", Port: "Intel Ethernet Controller"}, now); ok {
+		t.Fatalf("a description two ports share resolved to %q, want nothing", port)
+	}
+	if _, port, ok := x.resolve(cdpNeighbor{DeviceID: "srv-a", Port: "eno1"}, now); !ok || port != "eno1" {
+		t.Fatalf("ifName eno1 resolved to %q %v, want eno1 over another port's description", port, ok)
+	}
+}

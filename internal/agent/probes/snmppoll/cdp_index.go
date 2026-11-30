@@ -164,6 +164,9 @@ func (x *cdpIndex) recordPorts(deviceID string, ifaces []ifaceRow, expires time.
 		}
 		shorts[key] = name
 	}
+	// An ifName always wins its exact key; an ifDescr fills a key no ifName
+	// holds, and one two different ports share resolves nothing.
+	descrs := make(map[string]string)
 	for _, ifc := range ifaces {
 		if ifc.Name == "" {
 			continue
@@ -172,10 +175,17 @@ func (x *cdpIndex) recordPorts(deviceID string, ifaces []ifaceRow, expires time.
 		addShort(cdpPortKey(ifc.Name), ifc.Name)
 		if ifc.Descr != "" {
 			key := strings.ToLower(ifc.Descr)
-			if _, ok := names[key]; !ok {
-				names[key] = ifc.Name
+			if prev, ok := descrs[key]; ok && prev != ifc.Name {
+				descrs[key] = ""
+			} else if !ok {
+				descrs[key] = ifc.Name
 			}
 			addShort(cdpPortKey(ifc.Descr), ifc.Name)
+		}
+	}
+	for key, name := range descrs {
+		if _, isName := names[key]; !isName && name != "" {
+			names[key] = name
 		}
 	}
 	x.ports[deviceID] = names
