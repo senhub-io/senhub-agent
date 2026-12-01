@@ -146,7 +146,7 @@ func (s *snmpEntitySource) armRekey(res sweepResult, degraded bool, now time.Tim
 		}
 		switch {
 		case publishedBySelf && !publishedByOther:
-			if ann := s.armMigration(prev.deviceID, res.deviceID); ann != nil {
+			if ann := s.armMigration(prev.deviceID, res.deviceID, true); ann != nil {
 				if _, ok := ann.SameAs(); !ok {
 					break
 				}
@@ -187,7 +187,7 @@ func (s *snmpEntitySource) armRekey(res sweepResult, degraded bool, now time.Tim
 				continue
 			}
 		}
-		ann := s.armMigration(old, res.deviceID)
+		ann := s.armMigration(old, res.deviceID, false)
 		if ann == nil {
 			continue
 		}
@@ -210,9 +210,11 @@ func (s *snmpEntitySource) armRekey(res sweepResult, degraded bool, now time.Tim
 	}
 }
 
-// armMigration arms the announcer of one declared migration, once per old id
-// per target. It returns nil when that old id was already armed.
-func (s *snmpEntitySource) armMigration(oldID, newID string) *entity.RekeyAnnouncer {
+// armMigration arms the announcer of one migration, once per old id per
+// target. It returns nil when that old id was already armed. live marks an
+// observed identity change (the id really was emitted before), which is
+// exempt from the fresh-install decision.
+func (s *snmpEntitySource) armMigration(oldID, newID string, live bool) *entity.RekeyAnnouncer {
 	s.rekeyMu.Lock()
 	defer s.rekeyMu.Unlock()
 	if s.migrations == nil {
@@ -227,6 +229,9 @@ func (s *snmpEntitySource) armMigration(oldID, newID string) *entity.RekeyAnnoun
 		entity.TypeNetworkDevice,
 		map[string]any{idKeyNetworkDevice: newID},
 	)
+	if live {
+		ann.Live()
+	}
 	s.migrations[oldID] = ann
 	return ann
 }
