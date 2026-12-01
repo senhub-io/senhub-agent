@@ -11,15 +11,15 @@ import (
 const (
 	entityTypeNetworkNeighbor            = "network.neighbor"
 	entityTypeNetworkInterface           = "network.interface"
-	idKeyNeighborMAC                     = "mac"
+	idKeyNeighborMAC                     = "toise.mac"
 	idKeyInterfaceName                   = "network.interface.name"
 	idKeyNetworkDevice                   = "network.device.id"
 	attrNetworkNeighborAddresses         = "network.neighbor.addresses"
 	attrNetworkNeighborObservedInterface = "network.neighbor.observed.interface"
 	relNeighborOf                        = "neighbor_of"
 	relResolvesTo                        = "resolves_to"
-	attrBasis                            = "basis"
-	attrConfidence                       = "confidence"
+	attrBasis                            = "toise.relationship.basis"
+	attrConfidence                       = "toise.relationship.confidence"
 
 	resolveConfidenceARPNDP = 0.9
 )

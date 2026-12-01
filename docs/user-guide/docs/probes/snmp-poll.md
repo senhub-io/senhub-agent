@@ -394,8 +394,8 @@ learned on: the bridge port for a forwarding entry, the interface of the ARP
 entry (often a VLAN interface). It is also linked with `resolves_to` to the
 interface that owns the MAC when this agent knows it, one of this host's own
 interfaces or an interface of another device this agent polls, without
-setting `entities.neighbors.resolves_to`. The relation carries a `basis` of
-`fdb` or `arp`. A neighbour found in the forwarding table rides the
+setting `entities.neighbors.resolves_to`. The relation carries a
+`toise.relationship.basis` of `fdb` or `arp`. A neighbour found in the forwarding table rides the
 `senhub-agent/snmp-fdb` instrumentation scope, one known only from the ARP
 table `senhub-agent/snmp-arp`.
 

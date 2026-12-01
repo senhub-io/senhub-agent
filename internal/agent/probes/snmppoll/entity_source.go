@@ -46,18 +46,18 @@ const (
 	idKeyRouteDestination      = "route.destination"
 	idKeyInterfaceName         = "network.interface.name"
 	idKeyNetworkAddress        = "network.address"
-	idKeyNeighborMAC           = "mac"
+	idKeyNeighborMAC           = "toise.mac"
 	attrNextHopIP              = "next_hop.ip"
 	attrRouteMetric            = "metric"
 	// oper_state is a Toise state-key (closed set, underscore spelling): a change
 	// fires entity.state_changed. The old dotted "oper.state" was silently
 	// demoted to an ordinary attribute — see Toise #87 / the SNMP lot fix.
-	attrOperState          = "oper_state"
-	attrSpeed              = "speed"
-	attrMac                = "mac"
-	attrMtu                = "mtu"
+	attrOperState          = "network.interface.operational_state"
+	attrSpeed              = "network.interface.bandwidth"
+	attrMac                = "network.interface.physical_address"
+	attrMtu                = "network.interface.mtu"
 	attrIfType             = "interface.type"
-	attrDuplex             = "duplex"
+	attrDuplex             = "toise.duplex"
 	relConnectedTo         = "connected_to"
 	relHasRoute            = "has_route"
 	relHasInterface        = "has_interface"
@@ -67,8 +67,8 @@ const (
 	relRunsOn              = "runs_on"
 	relNeighborOf          = "neighbor_of"
 	relResolvesTo          = "resolves_to"
-	attrBasis              = "basis"
-	attrConfidence         = "confidence"
+	attrBasis              = "toise.relationship.basis"
+	attrConfidence         = "toise.relationship.confidence"
 	attrNeighborAddresses  = "network.neighbor.addresses"
 	attrNeighborsTruncated = "senhub.neighbors.truncated"
 	attrNeighborsLimit     = "senhub.neighbors.limit"
@@ -2075,9 +2075,9 @@ func selfAttrs(self deviceIdentity) map[string]any {
 			attrs[k] = v
 		}
 	}
-	add("sys.name", self.SysName)
+	add("toise.sys.name", self.SysName)
 	add(attrSysDescr, self.SysDescr)
-	add("device.role", deviceRole(self.Services))
+	add("senhub.device.role", deviceRole(self.Services))
 	// hw.vendor is the short IANA enterprise name; the ENTITY-MIB
 	// manufacturer string is only a fallback (toise contract, ent#798).
 	// Some numbers name the SNMP agent software, not who built the

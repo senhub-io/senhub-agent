@@ -266,7 +266,7 @@ func TestAmbiguousBridge_LateTwinMigratesThePublishedID(t *testing.T) {
 				continue
 			}
 			if fmtID(rel.FromID) == "engine:800000090300aabbcc000100" && fmtID(rel.ToID) == badID &&
-				rel.Attributes["basis"] == "rekey" {
+				rel.Attributes["toise.relationship.basis"] == "rekey" {
 				announce = true
 			}
 		}

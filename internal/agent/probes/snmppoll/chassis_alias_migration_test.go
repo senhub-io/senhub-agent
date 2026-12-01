@@ -47,7 +47,7 @@ func TestChassisAlias_SuspendedForAMigratedKey(t *testing.T) {
 			if fmt.Sprint(rel.ToID[idKeyNetworkDevice]) != oldKey {
 				continue
 			}
-			switch rel.Attributes["basis"] {
+			switch rel.Attributes["toise.relationship.basis"] {
 			case "lldp_chassis":
 				sawLldpChassisAlias = true
 			case "rekey":

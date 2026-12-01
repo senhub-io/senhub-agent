@@ -495,7 +495,7 @@ func TestMaybeSweep_PopulatesAndRateLimits(t *testing.T) {
 	if !ok {
 		t.Fatal("after a successful sweep the observation must report ok")
 	}
-	if len(obs.Entities) != 1 || obs.Entities[0].Attributes["sys.name"] != "first" {
+	if len(obs.Entities) != 1 || obs.Entities[0].Attributes["toise.sys.name"] != "first" {
 		t.Fatalf("after first sweep: %+v", obs)
 	}
 	if obs.Entities[0].ID[idKeyNetworkDevice] != "name:first" {
@@ -504,13 +504,13 @@ func TestMaybeSweep_PopulatesAndRateLimits(t *testing.T) {
 
 	// Within the interval → no re-sweep; cache unchanged even with fresh data.
 	s.maybeSweep(mk("second"), t0.Add(1*time.Second))
-	if o, _ := s.Observe(); o.Entities[0].Attributes["sys.name"] != "first" {
+	if o, _ := s.Observe(); o.Entities[0].Attributes["toise.sys.name"] != "first" {
 		t.Errorf("should not re-sweep within interval")
 	}
 
 	// After the interval → re-sweep.
 	s.maybeSweep(mk("third"), t0.Add(11*time.Minute))
-	if o, _ := s.Observe(); o.Entities[0].Attributes["sys.name"] != "third" {
+	if o, _ := s.Observe(); o.Entities[0].Attributes["toise.sys.name"] != "third" {
 		t.Errorf("should re-sweep after interval")
 	}
 }
@@ -610,14 +610,14 @@ func TestSelfAttrs_Readable(t *testing.T) {
 		HwFirmware: "15.0(2)SE",
 	}
 	a := selfAttrs(self)
-	if a["sys.name"] != "core-sw-01" {
-		t.Errorf("sys.name = %v, want core-sw-01 (dotted key, not sys_name)", a["sys.name"])
+	if a["toise.sys.name"] != "core-sw-01" {
+		t.Errorf("sys.name = %v, want core-sw-01", a["toise.sys.name"])
 	}
 	if _, ok := a["mgmt.ip"]; ok {
 		t.Errorf("mgmt.ip is observer-dependent and must not be an attribute: %v", a)
 	}
-	if a["device.role"] != "router" {
-		t.Errorf("device.role = %v, want router (L2+L3)", a["device.role"])
+	if a["senhub.device.role"] != "router" {
+		t.Errorf("device.role = %v, want router (L2+L3)", a["senhub.device.role"])
 	}
 	if _, ok := a["vendor"]; ok {
 		t.Errorf("bare vendor key is forbidden by the toise contract: %v", a["vendor"])

@@ -23,7 +23,7 @@ func observeCycles(t *testing.T, src *systemdEntitySource, cycles int) []entity.
 
 func hasRekeySameAs(obs entity.Observation) bool {
 	for _, rel := range obs.Relations {
-		if rel.Type == entity.RelSameAs && rel.Attributes["basis"] == "rekey" {
+		if rel.Type == entity.RelSameAs && rel.Attributes["toise.relationship.basis"] == "rekey" {
 			return true
 		}
 	}
