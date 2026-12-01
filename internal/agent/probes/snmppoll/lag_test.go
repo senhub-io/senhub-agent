@@ -93,7 +93,7 @@ func TestLag_AttachedAggIDAloneAddsThePair(t *testing.T) {
 // aggregate and only between interfaces present in the observation.
 func TestLag_ApplyEmitsRelationAndAttributes(t *testing.T) {
 	ifaces := lagIfaces()
-	obs := buildObservation(deviceIdentity{Serial: "S1", VendorPEN: "9"}, lldpTopology{}, nil, ifaces, nil, resolveDeviceID)
+	obs := buildObservation(deviceIdentity{Serial: "S1", VendorPEN: "9"}, lldpTopology{}, nil, ifaces, nil, exactLLDPResolver)
 	lag := lagData{
 		members:       map[string]string{"1": "10", "2": "10", "99": "10"},
 		memberState:   map[string]string{"1": "active"},

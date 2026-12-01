@@ -636,3 +636,28 @@ func (r *polledRegistry) resolveCDP(n cdpNeighbor, now time.Time) (string, strin
 	}
 	return r.cdp.resolve(n, now)
 }
+
+// resolveLLDP resolves an LLDP neighbour to a polled device and the interface
+// name that device publishes for the advertised remote port. ok=false when
+// the neighbour's chassis is not a freshly polled device, or the port is not
+// in that device's port tables.
+func (r *polledRegistry) resolveLLDP(n deviceIdentity, remotePort string, now time.Time) (string, string, bool) {
+	if r == nil {
+		return "", "", false
+	}
+	id, ok := r.canonicalFor(n, now)
+	if !ok {
+		return "", "", false
+	}
+	// A device known before its ports were read (an earlier device of the
+	// same discovery run links to it) keeps the advertised name; once its
+	// ports are read, only a name it publishes is linked.
+	if !r.cdp.hasPorts(id, now) {
+		return id, remotePort, true
+	}
+	ifName, ok := r.cdp.portFor(id, remotePort, now)
+	if !ok {
+		return "", "", false
+	}
+	return id, ifName, true
+}

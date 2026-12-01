@@ -259,23 +259,51 @@ func (x *cdpIndex) resolve(n cdpNeighbor, now time.Time) (string, string, bool) 
 	return x.resolvePort(candidate, n, now)
 }
 
-// resolvePort looks the neighbour's remote port up in a device's port tables:
-// first by exact lowercased name, then by abbreviated key. An abbreviated key
-// shared by two different interfaces of the device resolves nothing.
+// resolvePort looks the neighbour's remote port up in a device's port tables.
+// The lock is already held by resolve.
 func (x *cdpIndex) resolvePort(deviceID string, n cdpNeighbor, now time.Time) (string, string, bool) {
+	ifName, ok := x.portForLocked(deviceID, n.Port, now)
+	if !ok {
+		return "", "", false
+	}
+	return deviceID, ifName, true
+}
+
+// portFor looks a port name up in a device's port tables, taking the lock
+// itself; LLDP resolution uses it outside resolve.
+func (x *cdpIndex) portFor(deviceID, port string, now time.Time) (string, bool) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.portForLocked(deviceID, port, now)
+}
+
+// hasPorts reports whether a fresh, non-empty port table is held for the
+// device. An empty table is a walk that returned nothing, not a device
+// without ports, so it counts as unread.
+func (x *cdpIndex) hasPorts(deviceID string, now time.Time) bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	until, ok := x.portsUntil[deviceID]
+	return ok && until.After(now) && len(x.ports[deviceID]) > 0
+}
+
+// portForLocked looks a port name up in a device's port tables: first by
+// exact lowercased name, then by abbreviated key. An abbreviated key shared
+// by two different interfaces of the device resolves nothing.
+func (x *cdpIndex) portForLocked(deviceID, port string, now time.Time) (string, bool) {
 	until, ok := x.portsUntil[deviceID]
 	if !ok || !until.After(now) {
-		return "", "", false
+		return "", false
 	}
-	if ifName, ok := x.ports[deviceID][strings.ToLower(strings.TrimSpace(n.Port))]; ok {
-		return deviceID, ifName, true
+	if ifName, ok := x.ports[deviceID][strings.ToLower(strings.TrimSpace(port))]; ok {
+		return ifName, true
 	}
-	key := cdpPortKey(n.Port)
+	key := cdpPortKey(port)
 	if x.shortAmbig[deviceID][key] {
-		return "", "", false
+		return "", false
 	}
 	if ifName, ok := x.shortPorts[deviceID][key]; ok {
-		return deviceID, ifName, true
+		return ifName, true
 	}
-	return "", "", false
+	return "", false
 }
