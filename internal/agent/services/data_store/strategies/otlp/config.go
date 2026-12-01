@@ -1545,8 +1545,10 @@ func readInt(raw interface{}) (int, bool) {
 // entityIdentityKeys are the attribute keys that carry entity IDENTITY
 // (Entity.ID) across the entity types the agent emits: host.id (host),
 // service.instance.id (service.instance), container.id (container),
-// network.device.id (network.device), db.instance.id (db) and vmid
-// (compute.vm, composite with host.id). There is no canonical set in the
+// network.device.id (network.device), db.instance.id (db), toise.vmid
+// (compute.vm, composite with host.id) and toise.mac (network.neighbor,
+// composite with its device or host). vmid is the compute.vm key before
+// 0.7.3 and stays refused. There is no canonical set in the
 // entity package — identity keys are per-type map keys — so this list is
 // the enumeration of every key used in an Entity.ID today. Identity is
 // exact and immutable (entity/model.go); redacting it would destroy the
@@ -1558,6 +1560,8 @@ var entityIdentityKeys = []string{
 	"host.id",
 	"network.device.id",
 	"service.instance.id",
+	"toise.mac",
+	"toise.vmid",
 	"vmid",
 }
 

@@ -49,9 +49,10 @@ const (
 	idKeyNeighborMAC           = "toise.mac"
 	attrNextHopIP              = "next_hop.ip"
 	attrRouteMetric            = "metric"
-	// oper_state is a Toise state-key (closed set, underscore spelling): a change
-	// fires entity.state_changed. The old dotted "oper.state" was silently
-	// demoted to an ordinary attribute — see Toise #87 / the SNMP lot fix.
+	// network.interface.operational_state is a Toise state-key (closed set): a
+	// change fires entity.state_changed. Toise 0.27.0 reads it and its earlier
+	// spelling oper_state as the same key (d586); a key Toise does not know as
+	// a state key is demoted to an ordinary attribute (Toise #87).
 	attrOperState          = "network.interface.operational_state"
 	attrSpeed              = "network.interface.bandwidth"
 	attrMac                = "network.interface.physical_address"
