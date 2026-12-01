@@ -219,7 +219,9 @@ func (t *Tracker) Forget() {
 
 // stateHash renders the mutable content of a state event (attributes +
 // relationships + announced interval) into a stable string, so unchanged
-// heartbeats are recognizable. Identity is excluded — it is the map key.
+// heartbeats are recognizable. A relationship's own attributes count: a
+// same_as whose basis changes must reach the consumer before the heartbeat.
+// Identity is excluded — it is the map key.
 // ObservedAt is excluded: a replayed fact must not count as a change. The
 // announced interval is included: when it changes the consumer must learn
 // the new liveness deadline at once, not at the next heartbeat.
@@ -232,7 +234,7 @@ func stateHash(ev Event) string {
 	b.WriteByte('\x01')
 	rels := make([]string, 0, len(ev.Entity.Relationships))
 	for _, r := range ev.Entity.Relationships {
-		rels = append(rels, r.Type+"\x02"+r.TargetType+"\x02"+canonicalID(r.TargetID))
+		rels = append(rels, r.Type+"\x02"+r.TargetType+"\x02"+canonicalID(r.TargetID)+"\x02"+canonicalID(r.Attributes))
 	}
 	sort.Strings(rels)
 	b.WriteString(strings.Join(rels, "\x01"))
