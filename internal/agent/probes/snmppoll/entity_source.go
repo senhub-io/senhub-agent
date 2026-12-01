@@ -235,6 +235,9 @@ type snmpEntitySource struct {
 	// persistWarnLogged keeps the ambiguous-id persistence failure to one
 	// warning per source.
 	persistWarnLogged atomic.Bool
+	// loadWarnLogged keeps the ambiguous-id read failure to one warning per
+	// source.
+	loadWarnLogged atomic.Bool
 	// cdpUnresolved is how many CDP neighbours the last sweep left unlinked.
 	cdpUnresolved atomic.Int64
 	// walkFailures counts failed topology walks per table.
@@ -429,7 +432,7 @@ func (s *snmpEntitySource) observeSingle() (entity.Observation, bool) {
 		stampObservedAt(&obs, lastSweep)
 	}
 	if s.registry != nil && res.deviceID != "" {
-		s.registry.recordPublished(res.deviceID, net.JoinHostPort(s.cfg.Target, strconv.Itoa(int(s.cfg.Port))))
+		s.registry.recordPublished(res.deviceID, net.JoinHostPort(s.cfg.Target, strconv.Itoa(int(s.cfg.Port))), now)
 	}
 	return obs, true
 }
@@ -2345,6 +2348,10 @@ func (s *snmpEntitySource) claimDeviceID(id string, self deviceIdentity, now tim
 		if err := s.registry.persistErrOnce(); err != nil && s.persistWarnLogged.CompareAndSwap(false, true) {
 			s.moduleLogger.Warn().Err(err).Str("target", s.cfg.Target).
 				Msg("could not persist the ambiguous device id file")
+		}
+		if err := s.registry.loadErrOnce(); err != nil && s.loadWarnLogged.CompareAndSwap(false, true) {
+			s.moduleLogger.Warn().Err(err).Str("target", s.cfg.Target).
+				Msg("could not read the ambiguous device id file; ids two devices shared may be reused")
 		}
 		if !collided {
 			return id

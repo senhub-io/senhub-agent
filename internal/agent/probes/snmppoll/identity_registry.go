@@ -2,9 +2,12 @@ package snmppoll
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -77,10 +80,13 @@ type polledRegistry struct {
 	// persistErr holds the last ambiguous-id persistence failure, handed
 	// to the caller once for logging.
 	persistErr error
+	// loadErr holds the last ambiguous-id read failure (other than a
+	// missing file), handed to the caller once for logging.
+	loadErr error
 	// published holds, per id, which targets published an observation
-	// under it — the migration-vs-retire decision when an id turns
-	// ambiguous.
-	published map[string]map[string]bool
+	// under it and until when — the migration-vs-retire decision when an
+	// id turns ambiguous.
+	published map[string]map[string]time.Time
 	// warmupOverride replaces the interval-derived window in tests.
 	warmupOverride time.Duration
 	// cdp resolves CDP neighbours, which carry no chassis MAC.
@@ -131,7 +137,7 @@ func newPolledRegistry() *polledRegistry {
 		byMAC:           map[string]registryEntry{},
 		byID:            map[string]idClaim{},
 		warnedPairs:     map[string]bool{},
-		published:       map[string]map[string]bool{},
+		published:       map[string]map[string]time.Time{},
 		downPorts:       map[string]time.Time{},
 		legacy:          map[string]legacyClaim{},
 		legacyAmbiguous: map[string]bool{},
@@ -241,6 +247,16 @@ func (r *polledRegistry) evictLocked(now time.Time) {
 			delete(r.legacy, k)
 		}
 	}
+	for id, targets := range r.published {
+		for t, exp := range targets {
+			if now.After(exp) {
+				delete(targets, t)
+			}
+		}
+		if len(targets) == 0 {
+			delete(r.published, id)
+		}
+	}
 }
 
 // claimID records that target resolved to id. It reports a collision when a
@@ -338,7 +354,9 @@ func (r *polledRegistry) markAmbiguousLocked(id string) {
 }
 
 // loadAmbiguousLocked reads the persisted ambiguous ids on first use. Called
-// under r.mu. An empty state directory (tests) means memory only.
+// under r.mu. An empty state directory (tests) means memory only. A missing
+// file is normal; any other read failure is kept in loadErr for the caller
+// to log once.
 func (r *polledRegistry) loadAmbiguousLocked() {
 	if r.ambiguousLoaded {
 		return
@@ -352,9 +370,13 @@ func (r *polledRegistry) loadAmbiguousLocked() {
 	if dir == "" {
 		return
 	}
+	path := filepath.Join(dir, ambiguousIDsFile)
 	// #nosec G304 -- the agent's own state directory
-	data, err := os.ReadFile(filepath.Join(dir, ambiguousIDsFile))
+	data, err := os.ReadFile(path)
 	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			r.loadErr = fmt.Errorf("read %s: %w", path, err)
+		}
 		return
 	}
 	for _, line := range strings.Split(string(data), "\n") {
@@ -392,31 +414,44 @@ func (r *polledRegistry) persistAmbiguousLocked(id string) {
 	}
 }
 
-// recordPublished notes that target published an observation under id; it
-// drives the migrate-vs-retire decision when an id turns ambiguous.
-func (r *polledRegistry) recordPublished(id, target string) {
+// publishedRetention is how long a publication under an id is remembered. It
+// must outlast the entity cycle (minutes) by far: a target forgotten between
+// two of its own observations would turn a migration into nothing. The
+// consumer keeps what a target published for its liveness interval, so an
+// hour covers it while bounding the table.
+const publishedRetention = time.Hour
+
+// recordPublished notes that target published an observation under id,
+// remembered for publishedRetention; it drives the migrate-vs-retire decision
+// when an id turns ambiguous.
+func (r *polledRegistry) recordPublished(id, target string, now time.Time) {
 	if id == "" || target == "" {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.published == nil {
-		r.published = map[string]map[string]bool{}
+		r.published = map[string]map[string]time.Time{}
 	}
 	if r.published[id] == nil {
-		r.published[id] = map[string]bool{}
+		r.published[id] = map[string]time.Time{}
 	}
-	r.published[id][target] = true
+	r.published[id][target] = now.Add(publishedRetention)
+	r.evictLocked(now)
 }
 
-// publishers lists the targets that published an observation under id.
-func (r *polledRegistry) publishers(id string) []string {
+// publishers lists the targets that published an observation under id and
+// whose publication is still fresh, sorted for a stable result.
+func (r *polledRegistry) publishers(id string, now time.Time) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []string
-	for t := range r.published[id] {
-		out = append(out, t)
+	for t, exp := range r.published[id] {
+		if !now.After(exp) {
+			out = append(out, t)
+		}
 	}
+	sort.Strings(out)
 	return out
 }
 
@@ -427,6 +462,16 @@ func (r *polledRegistry) persistErrOnce() error {
 	defer r.mu.Unlock()
 	err := r.persistErr
 	r.persistErr = nil
+	return err
+}
+
+// loadErrOnce hands the latest ambiguous-id read failure to the caller (which
+// logs it once) and clears it.
+func (r *polledRegistry) loadErrOnce() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	err := r.loadErr
+	r.loadErr = nil
 	return err
 }
 
