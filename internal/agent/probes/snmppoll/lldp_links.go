@@ -19,7 +19,6 @@ func appendLLDPLinks(obs *entity.Observation, selfID string, self deviceIdentity
 	// The device seen through its own LLDP table resolves by its LLDP chassis
 	// MAC, which may differ from the SNMP identity MAC it is keyed by.
 	selfLLDPID := resolveDeviceID(deviceIdentity{ChassisMAC: self.ChassisMAC})
-	neighborSeen := map[string]bool{}
 	for _, n := range topo.Neighbors {
 		if raw := resolveDeviceID(neighborIdentity(n)); raw != "" && (raw == selfID || raw == selfLLDPID) {
 			continue
@@ -64,10 +63,6 @@ func appendLLDPLinks(obs *entity.Observation, selfID string, self deviceIdentity
 			continue
 		}
 		mac := entity.CanonicalMAC(ni.ChassisMAC)
-		if neighborSeen[mac] {
-			continue
-		}
-		neighborSeen[mac] = true
 		id := map[string]any{idKeyNetworkDevice: selfID, idKeyNeighborMAC: mac}
 		upsertNeighborEntity(obs, entity.Entity{
 			Type:  entityTypeNetworkNeighbor,

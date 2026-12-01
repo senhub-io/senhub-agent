@@ -652,11 +652,11 @@ func (r *polledRegistry) resolveLLDP(n deviceIdentity, remotePort string, now ti
 	// A device known before its ports were read (an earlier device of the
 	// same discovery run links to it) keeps the advertised name; once its
 	// ports are read, only a name it publishes is linked.
-	if !r.cdp.hasPorts(id, now) {
+	ifName, read, ok := r.cdp.lookupPort(id, remotePort, now)
+	switch {
+	case !read:
 		return id, remotePort, true
-	}
-	ifName, ok := r.cdp.portFor(id, remotePort, now)
-	if !ok {
+	case !ok:
 		return "", "", false
 	}
 	return id, ifName, true

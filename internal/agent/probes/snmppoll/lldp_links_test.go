@@ -271,3 +271,26 @@ func TestNeighborEntityDedupLLDPThenFDB(t *testing.T) {
 		t.Errorf("the FDB entity should replace the LLDP one, got scope %v", neigh[0].Scope)
 	}
 }
+
+// One unpolled neighbour seen on two local ports (a LAG toward it): one
+// entity, one neighbor_of per local port.
+func TestBuildObservation_LLDPUnresolvedNeighborOnTwoPorts(t *testing.T) {
+	self := lldpTestSelf()
+	ifaces := []ifaceRow{
+		{Index: "5", Name: "Gi1/0/5", OperStatus: ifOperUp},
+		{Index: "6", Name: "Gi1/0/6", OperStatus: ifOperUp},
+	}
+	chassis := []byte{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}
+	second := lldpTestNeighbor(chassis, "Gi0/2")
+	second.LocalPortNum = "6"
+	topo := lldpTopology{Neighbors: []lldpNeighbor{lldpTestNeighbor(chassis, "Gi0/1"), second}}
+	never := func(n deviceIdentity, remotePort string) (string, string, bool) { return "", "", false }
+	obs := buildObservation(self, topo, nil, ifaces, nil, never)
+
+	if n := len(neighborEntities(obs)); n != 1 {
+		t.Fatalf("neighbor entities = %d, want 1", n)
+	}
+	if n := len(neighborOfRelations(obs)); n != 2 {
+		t.Fatalf("neighbor_of relations = %d, want 2 (one per local port)", n)
+	}
+}

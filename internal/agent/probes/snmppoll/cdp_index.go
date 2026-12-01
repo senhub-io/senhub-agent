@@ -269,22 +269,18 @@ func (x *cdpIndex) resolvePort(deviceID string, n cdpNeighbor, now time.Time) (s
 	return deviceID, ifName, true
 }
 
-// portFor looks a port name up in a device's port tables, taking the lock
-// itself; LLDP resolution uses it outside resolve.
-func (x *cdpIndex) portFor(deviceID, port string, now time.Time) (string, bool) {
+// lookupPort looks a port up in one take of the lock. read reports a
+// fresh, non-empty port table: an empty one is a walk that returned
+// nothing, not a device without ports, so it counts as unread.
+func (x *cdpIndex) lookupPort(deviceID, port string, now time.Time) (ifName string, read, ok bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	return x.portForLocked(deviceID, port, now)
-}
-
-// hasPorts reports whether a fresh, non-empty port table is held for the
-// device. An empty table is a walk that returned nothing, not a device
-// without ports, so it counts as unread.
-func (x *cdpIndex) hasPorts(deviceID string, now time.Time) bool {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	until, ok := x.portsUntil[deviceID]
-	return ok && until.After(now) && len(x.ports[deviceID]) > 0
+	until, held := x.portsUntil[deviceID]
+	if !held || !until.After(now) || len(x.ports[deviceID]) == 0 {
+		return "", false, false
+	}
+	ifName, ok = x.portForLocked(deviceID, port, now)
+	return ifName, true, ok
 }
 
 // portForLocked looks a port name up in a device's port tables: first by
