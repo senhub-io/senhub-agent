@@ -137,7 +137,7 @@ func (s *snmpEntitySource) armRekey(res sweepResult, degraded bool, now time.Tim
 	if s.registry != nil && hadPrev && prev.deviceID != res.deviceID && ambiguousPrev {
 		target := net.JoinHostPort(s.cfg.Target, strconv.Itoa(int(s.cfg.Port)))
 		publishedBySelf, publishedByOther := false, false
-		for _, t := range s.registry.publishers(prev.deviceID) {
+		for _, t := range s.registry.publishers(prev.deviceID, now) {
 			if t == target {
 				publishedBySelf = true
 			} else {
