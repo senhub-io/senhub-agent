@@ -17,3 +17,7 @@
 # never apply EOL conversion (Windows checkouts turned LF goldens into
 # CRLF and every golden comparison failed on windows runners).
 *.golden -text
+
+# Signed update vectors: the minisign signatures cover the exact bytes, so
+# a CRLF checkout on a Windows runner would break every verification.
+internal/agent/services/auto_update/testdata/update-vectors/** -text

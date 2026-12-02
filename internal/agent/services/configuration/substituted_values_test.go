@@ -77,7 +77,9 @@ func TestSubstitutedValuesNeverReachTheLogs(t *testing.T) {
 			if err := os.WriteFile(p, []byte("file-value-89ab\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			return "${file:" + p + "}"
+			// Forward slashes: a Windows path in a double-quoted YAML
+			// string would read as escape sequences.
+			return "${file:" + filepath.ToSlash(p) + "}"
 		}},
 		{"env with unused default", "env-dflt-cdef", func(t *testing.T) string {
 			t.Setenv("LOGSUBST_VAL2", "env-dflt-cdef")
