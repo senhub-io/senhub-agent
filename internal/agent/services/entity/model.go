@@ -60,9 +60,12 @@ const (
 	// edge whose far end died. Reusing it would recreate one level down the
 	// ambiguity the two axes exist to remove.
 	ReasonParentRemoved = "parent_removed"
-	// ReasonUnmonitored: WE stopped observing. The source was unregistered (its
-	// probe stopped, or was removed from the configuration), or it failed for
-	// longer than lastGoodTTL. Says nothing about the resource.
+	// ReasonUnmonitored: WE stopped observing because the source was
+	// unregistered — its probe stopped, or was removed from the configuration.
+	// Says nothing about the resource. A source that merely went silent (a
+	// target that stopped answering) is no longer a delete at all: the agent
+	// forgets those entities and the consumer expires them at the announced
+	// interval (see reasonForget).
 	ReasonUnmonitored = "unmonitored"
 	// ReasonRekeyed: the resource did not change, only the producer's
 	// identity for it. A third family next to the resource's lifecycle and
@@ -84,6 +87,15 @@ const (
 	// removed, a resource that really ended, the opposite reading.
 	ReasonAgedOut = "aged_out"
 )
+
+// reasonForget is a value internal to the detector and the tracker, never
+// published. It marks an entity whose asserting source went silent (the
+// snmp_poll case of a device that stopped answering, or a source failing
+// beyond lastGoodTTL): the agent stops re-asserting the entity and emits no
+// delete; the consumer expires it at the announced interval (the silent
+// producer cause). The tracker forgets the entity silently so a later return
+// is published in full.
+const reasonForget = "forget"
 
 // Entity is a node: a thing in the infrastructure the agent reports on.
 //
@@ -126,7 +138,23 @@ type Entity struct {
 	// announced Event.Interval, but a cadence change is not an entity
 	// content change.
 	Cadence time.Duration
+	// RetireByExpiry marks an entity read from a cache (an ARP or bridge
+	// table) whose absence proves nothing: the tracker never emits a delete
+	// for it, and the consumer retires it when the announced interval runs
+	// out. Outside identity and change hashing.
+	RetireByExpiry bool
+	// ConfirmEvery, when set, spaces the re-emission of an unchanged state:
+	// the tracker re-publishes it on a grid slot only once this long has
+	// passed since it last published it. A change is still published at
+	// once. Outside identity and change hashing.
+	ConfirmEvery time.Duration
 }
+
+// NeighborLiveness is the interval announced on a neighbour read from a
+// cache. A cache forgets an idle entry within minutes, so the neighbour is
+// not re-asserted while idle; the consumer keeps it this long before
+// expiring it.
+const NeighborLiveness = 24 * time.Hour
 
 // Scope* are the frozen instrumentation-scope names that carry an entity's
 // discovery provenance on the wire (#253, contract #87). Each names the METHOD
@@ -136,16 +164,17 @@ type Entity struct {
 // attribute a fact to its method. Names are aligned with the Toise team; an
 // entity that leaves Scope empty rides the generic entities scope.
 const (
-	ScopeSNMPLLDP  = "senhub-agent/snmp-lldp"  // reserved: LLDP neighbours are no longer built as devices
-	ScopeSNMPRoute = "senhub-agent/snmp-route" // device routing table (network.route)
-	ScopeSNMPIFMIB = "senhub-agent/snmp-ifmib" // device + IF-MIB ports/addresses
-	ScopeSNMPFDB   = "senhub-agent/snmp-fdb"   // MACs a device learned in its bridge forwarding table (network.neighbor)
-	ScopeSNMPARP   = "senhub-agent/snmp-arp"   // MACs known to a device only from its ARP table (network.neighbor)
-	ScopeHostRoute = "senhub-agent/host-route" // host kernel routing table
-	ScopeHostARP   = "senhub-agent/host-arp"   // host ARP/NDP neighbour inventory
-	ScopeHostSvc   = "senhub-agent/host-svc"   // host listening-service inventory
-	ScopeHostIface = "senhub-agent/host-iface" // host interface/address inventory
-	ScopeHostDep   = "senhub-agent/host-dep"   // host outbound dependency flows
+	ScopeSNMPLLDP     = "senhub-agent/snmp-lldp"     // reserved: LLDP neighbours are no longer built as devices
+	ScopeSNMPRoute    = "senhub-agent/snmp-route"    // device routing table (network.route)
+	ScopeSNMPIFMIB    = "senhub-agent/snmp-ifmib"    // device + IF-MIB ports/addresses
+	ScopeSNMPFDB      = "senhub-agent/snmp-fdb"      // MACs a device learned in its bridge forwarding table (network.neighbor)
+	ScopeSNMPARP      = "senhub-agent/snmp-arp"      // MACs known to a device only from its ARP table (network.neighbor)
+	ScopeHostRoute    = "senhub-agent/host-route"    // host kernel routing table
+	ScopeHostARP      = "senhub-agent/host-arp"      // host ARP/NDP neighbour inventory
+	ScopeHostSvc      = "senhub-agent/host-svc"      // host listening-service inventory
+	ScopeHostIface    = "senhub-agent/host-iface"    // host interface/address inventory
+	ScopeHostDep      = "senhub-agent/host-dep"      // host outbound dependency flows
+	ScopeHostSoftware = "senhub-agent/host-software" // host installed-software inventory
 )
 
 // Relationship is one embedded outgoing edge: its type plus the exact identity

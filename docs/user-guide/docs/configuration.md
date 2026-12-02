@@ -5,7 +5,7 @@ SenHub Agent uses YAML configuration to define monitoring probes, data storage, 
 Two layouts are supported and the agent auto-detects which one you use:
 
 - **Multi-file**: `agent.yaml` for global settings plus `probes.d/` and `strategies.d/` directories for fragments. This is the layout `install`, `config init` and the Windows MSI generate. See [Multi-File Configuration Layout](#multi-file-configuration-layout) below.
-- **Single file** (legacy): one `agent.yaml` or `agent-config.yaml` carrying top-level `probes:` and `storage:` blocks. Existing installs keep working; `senhub-agent config migrate` converts them. The single-file examples on this page show the same settings in one block for readability; in the multi-file layout, probes go under `probes.d/` and outputs under `strategies.d/`.
+- **Single file** (legacy): one `agent.yaml` or `agent-config.yaml` carrying top-level `probes:` and `storage:` blocks. The agent splits such a file into the multi-file layout at its next start (see [Backward compatibility](#backward-compatibility)); `senhub-agent config migrate` does the same on demand. The single-file examples on this page show the same settings in one block for readability; in the multi-file layout, probes go under `probes.d/` and outputs under `strategies.d/`.
 
 ## Configuration File Location
 
@@ -17,7 +17,7 @@ The default configuration file is `agent.yaml` at the OS canonical path:
 | **Linux** | `/etc/senhub-agent/agent.yaml` |
 | **macOS** | `/usr/local/etc/senhub-agent/agent.yaml` |
 
-Legacy `agent-config.yaml` files continue to work unchanged. You can override the path at install time; an absolute path is used as given, and a relative path resolves next to the binary:
+A legacy single-file `agent-config.yaml` is split into the multi-file layout at the next start. You can override the path at install time; an absolute path is used as given, and a relative path resolves next to the binary:
 
 ```bash
 sudo ./senhub-agent install --config-path /etc/senhub-agent/agent.yaml
@@ -99,6 +99,9 @@ entities:
     enabled: false
     debounce: 3
     exclude_cidrs: ["10.50.0.0/16"]
+  inbound_callers:
+    enabled: false
+    public_addresses: clear
 ```
 
 | Parameter | Default | Description |
@@ -108,9 +111,14 @@ entities:
 | `depends_on.enabled` | `false` | Also map this host's outbound dependencies. Off by default because which peers a host talks to can be sensitive |
 | `depends_on.debounce` | `3` | How many scrapes must have seen a peer before it counts as a dependency rather than a passing connection. The scrapes need not be consecutive: a peer keeps its progress across up to 15 scrapes without being seen (or `debounce`, if larger). The delay before one appears is at least `debounce × interval` |
 | `depends_on.exclude_cidrs` | none | Peer ranges to leave out entirely |
+| `inbound_callers.enabled` | `false` | Report who connects to this host's listeners, as OTLP **log records** and one metric, not as entities: the callers are workstations, clients and external addresses, which belong in the log store and not in the topology. Needs `enabled: true` above (the detector cycle is the clock of the socket read), an `otlp` output whose logs signal is on. It reads addresses, not processes, so it needs no privilege beyond reading the socket table. Off by default because which clients reach a host can be sensitive. Details below |
+| `inbound_callers.public_addresses` | `clear` | What leaves the host about a caller whose address is public: `clear` reports it, `truncated` reports only its /24 (IPv4) or /48 (IPv6) in `senhub.listener.caller.address.prefix` and no `client.address`, `count` only counts it and writes no record. Any other value is read as `count`. Private, CGNAT and unique-local addresses are always reported in clear |
+| `ebpf.enabled` | `true` | Lets the dependency scan consult the optional `senhub-ebpf` helper, when its socket `/run/senhub-ebpf/ebpf.sock` exists, for the process owning a socket the agent cannot read, and for per-socket retransmission counts. It does nothing without the helper. See [eBPF connection owners](ebpf.md) |
 | `neighbors.enabled` | `false` | Also report the hosts and devices this host sees in its ARP/NDP table, as `network.neighbor` entities (identity: this host and the neighbour MAC address, `AA-BB-CC-DD-EE-FF`), each linked to the local interface it was seen on. Neighbours seen only on link-local addresses or on the default Docker/Podman bridge ranges are left out. Off by default: the receiving Toise must know the `network.neighbor` type, or it rejects these entities |
 | `neighbors.resolves_to` | `false` | Also link a neighbour to the interface that owns its MAC (`resolves_to`, with a `basis` of `arp`, `ndp` or `fdb` and a `confidence`), only when this agent observed both ends: the host's gateway neighbour to the router interface its own `snmp_poll` read, and the host's own MAC learned on a switch port to the host's interface. Another host's MAC is never resolved. This is what lets a path descend from a host to its switch port. Off by default: the receiving Toise must accept the relation's attributes |
 | `aggregation.enabled` | `false` | Link each member port of an Ethernet aggregate (LAG / LACP port-channel, Linux bond or team) to its aggregate interface (`aggregated_into`), on the host and on SNMP devices. The aggregate carries `senhub.interface.aggregation.mode` (`lacp`, `active-backup`, `static`); a member carries `senhub.interface.aggregation.state` (`active`, `standby`) only where the aggregate has a backup notion (LACP, active-backup). Addresses and routes sit on the aggregate while LLDP and switch tables see the members: without this link a path stops at every aggregate. Off by default: the receiving Toise must register the relation |
+| `software.enabled` | `false` | Report the software installed on this host as `host.software` entities, linked to the host by `installed_on`: the dpkg and rpm packages on Linux, the entries of the Windows Uninstall registry keys (64- and 32-bit views; system components and updates left out). Only changes are sent; an unchanged package is announced again every 6 hours and lives 24 hours. A database that cannot be read whole retracts nothing: the last read stays in force, with its own date. Off by default: the receiving Toise must register the type |
+| `software.interval` | `1h` | How often the package databases are read |
 
 The host's routing table is always part of entity detection: every route of
 the main table, IPv4 and IPv6 (on Linux through netlink, so each next hop of a
@@ -125,6 +133,10 @@ family between its interfaces (kernel switches on Linux, IP helper API on
 Windows), each absent when it could not be read: a path crosses a host only
 when it routes the path's address family, so a multi-homed server is not drawn
 as a gateway.
+
+**Inbound callers.** With `inbound_callers.enabled`, each established connection to a listening port of the host is attributed to the listener (`service.endpoint`, the same value as the `service.listener` entity) and to the caller's address, never to its port. Three log events are sent: `senhub.listener.caller.seen` when a caller has been observed on `depends_on.debounce` reads (timestamped at its first read), `senhub.listener.caller.gone` when it has been missing for the same tolerance as a dependency (timestamped at its last read, with `senhub.listener.caller.presence.duration` in seconds), and `senhub.listener.caller.activity`, one per caller every 15 minutes, with `senhub.listener.caller.connection.observed` (distinct connections seen in the window), `senhub.listener.caller.connection.max` (most open at one read) and `senhub.listener.caller.window.duration`. Every record also carries `server.port`, `network.type` and `senhub.listener.caller.connection.count`, the connections open at the read that triggered it (0 on `gone`); the resource carries `host.id`. At most 32 callers per listener are reported: the set is frozen once full, and a place freed by a caller that went away goes to the candidate that appeared first, then by address.
+
+The metric `senhub.listener.caller.count` (unit `{address}`) is the number of distinct caller addresses of a listener at the last read, per `senhub.listener.caller.class`: `emitted` (reported, or about to be once the debounce is met; public addresses in `clear` and `truncated` modes included), `over_cap` (beyond the 32), `public` (public addresses in `count` mode only) and `local` (loopback, link-local, wildcard, an address of the host itself, the default Docker and Podman bridges, and any caller that reaches the host through a container bridge, veth or CNI interface or sits in the network of one: never reported). The four classes add up to the distinct addresses. The 32 and the 15 minutes are fixed. Nothing is sent to the topology backend.
 
 A loopback peer on an OS dynamic port (the client side of a one-shot local exchange) is never mapped as a dependency, whatever these settings say (since 0.6.2).
 
@@ -191,6 +203,8 @@ All probes support the following parameters in the `params` section:
 |-----------|---------|-------------|
 | `interval` | `60` | Collection interval in seconds |
 | `timeout` | `30` | Request timeout in seconds |
+
+When a probe starts, or restarts because its configuration changed (an `interval` set by a fleet server included), it collects at once, then keeps a fixed phase of its own: up to 30 seconds, derived from the probe's name and the same on every start, so the probes of one agent do not all collect at the same second. The second collection therefore comes one interval plus that phase after the first, and the following ones exactly one interval apart.
 
 ### Custom Tags
 
@@ -299,6 +313,7 @@ storage:
 | `endpoints` | none | Enabled endpoint types. There is no default: an endpoint answers only when it is listed. The installer writes `["prtg", "web", "nagios", "prometheus"]` |
 | `max_cache_size` | `50000` | Maximum number of distinct series the shared metric cache holds. Past it new series are refused and counted, rather than growing memory without bound — the cache is also fed by `otlp_receiver` and `prometheus_scrape`, whose series sets come from senders you do not control. `0` means unbounded |
 | `prtg.check_result_channel` | `false` | Adds the Check Result channel (`senhub.probe.check.result`) and the unresolved-target channel (`senhub.probe.check.target.unresolved`) to PRTG sensors. Service channels (`host.service.running`) never use a lookup, with or without it. Leave it off unless the SenHub lookup files are installed on the PRTG core: a channel naming a lookup the core does not have turns the whole sensor Warning (PE272). See [Installing PRTG value lookups](web-interface.md#installing-prtg-value-lookups) |
+| `prtg.target_down_warning` | `true` | Turns the sensor of a probe whose last check failed (an `http_check` on a closed port, a database refusing the login) Warning, with the cause as the sensor text, for example `Target down: timeout`. It needs no lookup file. Set it to `false` to keep such sensors green, as before 0.7.2 |
 
 ### Available Endpoint Types
 
@@ -354,6 +369,7 @@ storage:
       server_url: "https://eu-west-1.intake.senhub.io"
       queue_size: 1000
       sync_interval: 30s
+      backlog_max_age: 24h
 ```
 
 | Parameter | Storage | Default | Description |
@@ -363,6 +379,17 @@ storage:
 | `data_retention_period` | `prtg` | `2m` | How long a pushed value stays valid. A value older than this is dropped rather than sent, so a stalled probe reports no data instead of a stale reading |
 | `queue_size` | `event` | `1000` | Events held in memory awaiting a push. Past it the oldest are dropped and counted |
 | `sync_interval` | `event` | `30s` | How often the queue is flushed. A large batch is flushed earlier on its own |
+| `backlog_path` | `event` | `event-queue` under the agent state directory | Directory where events the intake has not acknowledged are kept |
+| `backlog_max_bytes` | `event` | `134217728` (128 MiB) | Disk cap of the undelivered events. Past it the oldest are dropped and counted |
+| `backlog_max_age` | `event` | `24h` | Undelivered events older than this are dropped and counted |
+
+### Events during an intake outage
+
+When the intake does not answer (network failure, timeout, 5xx, 408, 429, 401, 403), the `event` storage writes the events it could not deliver to disk, one file per batch, in `event-queue` under the agent state directory (`backlog_path` moves it). A restart during the outage loses nothing: the agent replays the files, oldest first, as soon as the intake answers, and deletes a file only after the intake has acknowledged it. Each event carries its `senhub_event_id` from the first attempt, so the intake can recognise a copy sent twice.
+
+The backlog is bounded. With the defaults it holds about 190,000 events (128 MiB at roughly 0.7 KB per event): four hours of a host emitting 13 events per second, and a day of a quieter one. Past the size cap or `backlog_max_age`, the oldest events are dropped, counted in `senhub.agent.push.buffer.dropped` (`strategy="event"`), and summarised in at most one warning a minute, with the number of events dropped. A batch the intake refuses for good (for example a 422) is dropped and counted, not kept. When the agent stops, the final flush stops at the shutdown deadline and whatever it did not send stays on disk for the next start.
+
+If the directory cannot be written, the agent logs one warning at start and keeps undelivered events in memory only (bounded, lost on restart), as before.
 
 ## Cache Section
 
@@ -622,7 +649,7 @@ Without a license the agent runs every Free-tier probe: the whole universal coll
 
 Contact SenHub support (support@senhub.io) to request a license token. Specify the probe types you need:
 
-- **Pro license**: adds the deep vendor, HA, cloud and active-check integrations — `citrix`, `netscaler`, `veeam`, `redfish`, `ibmi`, `powerstore`, `mssql_ha`, `oracle_enterprise`, `hyperv_ha`, `vsphere_ha`, `ad_hybrid`, `exchange_online`, `azure_container_apps`, `ping_gateway`, `ping_webapp`, `load_webapp`
+- **Pro license**: adds the deep vendor, HA, cloud and active-check integrations — `citrix`, `netscaler`, `veeam`, `redfish`, `ibmi`, `powerstore`, `mssql_ha`, `oracle_enterprise`, `hyperv_ha`, `vsphere_ha`, `ad_hybrid`, `exchange_online`, `azure_container_apps`, `azure_container_app_jobs`, `azure_monitor`, `azure_log_query`, `entra_id`, `ping_gateway`, `ping_webapp`, `load_webapp`
 - **Enterprise license**: all current and future probe types
 
 ### Where the license is stored
@@ -651,13 +678,11 @@ as a JWT.
 ### Activating a License
 
 **Option A — drop the file (simplest).** Save the license file you received
-from support as `license.jwt` next to `agent.yaml` (see paths above), then
-restart the agent:
+from support as `license.jwt` next to `agent.yaml` (see paths above):
 
 ```bash
 # Linux
 sudo cp license.jwt /etc/senhub-agent/license.jwt
-sudo systemctl restart senhub-agent
 ```
 
 **Option B — CLI.** Activate with the token; this validates it, verifies that it
@@ -670,8 +695,9 @@ sudo /usr/local/bin/senhub-agent license activate - < license.jwt
 Read from standard input, the token stays out of the process list and the
 shell history; it is also accepted as the argument.
 
-Either way, **the license takes effect after restarting the agent** — a license
-change is not picked up while the agent is running.
+Either way, a running agent applies the license within a few seconds, without
+a restart. Only an agent whose configuration watch is off (`senhub-agent doctor`
+reports it) needs a restart to see it.
 
 !!! warning "Never copy an agent key to another machine"
     A licence bound to one agent key is valid on that agent only. To license
@@ -717,7 +743,7 @@ Free tier — the whole universal collection tier, abbreviated above; see the
 | Tier | Available Probes |
 |------|-----------------|
 | **Free** | The universal collection tier — OS/host, logs, network checks, application, database and broker probes. See the [probe catalog](probes/index.md) for the tier badge on each probe. |
-| **Pro** | All free + citrix, netscaler, veeam, redfish, ibmi, powerstore, mssql_ha, oracle_enterprise, hyperv_ha, vsphere_ha, ad_hybrid, exchange_online, azure_container_apps, ping_gateway, ping_webapp, load_webapp |
+| **Pro** | All free + citrix, netscaler, veeam, redfish, ibmi, powerstore, mssql_ha, oracle_enterprise, hyperv_ha, vsphere_ha, ad_hybrid, exchange_online, azure_container_apps, azure_container_app_jobs, azure_monitor, azure_log_query, entra_id, ping_gateway, ping_webapp, load_webapp |
 | **Enterprise** | All probes (including future additions) |
 
 ### Grace Period
@@ -754,6 +780,8 @@ auto_update:
 | `include_beta` | `false` | Include beta versions in update checks |
 | `url` | SenHub releases | Update server URL. The **base** the agent appends to — a value carrying `/releases` or `/download` makes every derived URL double it |
 | `version` | `latest` | Target the periodic updater tracks. `latest` resolves the newest stable; an explicit version pins to it |
+
+**Precedence.** A fleet server connected through OpAMP can push an `update` block (see [Updates driven by the server](opamp.md#updates-driven-by-the-server-v2)). While that block is in force it replaces `enabled` and `version` of this file: `auto: true` turns updates on even when `enabled: false`, and its `target_version` replaces `version`. `url` and `include_beta` always stay local. When the server stops sending the block, or the overlay is withdrawn, this file rules again at once, without a restart. A tarball install, or a `.deb` or `.rpm` install whose root update unit is disabled, answers such a target with `not_replaceable`; with the unit enabled, a package install applies it through [the root update unit](installation.md#the-root-update-unit), which ignores `url` and uses the release server built into the agent.
 
 Even with `enabled: false`, the agent checks for new versions at startup and logs a message if an update is available. Use `sudo /usr/local/bin/senhub-agent update --list` to see available versions and `sudo /usr/local/bin/senhub-agent update <version>` to install manually.
 
@@ -861,7 +889,7 @@ http:
 
 ### Backward compatibility
 
-At each start, a main file that contains a top-level `probes:` or `storage:` block is split into the multi-file layout before it is loaded, by the same engine as `senhub-agent config migrate`. The globals stay in the main file, each strategy goes to its own `strategies.d/` file, and each probe to its own `probes.d/NN-<name>.yaml`, numbered from 10 in the original order (from 0.6.5; 0.6.2 to 0.6.4 put every probe in `probes.d/00-host.yaml`). Fragments the installer laid down and that were never edited (an empty file, or the default `probes.d/00-host.yaml`, `probes.d/05-services.yaml`, `probes.d/06-swarm.yaml` or `strategies.d/00-http.yaml`) are set aside with the suffix `.install-default` rather than blocking the split (from 0.6.4; earlier versions refused to split beside them). A fragment you wrote yourself still blocks it, since the split would start what the monolithic file had been ignoring. The agent checks that the split layout resolves to the same configuration as the original file, and restores the original otherwise. Inline secrets are then sealed into the secret store, as at any start. The log says which happened:
+At each start, a main file that contains a top-level `probes:` or `storage:` block is split into the multi-file layout before it is loaded, by the same engine as `senhub-agent config migrate`. The globals stay in the main file, each strategy goes to its own `strategies.d/` file, and each probe to its own `probes.d/NN-<name>.yaml`, numbered from 10 in the original order (from 0.6.5; 0.6.2 to 0.6.4 put every probe in `probes.d/00-host.yaml`). Fragments the installer laid down and that were never edited (an empty file, or the default `probes.d/00-host.yaml`, `probes.d/05-services.yaml`, `probes.d/06-swarm.yaml` or `strategies.d/00-http.yaml`) are set aside with the suffix `.install-default` rather than blocking the split (from 0.6.4; earlier versions refused to split beside them). A fragment you wrote yourself still blocks it, since the split would start what the monolithic file had been ignoring. The agent checks that the split layout resolves to the same configuration as the original file, and restores the original otherwise. The original file is kept as `<file>.pre-multi-file.<timestamp>` until the secrets are sealed, then deleted, since it may hold them in plain text. Inline secrets are then sealed into the secret store, as at any start. The log says which happened:
 
 > Harmonised monolithic config to multi-file layout
 

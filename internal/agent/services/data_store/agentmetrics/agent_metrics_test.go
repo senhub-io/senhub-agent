@@ -21,15 +21,16 @@ func TestBuildAgentRecords_AlwaysIncludesCoreMetrics(t *testing.T) {
 	resetTouchedCountersForTest(t)
 
 	recs := BuildAgentRecords(snap)
-	// 34 records when neither build info nor http_requests is set and no
+	// 35 records when neither build info nor http_requests is set and no
 	// collect errors / OTLP export errors / drops / checkpoint errors
 	// have occurred yet:
 	//   7 core         (uptime, cache.entries, probes.{active,total,healthy},
 	//                   transformer.fallback, collect.in_flight)
-	//  11 OTLP push    (metrics.pushed, logs.pushed, spans.relayed,
+	//  12 OTLP push    (metrics.pushed, logs.pushed, spans.relayed,
 	//                   logs.relayed, metrics.relayed,
 	//                   dropped_log_records,
-	//                   dropped_span_batches, buffer.fill_ratio, store_size,
+	//                   dropped_span_batches, keepalive_points,
+	//                   buffer.fill_ratio, store_size,
 	//                   export.duration{window=last},
 	//                   export.duration{window=mean})
 	//   3 OTLP checkpoint (size, last_save_age, restored_entries)
@@ -50,8 +51,11 @@ func TestBuildAgentRecords_AlwaysIncludesCoreMetrics(t *testing.T) {
 	// The entity-event hand-off adds four OpenTelemetry SDK series:
 	// processed, processed{error.type=queue_full}, queue.size, capacity;
 	// plus senhub.agent.entity.attribute.conflicts and .duplicates.merged;
-	// plus senhub.agent.self_logs.published and .dropped.
-	want := 34 + 6 + 2 + len(agentstate.OTLPSignals) + len(agentstate.OTLPDropReasons)
+	// plus senhub.agent.self_logs.published and .dropped;
+	// plus the four queue series of each signal that keeps a request queue;
+	// plus `senhub.agent.otlp.throttled`, one series per signal from 0;
+	// plus senhub.agent.probes.target_down.
+	want := 36 + 6 + 2 + 2*len(agentstate.OTLPSignals) + len(agentstate.OTLPDropReasons) + 4*len(agentstate.OTLPQueuedSignals)
 	if len(recs) != want {
 		t.Fatalf("expected %d records (no build info, no http requests, no collect errors, no checkpoint errors), got %d", want, len(recs))
 	}
@@ -62,6 +66,7 @@ func TestBuildAgentRecords_AlwaysIncludesCoreMetrics(t *testing.T) {
 	}
 	for _, want := range []string{
 		"senhub.agent.uptime_seconds",
+		"senhub.agent.otlp.throttled",
 		"senhub.agent.cache.entries",
 		"senhub.agent.probes.active",
 		"senhub.agent.probe.count",
@@ -75,6 +80,7 @@ func TestBuildAgentRecords_AlwaysIncludesCoreMetrics(t *testing.T) {
 		"senhub.agent.otlp.metrics.relayed",
 		"senhub.agent.otlp.dropped_log_records",
 		"senhub.agent.otlp.dropped_span_batches",
+		"senhub.agent.otlp.keepalive_points",
 		"senhub.agent.otlp.buffer.fill_ratio",
 		"senhub.agent.otlp.store_size",
 		"senhub.agent.otlp.export.duration",
@@ -138,11 +144,34 @@ func TestBuildAgentRecords_BuildInfoEmittedWhenSet(t *testing.T) {
 	}
 }
 
+func TestBuildAgentRecords_BuildInfoCarriesOSInfo(t *testing.T) {
+	snap := AgentMetricsSnapshot{
+		StartTime:    time.Now(),
+		BuildVersion: "1.2.3",
+		OSInfo:       map[string]string{"os.build_id": "6.8.0-45"},
+	}
+	recs := BuildAgentRecords(snap)
+	var buildRec *otelmapper.OtelRecord
+	for i := range recs {
+		if recs[i].Name == "senhub.agent.build_info" {
+			buildRec = &recs[i]
+			break
+		}
+	}
+	if buildRec == nil {
+		t.Fatal("senhub.agent.build_info record missing")
+	}
+	if buildRec.Attributes["os.build_id"] != "6.8.0-45" {
+		t.Errorf("os.build_id label: got %q, want 6.8.0-45", buildRec.Attributes["os.build_id"])
+	}
+}
+
 func TestBuildAgentRecords_OmitBuildInfoWhenEmpty(t *testing.T) {
 	snap := AgentMetricsSnapshot{StartTime: time.Now()}
 	recs := BuildAgentRecords(snap)
 	for _, r := range recs {
 		if r.Name == "senhub.agent.build_info" {
+
 			t.Errorf("build.info should not be emitted when version+commit are empty")
 		}
 	}
@@ -255,6 +284,28 @@ func TestBuildAgentRecords_CacheDroppedEmittedPerReason(t *testing.T) {
 	}
 	if rec.Type != "counter" {
 		t.Errorf("type: got %q, want counter", rec.Type)
+	}
+}
+
+func TestBuildAgentRecords_LicenseInvalidIsZeroAfterAValidLicense(t *testing.T) {
+	agentstate.ResetLicenseInvalidForTest()
+	t.Cleanup(agentstate.ResetLicenseInvalidForTest)
+
+	agentstate.ClearLicenseInvalid()
+
+	got := map[string]float64{}
+	for _, r := range BuildAgentRecords(AgentMetricsSnapshot{StartTime: time.Now()}) {
+		if r.Name == "senhub.agent.license.invalid" {
+			got[r.Attributes["reason"]] = r.Value
+		}
+	}
+	for _, reason := range []string{"validation_failed", "binding_mismatch", "expired_no_grace"} {
+		v, ok := got[reason]
+		if !ok {
+			t.Errorf("license.invalid{reason=%s} absent after a valid licence", reason)
+		} else if v != 0 {
+			t.Errorf("license.invalid{reason=%s} = %v, want 0", reason, v)
+		}
 	}
 }
 

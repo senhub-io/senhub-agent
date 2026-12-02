@@ -5,6 +5,8 @@
 #   ARCH     amd64 | arm64
 #   BIN      path to the matching linux binary
 #   UNIT     path to the staged systemd unit (see the Makefile)
+#   EBPF_BIN, EBPF_UNIT  the senhub-ebpf helper and its unit; the unit is
+#            installed but never enabled
 #   PKG_NAME, PKG_OTHER, PKG_LICENSE, PKG_EDITION_LABEL, PKG_COPYRIGHT_FILE,
 #   PKG_LICENSE_FILE  the edition (see the Makefile)
 #   STAGE    directory of the files generated per build (changelog, man page)
@@ -46,6 +48,37 @@ contents:
   - src: ${UNIT}
     expand: true
     dst: /usr/lib/systemd/system/senhub-agent.service
+    file_info:
+      mode: 0644
+  - src: ${EBPF_BIN}
+    expand: true
+    dst: /usr/bin/senhub-ebpf
+    file_info:
+      mode: 0755
+  - src: ${EBPF_UNIT}
+    expand: true
+    dst: /usr/lib/systemd/system/senhub-ebpf.service
+    file_info:
+      mode: 0644
+  # Root update path: the service asks, a root unit installs (see the units).
+  - src: packaging/systemd/senhub-agent-update.path
+    dst: /usr/lib/systemd/system/senhub-agent-update.path
+    file_info:
+      mode: 0644
+  - src: packaging/systemd/senhub-agent-update.service
+    dst: /usr/lib/systemd/system/senhub-agent-update.service
+    file_info:
+      mode: 0644
+  - src: packaging/systemd/senhub-agent-update-reset.timer
+    dst: /usr/lib/systemd/system/senhub-agent-update-reset.timer
+    file_info:
+      mode: 0644
+  - src: packaging/systemd/senhub-agent-update-reset.service
+    dst: /usr/lib/systemd/system/senhub-agent-update-reset.service
+    file_info:
+      mode: 0644
+  - src: packaging/nfpm/conf/root-update
+    dst: /usr/lib/senhub-agent/root-update
     file_info:
       mode: 0644
   # nFPM only honours type: doc for the rpm, hence two entries.
@@ -132,6 +165,12 @@ contents:
       owner: senhub
       group: senhub
   - dst: /var/lib/senhub-agent
+    type: dir
+    file_info:
+      mode: 0750
+      owner: senhub
+      group: senhub
+  - dst: /var/lib/senhub-agent/update-request
     type: dir
     file_info:
       mode: 0750

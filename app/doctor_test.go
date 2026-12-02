@@ -12,8 +12,10 @@ import (
 
 	"github.com/kardianos/service"
 
+	"senhub-agent.go/internal/agent/services/auto_update"
 	"senhub-agent.go/internal/agent/services/configuration"
 	"senhub-agent.go/internal/agent/services/data_store/strategies/otlp"
+	"senhub-agent.go/internal/agent/services/ebpfclient"
 	"senhub-agent.go/internal/agent/services/status"
 	"senhub-agent.go/internal/cliexit"
 )
@@ -56,8 +58,8 @@ func healthyDoctorDeps() doctorDeps {
 		httpListen:  func(string) (string, string, int) { return "http", "127.0.0.1", 8080 },
 		portFree:    func(string, int) error { return nil },
 		secretStore: func(string) (secretReport, error) { return secretReport{}, nil },
-		licenseExpiry: func(string) (string, time.Time, error) {
-			return "pro", doctorNow.Add(200 * 24 * time.Hour), nil
+		licenseExpiry: func(string) (doctorLicense, error) {
+			return doctorLicense{tier: "pro", expires: doctorNow.Add(200 * 24 * time.Hour), signedBy: "signed by the root key"}, nil
 		},
 		outputTest: func(context.Context, string, map[string]interface{}, string, int) []otlp.ConnectionStep {
 			return []otlp.ConnectionStep{{Name: "dns", Passed: true}, {Name: "tcp", Passed: true}}
@@ -377,10 +379,21 @@ func TestDoctorConfigurationSection(t *testing.T) {
 		}
 		d.loadConfig = withLicense
 		expectLevel(t, runDoctorChecks(d), "config.license", levelOK)
-		d.licenseExpiry = func(string) (string, time.Time, error) { return "pro", doctorNow.Add(10 * 24 * time.Hour), nil }
+		d.licenseExpiry = func(string) (doctorLicense, error) {
+			return doctorLicense{tier: "pro", expires: doctorNow.Add(10 * 24 * time.Hour), signedBy: "signed by the root key"}, nil
+		}
 		expectLevel(t, runDoctorChecks(d), "config.license", levelWarn)
-		d.licenseExpiry = func(string) (string, time.Time, error) { return "pro", doctorNow.Add(-24 * time.Hour), nil }
+		d.licenseExpiry = func(string) (doctorLicense, error) {
+			return doctorLicense{tier: "pro", expires: doctorNow.Add(-24 * time.Hour), signedBy: "signed by the root key"}, nil
+		}
 		expectLevel(t, runDoctorChecks(d), "config.license", levelFail)
+		d.licenseExpiry = func(string) (doctorLicense, error) {
+			return doctorLicense{tier: "pro", expires: doctorNow.Add(200 * 24 * time.Hour), signedBy: "delegated to platform lab-bench (delegation kid k1, delegation expires 2027-01-01)"}, nil
+		}
+		c := expectLevel(t, runDoctorChecks(d), "config.license", levelOK)
+		if !strings.Contains(c.Message, "delegated to platform lab-bench") || !strings.Contains(c.Message, "delegation expires 2027-01-01") {
+			t.Errorf("message %q does not name the delegating platform and its expiry", c.Message)
+		}
 	})
 	t.Run("port held by someone else", func(t *testing.T) {
 		d := healthyDoctorDeps()
@@ -565,5 +578,79 @@ func TestStatusExitCodeWarnsOnProbeInError(t *testing.T) {
 	r.system.ProbesError = "decoding /info/probes: unexpected shape"
 	if code := r.exitCode(); code != cliexit.Warning {
 		t.Errorf("unreadable probe list: exit code %d, want %d", code, cliexit.Warning)
+	}
+}
+
+func TestDoctorReportsAnUpdateRollback(t *testing.T) {
+	rec := &auto_update.RolledBackRecord{
+		FailedVersion:   "0.7.0",
+		RestoredVersion: "0.6.9",
+		RolledBackAt:    doctorNow.Add(-time.Hour),
+		BootAttempts:    3,
+		Outcome:         auto_update.OutcomeRestored,
+	}
+	tests := []struct {
+		name  string
+		rec   *auto_update.RolledBackRecord
+		err   error
+		level string
+		want  string
+	}{
+		{"restored", rec, nil, levelWarn, "rolled back to 0.6.9"},
+		{"not performed", &auto_update.RolledBackRecord{FailedVersion: "0.7.0", RestoredVersion: "0.6.9", BootAttempts: 3, Outcome: auto_update.OutcomeNotPerformed}, nil, levelFail, "sudo senhub-agent update 0.6.9"},
+		{"unreadable", nil, errors.New("denied"), levelWarn, "denied"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := healthyDoctorDeps()
+			d.rolledBack = func() (*auto_update.RolledBackRecord, error) { return tt.rec, tt.err }
+			c := expectLevel(t, runDoctorChecks(d), "install.update_rollback", tt.level)
+			if !strings.Contains(c.Message+c.Fix, tt.want) {
+				t.Errorf("message %q / fix %q lack %q", c.Message, c.Fix, tt.want)
+			}
+		})
+	}
+}
+
+func TestDoctorSaysNothingWhenNoUpdateWasRolledBack(t *testing.T) {
+	d := healthyDoctorDeps()
+	d.rolledBack = func() (*auto_update.RolledBackRecord, error) { return nil, nil }
+	for _, c := range runDoctorChecks(d) {
+		if c.ID == "install.update_rollback" {
+			t.Fatalf("unexpected check: %+v", c)
+		}
+	}
+}
+
+func TestDoctorEBPFHostCheck(t *testing.T) {
+	cases := []struct {
+		name  string
+		st    ebpfclient.Status
+		level string
+		want  string
+	}{
+		{"not installed", ebpfclient.Status{State: ebpfclient.NotInstalled, Kernel: "6.8.0", BTF: true}, levelSkip, "not installed"},
+		{"installed, not started", ebpfclient.Status{State: ebpfclient.NotRunning, Kernel: "6.8.0", BTF: true}, levelSkip, "installed, not running"},
+		{"unsupported kernel", ebpfclient.Status{State: ebpfclient.Unsupported, Kernel: "4.18.0", Detail: "kernel 4.18.0 is older than 5.8"}, levelSkip, "unsupported"},
+		{"running", ebpfclient.Status{State: ebpfclient.Running, Kernel: "6.8.0", BTF: true, HelperVersion: "0.7.2", TrackedConns: 12}, levelOK, "12 connections tracked"},
+		{"socket without helper", ebpfclient.Status{State: ebpfclient.NotRunning, Kernel: "6.8.0", BTF: true, ProtocolFailed: true, Detail: "refused"}, levelWarn, "not running"},
+	}
+	for _, tc := range cases {
+		d := healthyDoctorDeps()
+		st := tc.st
+		d.ebpf = func() ebpfclient.Status { return st }
+		c := expectLevel(t, runDoctorChecks(d), "host.ebpf", tc.level)
+		if !strings.Contains(c.Message, tc.want) {
+			t.Errorf("%s: %q does not mention %q", tc.name, c.Message, tc.want)
+		}
+	}
+}
+
+func TestDoctorEBPFAbsentFromDepsIsSkipped(t *testing.T) {
+	d := healthyDoctorDeps()
+	for _, c := range runDoctorChecks(d) {
+		if c.ID == "host.ebpf" {
+			t.Fatal("a doctor without the eBPF dependency must not report it")
+		}
 	}
 }

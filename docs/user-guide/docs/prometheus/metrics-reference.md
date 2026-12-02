@@ -26,6 +26,7 @@ the OTLP receiver counters once that probe has received traffic.
 | `senhub_agent_probes_active` | gauge | Probes that have emitted ≥1 datapoint in cache window | – |
 | `senhub_agent_probe_count` | gauge | Configured probes currently running | – |
 | `senhub_agent_probes_healthy` | gauge | Probes reporting `IsHealthy() == true` | – |
+| `senhub_agent_probes_target_down` | gauge | Running probes whose last check found the target failing; they still count as healthy | – |
 | `senhub_agent_collect_errors_total` | counter | Probe collection errors since start, per probe type and failure reason | `probe`, `reason` |
 | `senhub_agent_collect_in_flight` | gauge | Probe collections running at this instant | – |
 | `senhub_agent_collect_lag_seconds` | gauge | Maximum of the actual start of a collection minus its planned start, over the window since the previous read by the same reader (scrape or push), per probe instance | `probe_name`, `probe_type` |
@@ -40,6 +41,8 @@ the OTLP receiver counters once that probe has received traffic.
 | `senhub_agent_otlp_receiver_refused_total` | counter | OTLP/HTTP requests the receiver refused, by signal and reason (`bad_body`, `too_large`, `media_type`, `encoding`, `rate_limited`, `method`, `unauthorized`, `forbidden`) | `signal`, `reason` |
 | `senhub_agent_http_requests_total` | counter | HTTP requests served per route template | `endpoint` |
 | `senhub_agent_build_info` | gauge (=1) | Agent build metadata | `version`, `commit` |
+| `senhub_agent_update_info` | gauge (=1) | Automatic update setting in force: on or off, beta channel, target (`latest` or a pinned version), and whether it comes from the local file or a server directive | `enabled`, `include_beta`, `target`, `source` (`local`, `server`) |
+| `senhub_agent_update_paused` | gauge | 1 while an extension (a fleet server) has suspended the hourly update check, 0 otherwise | |
 
 `senhub_agent_collect_errors_total` carries two bounded labels so a spike can be
 attributed without log correlation:
@@ -67,10 +70,16 @@ Emitted when an OTLP output is configured.
 | `senhub_agent_otlp_checkpoint_size_bytes` | gauge | Size in bytes of the most recently written OTLP checkpoint file. 0 when persistence disabled or no save has succeeded yet. |
 | `senhub_agent_otlp_dropped_log_records_total` | counter | Cumulative count of log records dropped due to subscriber backpressure on the agent log channel. |
 | `senhub_agent_otlp_dropped_span_batches_total` | counter | Cumulative count of received span batches dropped due to backpressure on the agent span channel (the trace relay could not keep up). |
-| `senhub_agent_otlp_dropped_total` | counter | Records dropped before or during an OTLP export, by `reason`: `store_cap`, `probe_cardinality`, `memory_soft_limit`, `memory_hard_limit`, `staleness` (metrics); `logs_queue_full`, `dropped_by_age` (logs queue limits); `receiver_rejected` (the receiver refused the records on their merits); `record_too_large` (a single log record larger than the receiver accepts). Every reason is emitted from start at 0. |
+| `senhub_agent_otlp_dropped_total` | counter | Records dropped before or during an OTLP export, by `reason`: `store_cap`, `probe_cardinality`, `memory_soft_limit`, `memory_hard_limit`, `staleness` (metrics); `logs_queue_full`, `dropped_by_age` (logs queue limits); `metrics_queue_full`, `metrics_dropped_by_age`, `traces_queue_full`, `traces_dropped_by_age` (metrics and traces queue limits, in data points and spans); `queue_write_failed` (a queue could not write a request); `receiver_rejected` (the receiver refused the records on their merits); `record_too_large` (a single log record larger than the receiver accepts). Every reason is emitted from start at 0. |
+| `senhub_agent_otlp_keepalive_points_total` | counter | Cumulative count of gauge points exported again at export time because their probe, which runs less often than `keepalive_interval`, still vouched for the value. |
 | `senhub_agent_otlp_endpoint_switches_total` | counter | Cumulative endpoint failover switches (the active OTLP endpoint changed). Rising means the primary is flapping. |
 | `senhub_agent_otlp_export_duration_seconds` | gauge | Wall-clock duration of the most recent successful OTLP metrics export. |
 | `senhub_agent_otlp_logs_pushed_total` | counter | Cumulative count of log records emitted via OTLP/gRPC. |
+| `senhub_agent_otlp_throttled_total` | counter | Cumulative OTLP exports the backend answered with a throttle hint (HTTP 429/503 with Retry-After, gRPC RetryInfo), by `signal`. The data waited on disk; not counted as an export error. |
+| `senhub_agent_otlp_queue_bytes` | gauge | Bytes currently held by the on-disk queue of a signal, by `signal` (`metrics`, `traces`). |
+| `senhub_agent_otlp_queue_queued_total` | counter | Cumulative data points or spans written to the signal's queue after a failed export, by `signal`. |
+| `senhub_agent_otlp_queue_records` | gauge | Data points (metrics) or spans (traces) currently held in the signal's on-disk queue, awaiting replay, by `signal`. |
+| `senhub_agent_otlp_queue_replayed_total` | counter | Cumulative data points or spans the backend acknowledged after a replay, by `signal`. |
 | `senhub_agent_otlp_logs_queue_bytes` | gauge | Bytes currently held by the on-disk logs dead-letter queue. |
 | `senhub_agent_otlp_logs_queue_records` | gauge | Event-log records currently held in the on-disk dead-letter queue (awaiting replay). 0 when the backend is healthy or persistence is disabled. |
 | `senhub_agent_otlp_logs_queued_total` | counter | Cumulative event-log records written to the dead-letter queue after a failed export. |
@@ -235,7 +244,7 @@ measurement (`up = 0`), never a missing series. Durations are seconds.
 | `senhub_httpcheck_duration_seconds` | gauge | s | `httpcheck_target` |
 | `senhub_httpcheck_duration_dns_seconds` / `_connect_` / `_tls_` / `_ttfb_` | gauge | s | `httpcheck_target` |
 | `senhub_httpcheck_response_size_bytes` | gauge | By | `httpcheck_target` |
-| `senhub_httpcheck_tls_expiry` | gauge | days (negative once expired) | `httpcheck_target` (TLS targets only) |
+| `senhub_httpcheck_tls_expiry_seconds` | gauge | s (negative once expired) | `httpcheck_target` (TLS targets only) |
 | `senhub_httpcheck_content_match` | gauge | bool 0/1 | `httpcheck_target` (only with `content_match`) |
 
 ### TCP Dial (`type: tcp_dial`)

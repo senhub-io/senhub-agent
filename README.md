@@ -36,10 +36,12 @@ PRTG, Nagios, Zabbix, Prometheus or any OpenTelemetry backend.
   point in time. Off by default (the container image and the Helm chart
   turn it on) and carried by the OTLP output only. See
   [Topology](docs/user-guide/docs/topology.md).
-- **Paid probes** (Pro/Enterprise licence): Citrix, NetScaler, Veeam,
-  Redfish, IBM i, Dell PowerStore, SQL Server and Oracle high availability,
-  vSphere and Hyper-V HA, Active Directory hybrid, Exchange Online, Azure
-  Container Apps, synthetic web checks.
+- **Paid probes** (Pro/Enterprise licence, in the `senhub-agent` edition
+  only, not in `senhub-agent-oss`): Citrix, NetScaler, Veeam, Redfish,
+  IBM i, Dell PowerStore, SQL Server and Oracle high availability, vSphere
+  and Hyper-V HA, Active Directory hybrid, Entra ID, Exchange Online, Azure
+  Monitor, Azure Log Query, Azure Container Apps and Container App Jobs,
+  synthetic web checks.
 
 ## Outputs
 
@@ -78,6 +80,11 @@ server and the HTTP port as properties.
 **Container**: `ghcr.io/senhub-io/senhub-agent:<version>` (or
 `senhub-agent-oss`), configured from environment variables. See
 [Running the agent in a container](docs/user-guide/docs/container.md).
+
+Every download is signed with [minisign](https://jedisct1.github.io/minisign/);
+the public key is `RWRlfkyeLpjI0MjTSfuvT/bDNHHaVJhRirQN8Z8LTAM+n4LKVbpjrlRh`,
+also at <https://packages.senhub.io/releases/minisign.pub>. See
+[Verifying a download](docs/user-guide/docs/installation.md#verifying-a-download).
 
 **A fleet**: Ansible, Intune, GPO and SCCM, cloud-init, Docker Compose,
 Helm and Podman each have a page with a runnable example, covering version

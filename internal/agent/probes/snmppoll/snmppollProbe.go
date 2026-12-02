@@ -230,6 +230,12 @@ func (p *snmppollProbe) Collect() ([]data_store.DataPoint, error) {
 	if p.entitySource != nil {
 		points = append(points, data_store.DataPoint{Name: metricIdentityCollisions, Timestamp: end,
 			Value: float64(p.entitySource.IdentityCollisions()), Tags: statusTags(p.instance)})
+		points = append(points, data_store.DataPoint{Name: metricCDPUnresolved, Timestamp: end,
+			Value: float64(p.entitySource.CDPUnresolved()), Tags: statusTags(p.instance)})
+		for table, n := range p.entitySource.WalkFailures() {
+			points = append(points, data_store.DataPoint{Name: metricWalkFailures, Timestamp: end,
+				Value: float64(n), Tags: append(statusTags(p.instance), tags.Tag{Key: "table", Value: table})})
+		}
 		mismatch := 0.0
 		if p.entitySource.EngineIDMACMismatch() {
 			mismatch = 1

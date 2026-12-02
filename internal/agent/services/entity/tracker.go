@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// maxDormant is the default limit on how many dormant (absent but not expired)
+// RetireByExpiry entities the tracker keeps. Beyond this, the oldest are
+// silently forgotten so a flood of transient identities cannot grow the maps
+// without bound.
+const maxDormant = 50000
+
 // Tracker turns a per-cycle snapshot of observed entities into the event
 // stream the consumer expects: it re-emits every current entity as a state
 // event (the heartbeat — coalesced consumer-side) and emits a delete for any
@@ -37,6 +43,16 @@ type Tracker struct {
 	// pub maps an identity key to the content hash and emit time of the
 	// last published state for that key.
 	pub map[string]published
+	// expiry holds, for an entity marked RetireByExpiry, the interval its
+	// last state announced. Such an entity is never deleted on absence: the
+	// consumer expires it once that interval has run since the state it last
+	// received, and the tracker forgets it at the same point so a later
+	// return is published in full.
+	expiry map[string]time.Duration
+	// dormantCap is the maximum number of dormant (absent, RetireByExpiry,
+	// not yet expired) entities retained before the oldest are forgotten
+	// silently. Set to maxDormant by NewTracker; tests may lower it.
+	dormantCap int
 }
 
 type published struct {
@@ -48,10 +64,12 @@ type published struct {
 // heartbeat grid interval (see Tracker.refresh); zero disables it.
 func NewTracker(publish func(Event), refresh time.Duration) *Tracker {
 	return &Tracker{
-		publish: publish,
-		seen:    map[string]Event{},
-		refresh: refresh,
-		pub:     map[string]published{},
+		publish:    publish,
+		seen:       map[string]Event{},
+		refresh:    refresh,
+		pub:        map[string]published{},
+		expiry:     map[string]time.Duration{},
+		dormantCap: maxDormant,
 	}
 }
 
@@ -64,7 +82,18 @@ func NewTracker(publish func(Event), refresh time.Duration) *Tracker {
 // reasons maps an entity key to the Reason* value to stamp on its delete, for
 // the entities whose disappearance the caller can explain. A key with no entry
 // gets ReasonTerminated: the source answered and stopped listing the entity.
-// nil is fine and means every delete this cycle is a plain termination.
+// A key carrying the internal reasonForget is NOT deleted: its producer went
+// silent, so the agent stops re-asserting it and the consumer expires it at
+// the announced interval (silent producer); the tracker forgets it silently so
+// a later return is published in full. nil is fine and means every delete this
+// cycle is a plain termination.
+//
+// An entity marked RetireByExpiry is never deleted on absence either; it is
+// forgotten silently once its announced interval has run since its last
+// published state. Absent ones still remembered are capped at dormantCap so a
+// flood of short-lived identities cannot grow the maps without bound: past
+// the cap the oldest by last publication are forgotten, still without a
+// delete.
 func (t *Tracker) Reconcile(current []Event, now time.Time, reasons map[string]string) {
 	cur := make(map[string]bool, len(current))
 
@@ -92,11 +121,18 @@ func (t *Tracker) Reconcile(current []Event, now time.Time, reasons map[string]s
 		cur[k] = true
 		t.seen[k] = deleteFor(ev)
 
+		if ev.Entity != nil && ev.Entity.RetireByExpiry {
+			t.expiry[k] = ev.Interval
+		}
+
 		h := stateHash(ev)
 		p, ok := t.pub[k]
 		changed := !ok || p.hash != h
 		if t.refresh > 0 && !changed && !gridDue {
 			continue // unchanged before the next grid slot: suppressed heartbeat
+		}
+		if !changed && ev.Entity != nil && ev.Entity.ConfirmEvery > 0 && now.Sub(p.at) < ev.Entity.ConfirmEvery-t.refresh/4 {
+			continue // unchanged and confirmed recently enough for its own cadence
 		}
 		t.publish(ev)
 		t.pub[k] = published{hash: h, at: now}
@@ -105,8 +141,36 @@ func (t *Tracker) Reconcile(current []Event, now time.Time, reasons map[string]s
 			t.nextGrid = now.Add(t.refresh)
 		}
 	}
+
+	// Collect dormant (absent, not expired) RetireByExpiry keys for possible
+	// eviction if they exceed the cap.
+	var dormant []string
 	for k, del := range t.seen {
 		if cur[k] {
+			continue
+		}
+		// A cache that stops listing an entry says nothing about it: no
+		// delete. Once the consumer's liveness deadline, armed by the last
+		// state it received, has passed, the entity is forgotten silently.
+		if del.Entity != nil && del.Entity.RetireByExpiry {
+			p, published := t.pub[k]
+			if !published || t.expiry[k] <= 0 || now.Sub(p.at) >= t.expiry[k] {
+				delete(t.seen, k)
+				delete(t.pub, k)
+				delete(t.expiry, k)
+			} else {
+				dormant = append(dormant, k)
+			}
+			continue
+		}
+		// A silent producer says nothing either: its target went quiet, not
+		// away. No delete is emitted — the consumer expires the entity at
+		// the interval the last state announced (the silent-producer cause) —
+		// and the tracker forgets it so a later return is published in full.
+		if r, ok := reasons[k]; ok && r == reasonForget {
+			delete(t.seen, k)
+			delete(t.pub, k)
+			delete(t.expiry, k)
 			continue
 		}
 		del.Time = now
@@ -121,6 +185,27 @@ func (t *Tracker) Reconcile(current []Event, now time.Time, reasons map[string]s
 		t.publish(del)
 		delete(t.seen, k)
 		delete(t.pub, k)
+		delete(t.expiry, k)
+	}
+
+	// If too many dormant entities remain, evict the oldest until we are at
+	// the cap. The entities are not expired yet, so we forget them silently
+	// (no delete) so that future reappearances are published in full.
+	if len(dormant) > t.dormantCap {
+		sort.Slice(dormant, func(i, j int) bool {
+			pi := t.pub[dormant[i]]
+			pj := t.pub[dormant[j]]
+			if pi.at.Equal(pj.at) {
+				return dormant[i] < dormant[j]
+			}
+			return pi.at.Before(pj.at)
+		})
+		excess := len(dormant) - t.dormantCap
+		for _, k := range dormant[:excess] {
+			delete(t.seen, k)
+			delete(t.pub, k)
+			delete(t.expiry, k)
+		}
 	}
 }
 
@@ -134,7 +219,9 @@ func (t *Tracker) Forget() {
 
 // stateHash renders the mutable content of a state event (attributes +
 // relationships + announced interval) into a stable string, so unchanged
-// heartbeats are recognizable. Identity is excluded — it is the map key.
+// heartbeats are recognizable. A relationship's own attributes count: a
+// same_as whose basis changes must reach the consumer before the heartbeat.
+// Identity is excluded — it is the map key.
 // ObservedAt is excluded: a replayed fact must not count as a change. The
 // announced interval is included: when it changes the consumer must learn
 // the new liveness deadline at once, not at the next heartbeat.
@@ -147,7 +234,7 @@ func stateHash(ev Event) string {
 	b.WriteByte('\x01')
 	rels := make([]string, 0, len(ev.Entity.Relationships))
 	for _, r := range ev.Entity.Relationships {
-		rels = append(rels, r.Type+"\x02"+r.TargetType+"\x02"+canonicalID(r.TargetID))
+		rels = append(rels, r.Type+"\x02"+r.TargetType+"\x02"+canonicalID(r.TargetID)+"\x02"+canonicalID(r.Attributes))
 	}
 	sort.Strings(rels)
 	b.WriteString(strings.Join(rels, "\x01"))
@@ -197,13 +284,15 @@ func canonicalID(id map[string]any) string {
 // state event, carrying only its type + identity (no descriptive attributes,
 // no relationships). Scope rides along so the delete is emitted under the same
 // instrumentation scope (discovery method) as the state it retires (#253).
+// RetireByExpiry rides along so absence never turns into a delete for it.
 func deleteFor(ev Event) Event {
 	return Event{
 		Kind: EntityDelete,
 		Entity: &Entity{
-			Type:  ev.Entity.Type,
-			ID:    ev.Entity.ID,
-			Scope: ev.Entity.Scope,
+			Type:           ev.Entity.Type,
+			ID:             ev.Entity.ID,
+			Scope:          ev.Entity.Scope,
+			RetireByExpiry: ev.Entity.RetireByExpiry,
 		},
 	}
 }

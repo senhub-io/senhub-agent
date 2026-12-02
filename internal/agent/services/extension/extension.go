@@ -8,6 +8,8 @@ package extension
 
 import (
 	"context"
+	"errors"
+	"regexp"
 	"sync"
 	"time"
 
@@ -95,8 +97,101 @@ type Host interface {
 	// periodic update check. It does not survive a restart: the caller
 	// re-applies it from its persisted state.
 	SetAutoUpdatePaused(paused bool)
+	// SetUpdateDirective puts in force the update setting a server pushes:
+	// it replaces auto_update.enabled and auto_update.version of the local
+	// file, while the registry URL and include_beta stay local. nil removes
+	// it and the local file rules again, with no restart. A directive that
+	// changes the setting triggers a check at once. It does not survive a
+	// restart: the caller re-applies it from its persisted state.
+	SetUpdateDirective(d *UpdateDirective)
+	// UpdateStatus returns what the updater reports now, and how this agent
+	// was installed. The install kind is known before the updater starts.
+	UpdateStatus() UpdateStatus
+	// OnUpdateStatusChange registers fn, called on its own goroutine after
+	// each change of the update status; it reads the status again itself.
+	OnUpdateStatusChange(fn func())
 	// ProbeCatalog lists every registered probe type with its parameter specs.
 	ProbeCatalog() []CatalogProbe
+	// FleetSecrets is the agent's secret store restricted to the names a
+	// fleet server may manage: every name is stored under "fleet.". It
+	// returns an error when no secret backend is available on this host.
+	FleetSecrets() (FleetSecretStore, error)
+	// ApplyLicense validates a licence pushed by a server against this agent
+	// (signature, tier, binding, expiry beyond grace, held revocation list),
+	// writes it as license.jwt and reloads. A refused licence changes nothing.
+	ApplyLicense(token string) error
+	// ApplyRevocations validates a signed revocation list, refuses one not
+	// newer than the list held, writes it and reloads.
+	ApplyRevocations(token string) error
+}
+
+// UpdateDirective is an update setting pushed by a server.
+type UpdateDirective struct {
+	// Auto turns the automatic update on or off.
+	Auto bool
+	// TargetVersion is an exact X.Y.Z or X.Y.Z-beta.N; empty means the
+	// latest published stable version.
+	TargetVersion string
+	// AllowDowngrade permits a target lower than the running version.
+	AllowDowngrade bool
+	// Retry permits a target that failed to start on this agent, once per
+	// Revision.
+	Retry bool
+	// Revision is the overlay revision the directive comes from; a
+	// directive applied again at the same revision does not retry again.
+	Revision uint64
+}
+
+// UpdateStatus is the state of the updater and the way the agent was
+// installed.
+type UpdateStatus struct {
+	// State is idle, checking, downloading, installing, failed or
+	// rolled_back.
+	State string
+	// Target is the version aimed at, empty when none.
+	Target string
+	// Reason is the refusal code or failure reason; empty unless State is
+	// failed or rolled_back.
+	Reason string
+	// InstallKind is msi, zip, deb, rpm, tarball or unknown.
+	InstallKind string
+	// SelfReplace reports whether this install can put a new version in
+	// place by itself, or through the privileged path registered for it.
+	SelfReplace bool
+}
+
+// FleetSecretStore gives an extension access to the secrets a fleet server
+// may manage. Every name is stored under the prefix "fleet."; names in
+// method arguments and return values do not include that prefix.
+type FleetSecretStore interface {
+	// Get returns the secret value for the given name.
+	// Get returns an error wrapping ErrFleetSecretNotFound for an unknown name.
+	Get(name string) (string, error)
+	// Set stores the secret value under the given name.
+	Set(name, value string) error
+	// Delete removes the secret with the given name.
+	Delete(name string) error
+	// List returns all names currently stored, without the "fleet." prefix,
+	// sorted lexicographically.
+	List() ([]string, error)
+}
+
+// ErrFleetSecretNotFound is returned by FleetSecretStore.Get when the
+// requested secret name does not exist.
+var ErrFleetSecretNotFound = errors.New("fleet secret not found")
+
+// FleetSecretPrefix is the prefix under which all fleet-managed secrets
+// are stored in the agent's secret backend.
+const FleetSecretPrefix = "fleet."
+
+// fleetSecretNameRE matches a valid fleet secret name: 1 to 64 characters
+// from the set [a-z0-9._-], must start with a lowercase letter, digit or
+// underscore. An initial underscore is reserved for the agent itself.
+var fleetSecretNameRE = regexp.MustCompile(`^[a-z0-9_][a-z0-9._-]{0,63}$`)
+
+// ValidFleetSecretName reports whether name is a valid fleet secret name.
+func ValidFleetSecretName(name string) bool {
+	return fleetSecretNameRE.MatchString(name)
 }
 
 // Identity is what the agent is.
@@ -115,6 +210,12 @@ type Identity struct {
 	// LicenseExpiresAt is when the licence in force expires; zero
 	// without one.
 	LicenseExpiresAt time.Time
+	// LicenseState is the licence state in force: valid, grace, expired,
+	// revoked, invalid or none.
+	LicenseState string
+	// LicenseRevocationsVersion is the version of the held signed
+	// revocation list, 0 when none is held.
+	LicenseRevocationsVersion uint64
 	// ReleaseChannel is "beta" when the local `auto_update.include_beta`
 	// is true, else "stable".
 	ReleaseChannel string
@@ -142,6 +243,11 @@ type ProbeHealth struct {
 	// running and has not failed to start.
 	Health    string
 	LastError string
+	// TargetDown is true when the last check the probe published found
+	// its target failing, with TargetError holding the failure class;
+	// the probe itself still runs.
+	TargetDown  bool
+	TargetError string
 	// StartedAt is when the probe joined the running set; zero when it
 	// is not running.
 	StartedAt time.Time
@@ -322,3 +428,21 @@ func ResetForTest() {
 	registered = nil
 	statuses = map[string]map[string]any{}
 }
+
+// LicenseRefusal is the error ApplyLicense and ApplyRevocations return
+// when the token itself is refused; Reason is the short word a server
+// receives (signature, schema, tier, binding, expired, revoked,
+// wrong_type, stale). Any other error is a local failure (write, reload).
+type LicenseRefusal struct {
+	Reason string
+	Err    error
+}
+
+func (e *LicenseRefusal) Error() string {
+	if e.Err != nil {
+		return e.Reason + ": " + e.Err.Error()
+	}
+	return "license refused: " + e.Reason
+}
+
+func (e *LicenseRefusal) Unwrap() error { return e.Err }

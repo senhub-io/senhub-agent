@@ -85,6 +85,9 @@ type discoveredState struct {
 	obs    entity.Observation
 	at     time.Time
 	misses int
+	// ifaceHeld is set once a run was held for an interface table that
+	// collapsed; the next run that reads the same accepts it.
+	ifaceHeld bool
 }
 
 // discoveredTopologyResult is one polled device's observation plus whether
@@ -279,7 +282,12 @@ func (p *snmppollProbe) crawlPollDevice(ctx context.Context, target string) (str
 	}
 
 	self := readSelfIdentity(client, target, topo.Local)
-	deviceID := resolveDeviceID(self)
+	deviceID := selfDeviceID(self)
+	if p.entitySource != nil && p.entitySource.registry != nil {
+		// Resolve like a sweep, avoiding ids shared by two distinct
+		// devices; discovery itself never claims or marks ids.
+		deviceID = selfDeviceIDAvoiding(self, p.entitySource.registry.isAmbiguous)
+	}
 	if deviceID == "" {
 		p.discoveryMet.addFailure("identity")
 		p.moduleLogger.Warn().Str("target", target).Msg("discovery: unable to resolve device identity")
@@ -295,6 +303,11 @@ func (p *snmppollProbe) crawlPollDevice(ctx context.Context, target string) (str
 		if n.MgmtIP != "" {
 			neighbours = append(neighbours, n.MgmtIP)
 		}
+	}
+	// A CDP-only neighbour cannot be linked before it is polled itself:
+	// its management address is how the crawl reaches it.
+	if cdp, err := collectCDP(client); err == nil {
+		neighbours = append(neighbours, cdpSeeds(cdp)...)
 	}
 	return deviceID, neighbours
 }
@@ -334,6 +347,18 @@ func (p *snmppollProbe) retainRecentlySeen(fresh map[string]discoveredTopologyRe
 		p.discovered = map[string]*discoveredState{}
 	}
 	for id, res := range fresh {
+		if prev, ok := p.discovered[id]; ok {
+			// An interface table that suddenly lost most of its rows was
+			// most likely read incompletely: keep the previous view for
+			// one run rather than retract the ports it no longer lists.
+			if ifTableCollapsed(countInterfaceEntities(prev.obs), countInterfaceEntities(res.obs), nil) && !prev.ifaceHeld {
+				prev.ifaceHeld = true
+				prev.at = time.Now()
+				prev.misses = 0
+				continue
+			}
+			prev.ifaceHeld = false
+		}
 		if prev, ok := p.discovered[id]; ok && res.partial && p.entitySource != nil {
 			// A partial poll could not read some tables, so entities missing
 			// from it left unobserved, not removed as if they were seen gone.
@@ -437,18 +462,6 @@ func (p *snmppollProbe) pollDiscoveredDevice(ctx context.Context, d discoveredDe
 
 	partial := false
 
-	topo, err := collectLLDP(client)
-	if err != nil {
-		p.moduleLogger.Debug().Err(err).Str("target", d.MgmtIP).Msg("discovery topology: LLDP walk failed")
-		topo = lldpTopology{}
-		partial = true
-	}
-	routes, err := collectRoutes(client)
-	if err != nil {
-		p.moduleLogger.Debug().Err(err).Str("target", d.MgmtIP).Msg("discovery topology: routing walk failed")
-		routes = nil
-		partial = true
-	}
 	ifaces, skippedWalks, err := collectInterfaces(client)
 	if len(skippedWalks) > 0 {
 		p.moduleLogger.Debug().Str("target", d.MgmtIP).Strs("skipped_walks", skippedWalks).Msg("discovery topology: optional ifTable walks failed")
@@ -464,9 +477,33 @@ func (p *snmppollProbe) pollDiscoveredDevice(ctx context.Context, d discoveredDe
 		addrs = nil
 		partial = true
 	}
+	// The inventory above is read first, as in the target sweep.
+	topo, err := collectLLDP(client)
+	if err != nil {
+		p.moduleLogger.Debug().Err(err).Str("target", d.MgmtIP).Msg("discovery topology: LLDP walk failed")
+		topo = lldpTopology{}
+		partial = true
+	}
+	if cdp, err := collectCDP(client); err != nil {
+		p.moduleLogger.Debug().Err(err).Str("target", d.MgmtIP).Msg("discovery topology: CDP walk failed")
+		partial = true
+	} else {
+		topo.CDP = cdp
+	}
+	routes, err := collectRoutes(client)
+	if err != nil {
+		p.moduleLogger.Debug().Err(err).Str("target", d.MgmtIP).Msg("discovery topology: routing walk failed")
+		routes = nil
+		partial = true
+	}
 
 	self := readSelfIdentity(client, d.MgmtIP, topo.Local)
-	deviceID := resolveDeviceID(self)
+	deviceID := selfDeviceID(self)
+	if p.entitySource != nil && p.entitySource.registry != nil {
+		// Resolve like a sweep, avoiding ids shared by two distinct
+		// devices; discovery itself never claims or marks ids.
+		deviceID = selfDeviceIDAvoiding(self, p.entitySource.registry.isAmbiguous)
+	}
 	if deviceID == "" {
 		p.discoveryMet.addFailure("identity")
 		p.moduleLogger.Warn().Str("target", d.MgmtIP).Msg("discovery topology: unable to resolve device identity")
@@ -504,6 +541,10 @@ func (p *snmppollProbe) pollDiscoveredDevice(ctx context.Context, d discoveredDe
 	previousVersionRoutes := selectRoutes(routes, self.MgmtIP, maxRoutes, true, fc).kept
 	routes, routesOmitted := sel.kept, sel.omitted
 	obs := buildObservation(self, topo, routes, ifaces, addrs, resolveNeighbor)
+	if p.entitySource != nil {
+		reg, at := p.entitySource.registry, time.Now()
+		appendCDPLinks(&obs, deviceID, topo.CDP, ifaces, func(n cdpNeighbor) (string, string, bool) { return reg.resolveCDP(n, at) })
+	}
 	if !partial && p.entitySource != nil {
 		previous := buildObservation(self, topo, previousVersionRoutes, ifaces, addrs, resolveNeighbor)
 		p.entitySource.retirePreviousVersionRoutes(deviceID, previous, obs)
@@ -726,4 +767,16 @@ func idMergeKey(id map[string]any) string {
 		b.WriteByte(';')
 	}
 	return b.String()
+}
+
+// countInterfaceEntities counts the network.interface entities of an
+// observation.
+func countInterfaceEntities(obs entity.Observation) int {
+	n := 0
+	for _, e := range obs.Entities {
+		if e.Type == entityTypeNetworkInterface {
+			n++
+		}
+	}
+	return n
 }

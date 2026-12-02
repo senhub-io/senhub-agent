@@ -5,11 +5,14 @@ import (
 	"senhub-agent.go/internal/agent/services/data_store/outputspec"
 )
 
+// readableHeaders are the headers that carry a tenant, not a credential.
+var readableHeaders = []string{"X-Scope-OrgID"}
+
 func init() {
 	transport := func() []spec.ParamSpec {
 		return []spec.ParamSpec{
 			{Key: "endpoint", Kind: spec.KindString, Advanced: true, Description: "Endpoint for this signal only; the root endpoint otherwise"},
-			{Key: "headers", Kind: spec.KindMap, Secret: true, Advanced: true, Description: "Headers for this signal only; they replace the root headers"},
+			{Key: "headers", Kind: spec.KindMap, Secret: true, ReadableKeys: readableHeaders, Advanced: true, Description: "Headers for this signal only; they replace the root headers"},
 			{Key: "tls", Kind: spec.KindBlock, Advanced: true, Description: "TLS for this signal only; it replaces the root block", Fields: tlsFields()},
 		}
 	}
@@ -21,7 +24,7 @@ func init() {
 			{Key: "endpoint", Kind: spec.KindString, Required: true, Group: "connection", Description: "Collector address as host:port; no default on purpose", Example: "otel-collector.example.com:4317"},
 			{Key: "protocol", Kind: spec.KindString, Default: "grpc", Enum: []string{"grpc", "http"}, Essential: true, Group: "connection", Description: "OTLP transport"},
 			{Key: "tls", Kind: spec.KindBlock, Group: "connection", Description: "TLS towards the collector; on and verified by default", Fields: tlsFields()},
-			{Key: "headers", Kind: spec.KindMap, Secret: true, Essential: true, Group: "auth", Description: "Headers sent with every request; Authorization carries a bearer token; values are kept in the secret store", Example: "Authorization=Bearer …"},
+			{Key: "headers", Kind: spec.KindMap, Secret: true, ReadableKeys: readableHeaders, Essential: true, Group: "auth", Description: "Headers sent with every request; Authorization carries a bearer token; values are kept in the secret store", Example: "Authorization=Bearer …"},
 			{Key: "tenant", Kind: spec.KindString, AlsoAccepts: []string{"org_id"}, Group: "auth", Description: "Sent as X-Scope-OrgID on every signal (Mimir, Loki, Tempo, VictoriaMetrics)"},
 			{Key: "url_path_prefix", Kind: spec.KindString, Group: "auth", Description: "Base path in front of /v1/metrics and friends, for backends that serve OTLP under a path; HTTP only", Example: "/api/v2/otlp"},
 			{Key: "signals", Kind: spec.KindBlock, Group: "signals", Description: "Which signals leave, and how", Fields: []spec.ParamSpec{
@@ -73,17 +76,22 @@ func init() {
 			{Key: "max_store_size", Kind: spec.KindInt, Default: 50000, Group: "memory", Description: "Distinct series kept between exports; new ones are dropped past it"},
 			{Key: "max_active_series_per_probe", Kind: spec.KindInt, Default: 10000, Group: "memory"},
 			{Key: "staleness_ttl", Kind: spec.KindDuration, Default: "10m", Group: "memory", Description: "A series not updated for this long is evicted"},
+			{Key: "keepalive_interval", Kind: spec.KindDuration, Default: "4m", Group: "delivery", Description: "A gauge from a probe that runs less often than this is exported again at this interval while its probe vouches for it; keep it under the backend lookback; 0 exports each measurement once"},
 			{Key: "memory_limit", Kind: spec.KindBlock, Group: "memory", Fields: []spec.ParamSpec{
 				{Key: "soft_mib", Kind: spec.KindInt, Default: 200},
 				{Key: "hard_mib", Kind: spec.KindInt, Default: 400},
 				{Key: "check_interval", Kind: spec.KindDuration, Default: "5s"},
 			}},
-			{Key: "persistence", Kind: spec.KindBlock, Group: "memory", Description: "On-disk checkpoint of the store and dead-letter queue of the logs", Fields: []spec.ParamSpec{
+			{Key: "persistence", Kind: spec.KindBlock, Group: "memory", Description: "On-disk checkpoint of the store and dead-letter queues of the logs, metrics and traces", Fields: []spec.ParamSpec{
 				{Key: "enabled", Kind: spec.KindBool, Default: true},
 				{Key: "path", Kind: spec.KindString, Description: "Directory of the checkpoint and the logs queue; empty = no checkpoint, logs queue in the agent state directory", Example: "/var/lib/senhub-agent/otlp"},
 				{Key: "interval", Kind: spec.KindDuration, Default: "30s"},
 				{Key: "logs_queue_max_bytes", Kind: spec.KindInt, Default: 134217728},
 				{Key: "logs_queue_max_age", Kind: spec.KindDuration, Default: "24h", Description: "Queued log batches older than this are dropped; 0 = no age limit"},
+				{Key: "metrics_queue_max_bytes", Kind: spec.KindInt, Default: 268435456, Description: "Disk cap of the metrics request queue; the oldest requests are evicted past it"},
+				{Key: "metrics_queue_max_age", Kind: spec.KindDuration, Default: "24h", Description: "Queued metric requests older than this are dropped; 0 = no age limit"},
+				{Key: "traces_queue_max_bytes", Kind: spec.KindInt, Default: 67108864, Description: "Disk cap of the traces request queue; the oldest requests are evicted past it"},
+				{Key: "traces_queue_max_age", Kind: spec.KindDuration, Default: "24h", Description: "Queued trace requests older than this are dropped; 0 = no age limit"},
 			}},
 		},
 	})

@@ -23,6 +23,7 @@ import (
 	"senhub-agent.go/internal/agent/probes/types"
 	"senhub-agent.go/internal/agent/services/configuration"
 	"senhub-agent.go/internal/agent/services/data_store"
+	httpstrategy "senhub-agent.go/internal/agent/services/data_store/strategies/http"
 	"senhub-agent.go/internal/agent/services/data_store/strategies/otlp"
 	"senhub-agent.go/internal/agent/services/entitydetect"
 	"senhub-agent.go/internal/agent/services/governance"
@@ -442,6 +443,27 @@ func checkConfig(configPath string) checkOutcome {
 			warnings++
 		}
 	}
+	// A key inside the agent block that no field reads is dropped by the
+	// loader the same way: a misspelt licence key, or a setting from an
+	// older version that no longer does anything.
+	if unknown, uerr := configuration.FindUnknownAgentKeys(configPath); uerr == nil {
+		for _, k := range unknown {
+			fmt.Printf("  [WARN] %s: key \"agent.%s\" is not read and has no effect (accepted under agent: %s)\n",
+				filepath.Base(configPath), k, strings.Join(configuration.KnownAgentKeys(), ", "))
+			warnings++
+		}
+	}
+
+	// A start-time split that is refused is only a log line, repeated at
+	// every start; say it here, where doctor reads it too.
+	if configuration.HasMonolithicMarkers(content) {
+		if blocker := configuration.MonolithicSplitBlocker(configPath); blocker != nil {
+			fmt.Printf("  [WARN] the agent cannot split %s into probes.d/ and strategies.d/: %v\n", filepath.Base(configPath), blocker)
+			warnings++
+		} else {
+			fmt.Printf("  [INFO] %s is in the single-file layout; the agent splits it into probes.d/ and strategies.d/ at its next start (if it stays so, the start log says why: \"Monolithic config not split\")\n", filepath.Base(configPath))
+		}
+	}
 
 	// Config version. Validate against the agent's supported range
 	// (MinimumConfigVersion..CurrentConfigVersion) rather than a
@@ -670,8 +692,14 @@ func checkConfig(configPath string) checkOutcome {
 				if otlp.StalenessEvictionDisabled(s.Params) {
 					fmt.Printf("  [WARN] Strategy %q: staleness_ttl disables series eviction\n", s.Name)
 					fmt.Println("         A series whose producer disappears (a target removed from a probe,")
-					fmt.Println("         a probe denied by licence) keeps being exported at its last value")
-					fmt.Println("         with fresh timestamps, and a restart restores it from the checkpoint.")
+					fmt.Println("         a probe denied by licence) stays in the store and the checkpoint,")
+					fmt.Println("         and every restart exports its last value again.")
+					warnings++
+				}
+				if otlp.KeepaliveOutlastsStaleness(s.Params) {
+					fmt.Printf("  [WARN] Strategy %q: keepalive_interval is not below staleness_ttl\n", s.Name)
+					fmt.Println("         A series is evicted before its keepalive is due, so a probe slower")
+					fmt.Println("         than the export disappears from the backend between two runs.")
 					warnings++
 				}
 				if verr := otlp.ValidateEntitiesRedactAttributes(s.Params); verr != nil {
@@ -680,7 +708,19 @@ func checkConfig(configPath string) checkOutcome {
 					continue
 				}
 			}
+			if s.Name != "http" {
+				fmt.Printf("  [OK]   Storage: %s\n", s.Name)
+				continue
+			}
+			policy, perr := httpstrategy.ParseConsolePolicy(s.Params)
+			if perr != nil {
+				fmt.Printf("  [ERROR] Storage %q: %v\n", s.Name, perr)
+				fmt.Println("          The agent runs with this file, but its console stays read-only until the block is fixed.")
+				errorCount++
+				continue
+			}
 			fmt.Printf("  [OK]   Storage: %s\n", s.Name)
+			fmt.Printf("  [INFO] Console mode: %s (%s)\n", policy.Mode(), policy.Describe())
 		}
 		reportEntityEmission(config.Entities, config.Storage)
 	}

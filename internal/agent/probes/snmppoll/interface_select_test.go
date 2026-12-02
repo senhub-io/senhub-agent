@@ -16,9 +16,7 @@ func selectionSwitch() (rows []ifaceRow, fc *fakeClient) {
 	fc = &fakeClient{walkResult: map[string][]snmpVarBind{}, walkRawResult: map[string][]snmpRawBind{}}
 	add := func(idx int, name string, typ, admin, oper int) {
 		s := strconv.Itoa(idx)
-		rows = append(rows, ifaceRow{Index: s, Name: name, IfType: typ, OperStatus: oper})
-		fc.walkRawResult[ifDescr] = append(fc.walkRawResult[ifDescr],
-			snmpRawBind{OID: ifDescr + "." + s, Value: []byte("descr-" + name)})
+		rows = append(rows, ifaceRow{Index: s, Name: name, Descr: "descr-" + name, IfType: typ, OperStatus: oper})
 		fc.walkRawResult[ifAdminStatus] = append(fc.walkRawResult[ifAdminStatus],
 			snmpRawBind{OID: ifAdminStatus + "." + s, Value: admin})
 		for _, m := range builtinMIBs["if-mib"] {

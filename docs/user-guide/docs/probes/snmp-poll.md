@@ -25,7 +25,36 @@ carries `senhub.link.peer_state`: `unread` (the far device is not polled),
 `stale` (its last reading is older than three of its sweeps) or
 `unreachable` (it stopped answering). The attribute is absent when both ends
 were read. A device that stops answering is no longer reported after three
-topology intervals; it leaves the map as unmonitored, not as gone.
+topology intervals. The agent sends no deletion for it: the consumer (Toise)
+expires its entities at the interval they were announced with, as a silent
+producer, so a short outage does not remove the device and its links. Only
+removing the target from the configuration retires it explicitly.
+
+A polled device is keyed by the first of these it answers: its chassis
+serial (with the vendor's enterprise number), the MAC read over SNMP (the
+bridge address, or else the hardware address of its first physical Ethernet
+interface), its SNMP engine ID, its `sysName`, then the polled address. The
+LLDP chassis MAC is reported as `senhub.lldp.chassis_mac` but never keys the
+polled device, so turning LLDP on or off does not change its identity. When
+the bridge address changes while the engine ID stays (a stack whose master
+changed, a replaced module), the device keeps its identity. On an upgrade
+that changes a device's key, the agent announces it once: a `same_as` link
+from the new key to the old one, then the retirement of the old one.
+
+Some devices answer a value they share with another device: lab images
+often report the same bridge address, and a configuration copied to another
+switch carries its engine ID. When two polled targets that are visibly two
+devices (a different `sysName`, chassis serial, first Ethernet MAC or engine
+ID) resolve to the same value, the agent stops using that value for both and
+keys each on the next one it answers. The decision is kept in the agent's
+state directory, so it survives a restart and the removal of one of the two
+targets. A device already published under that value moves to its new key
+with a `same_as` link; if both had been published under it, the merged
+device is retired without a link. After the agent starts, a device keyed on
+a MAC is published once every target has had time to answer, so a shared
+value is detected before anything is sent. The agent only compares the
+targets it polls itself: two agents polling one device each cannot see that
+they share a value.
 
 Topology is off until the `entities` block is enabled, and only the
 [OTLP output](../otlp.md) carries it, see [Topology](../topology.md).
@@ -140,7 +169,7 @@ startup, not one at a time.
 `retries` matters on a congested link: UDP loses packets, and each
 attempt costs one `timeout` before the device counts as unanswered.
 `topology_interval` is a slower rail, independent of `interval`: the
-topology is swept at most once per `topology_interval`, inside a poll
+topology is swept once per `topology_interval` (a poll cycle that starts up to a tenth of `interval` early still sweeps), inside a poll
 cycle. A sweep stops its walks once it has run for `interval` (30
 seconds at least) and still reads the device identity. It stops at its
 first read that times out when the device has answered nothing yet, so
@@ -241,9 +270,9 @@ table and the row index becomes that tag.
 ### Discovery
 
 A `discovery` block makes the probe crawl outward from seed devices
-through their LLDP neighbor tables (CDP is not read), bounded by CIDR ranges and depth and
+through their LLDP and CDP neighbor tables, bounded by CIDR ranges and depth and
 device caps, and report every device found on the entity rail: the
-device, its interfaces and addresses, its routes and its LLDP links.
+device, its interfaces and addresses, its routes and its LLDP and CDP links.
 Discovered devices give topology only, no metrics: metrics stay with
 the polled `target`.
 
@@ -338,9 +367,10 @@ at any time.
 The filter runs first, then at most `max_routes` routes are published per
 device (500 by default). Connected and default routes are always kept, outside
 the bound. The device entity carries `senhub.routes.filtered` (routes the
-filter left out), `senhub.routes.limit` and `senhub.routes.omitted` (routes the
-bound left out), so a table cut by the bound is never mistaken for a complete
-one. A device carrying a full Internet table
+filter left out), `senhub.routes.limit` and `senhub.routes.truncated` (true while the bound
+cuts the table), so a table cut by the bound is never mistaken for a complete
+one. The exact count stays in the agent log line `route table bound: some
+routes omitted`. A device carrying a full Internet table
 is not meant to be inventoried route by route.
 
 #### Learned neighbours
@@ -371,16 +401,21 @@ table `senhub-agent/snmp-arp`.
 
 A MAC owned by the observing device itself, multicast and broadcast
 addresses, entries the device marks as its own and entries it has not learned
-are not published. A neighbour leaves, as `aged_out`, when a successful read
-of the tables no longer lists it; a read that fails keeps the neighbours of
-the previous one.
+are not published. A neighbour is never deleted because a read stops listing
+it: a switch forgets an idle MAC within minutes, so its absence says nothing
+about the neighbour. Each neighbour announces a liveness interval of 24 hours,
+and the topology consumer retires it when no read has listed it for that long.
+A neighbour that really left therefore stays visible for up to 24 hours.
 
 At most `max_neighbors` neighbours are published per device (1000 by
 default). Above the bound, the neighbours resolved to an interface are kept
-first, then those with an IP address, then the others by MAC address. The
+first, then those with an IP address, then the others. Within each of these
+groups, the neighbours published at the previous read come first while they
+are still listed, then the others by MAC address, so the cut does not move
+with every arrival. The
 device entity carries `senhub.neighbors.limit` and
-`senhub.neighbors.omitted`, so a cut table is never mistaken for a complete
-one, and the agent logs `neighbor table bound: some neighbors omitted` at
+`senhub.neighbors.truncated` (true while the bound cuts the table), so a cut
+table is never mistaken for a complete one, and the agent logs `neighbor table bound: some neighbors omitted` at
 Info once per cut. A neighbour the bound leaves out after it was published
 is not retired explicitly: it leaves the topology when its liveness interval
 expires. VLAN membership (`dot1qVlanStaticTable`) is not published yet.
@@ -497,6 +532,8 @@ series' tags.
 | `senhub.snmp.discovery.duration` | `snmp_poll_discovery_last_duration_seconds` | SNMP {instance} Discovery Duration | s | Wall-clock time of the last discovery crawl |
 | `senhub.snmp.discovery.failures` | `snmp_poll_discovery_failures` | SNMP {instance} Discovery Failures {reason} | # | Devices the crawl could not use since the agent started, by reason: unreachable (no SNMP answer) or identity (no device id resolvable) |
 | `senhub.snmp.identity.collisions` | `snmp_poll_identity_collisions` | SNMP {instance} Identity Collisions | # | Sweeps since the agent started in which this target resolved to a device id another target of the same agent holds for a different device (other sysName or chassis MAC) |
+| `senhub.snmp.cdp.unresolved` | `snmp_poll_cdp_unresolved` | SNMP {instance} CDP Neighbours Unresolved | # | CDP neighbours the last topology sweep could not match to a polled device and port, so drew no link for; their local interface carries senhub.link.peer_state=unread |
+| `senhub.snmp.topology.walk_failures` | `snmp_poll_topology_walk_failures` | SNMP {instance} Topology Walk Failures {table} | # | Topology walks of this table that failed since the agent started (lldp, cdp, routes, ifmib, ipaddr, fdb, arp); a failed LLDP or CDP walk leaves the device without those links until the next read |
 | `senhub.snmp.engine_id.mac_mismatch` | `snmp_poll_engine_id_mac_mismatch` | SNMP {instance} Engine ID MAC Mismatch | # | 1 when the last topology sweep read an snmpEngineID that embeds a MAC other than the LLDP chassis MAC (engine id set by configuration or kept across a stack master change), 0 otherwise or when either is unreadable |
 | `senhub.snmp.discovery.seeds` | `snmp_poll_discovery_seeds` | SNMP {instance} Discovery Seeds {source} | # | Seeds the last discovery crawl started from, by source: configured (discovery.seeds) or host (the host's default gateways) |
 | `snmp.sys.uptime` | `snmp.sys.uptime` | SNMP {instance} Uptime | centiseconds | sysUpTime — time since the network management portion of the system was last re-initialized (hundredths of a second) |

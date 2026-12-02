@@ -8,12 +8,17 @@ package agent
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
+	"sync"
 	"time"
 
 	"senhub-agent.go/internal/agent/extensionhost"
 	"senhub-agent.go/internal/agent/lifecycle"
 	"senhub-agent.go/internal/agent/probes"
+	"senhub-agent.go/internal/agent/services/common"
 	"senhub-agent.go/internal/agent/services/entity"
 	"senhub-agent.go/internal/agent/services/entitydetect"
 	"senhub-agent.go/internal/agent/services/instanceid"
@@ -46,6 +51,18 @@ type Agent interface {
 	Shutdown(context.Context) error
 }
 
+// bootGuard is the part of the update rollback the agent drives at start.
+type bootGuard interface {
+	RolledBack() bool
+	ConfirmWhenHealthy(ctx context.Context)
+	StoppedCleanly()
+}
+
+type bootSlot struct {
+	mu    sync.Mutex
+	guard bootGuard
+}
+
 type agent struct {
 	statusChan         *statuschan.Service
 	supervisor         *lifecycle.Supervisor
@@ -58,6 +75,12 @@ type agent struct {
 	updater            auto_update.AutoUpdate
 	extensions         []Service
 	removeLeftovers    func()
+	// beginBoot counts this start against a pending update and may roll the
+	// previous binary back. Nil when update rollback is not wired (tests).
+	beginBoot func() bootGuard
+	// boot holds the guard between Start and Shutdown so a clean stop can
+	// un-count this boot. Nil when update rollback is not wired (tests).
+	boot *bootSlot
 	// exitFn is called by handleStartError with cliexit.Failure. It defaults to
 	// os.Exit; tests inject a no-op to capture the call without aborting.
 	exitFn func(int)
@@ -148,12 +171,52 @@ func NewAgentWithArgs(args *agentCliArgs.ParsedArgs) Agent {
 			Msg("cannot record that identity re-keys were announced; they will be announced again at the next start")
 	})
 
+	// Decide once per installation whether declared identity migrations may
+	// be announced: they only make sense if this agent already emitted the
+	// old keys, i.e. it was running before this version. On a fresh install
+	// they would alias identities that never existed. Read before Write: the
+	// instance id file existing now is what says this start is not the first.
+	// Only a missing file says this is the first start: an unreadable one
+	// still says an earlier agent ran here.
+	_, statErr := os.Stat(filepath.Join(rekeyStateDir, instanceid.FileName))
+	hadPrior := !errors.Is(statErr, fs.ErrNotExist)
+	migrate, err := entity.DecideIdentityMigrations(rekeyStateDir, hadPrior)
+	if err != nil {
+		logger.Warn().Err(err).Str("state_dir", rekeyStateDir).
+			Msg("cannot persist the identity migration decision; it applies to this process only")
+	}
+	decision := map[bool]string{true: "migrate", false: "fresh"}[migrate]
+	logger.Info().Str("decision", decision).Msg("identity migration decision for this installation")
+
 	// Another agent on this host reads this file to recognise this one as
 	// the node it reports itself as, instead of minting a second.
 	if key := localConfiguration.GetAuthenticationKey(); key != "" {
 		dir := instanceid.OwnStateDir()
 		if err := instanceid.Write(dir, configuration.AgentInstanceID(key), key); err != nil {
 			logger.Warn().Err(err).Str("dir", dir).Msg("Could not publish the agent instance id for other agents on this host; they will describe this agent under a second identity")
+		}
+
+		// A clone of this machine keeps the agent key, and so this agent's
+		// identity, on the original. Say so locally: metrics and entities
+		// mix silently otherwise. Re-keying stays manual, since a legitimate
+		// move of the hardware looks the same.
+		hostAttrs, hostErr := common.GetHostResourceAttributes()
+		if hostErr != nil {
+			logger.Debug().Err(hostErr).Msg("Host id unavailable; identity copy check skipped")
+		}
+		hostID := hostAttrs["host.id"]
+		status, prev, idErr := instanceid.CheckIdentity(dir, configuration.AgentInstanceID(key), hostID, time.Now())
+		switch {
+		case idErr != nil:
+			logger.Warn().Err(idErr).Str("dir", dir).Msg("Could not check whether this agent's identity is already in use on another host")
+		case status == instanceid.IdentityHostChanged:
+			logger.Warn().
+				Str("recorded_host_id", prev.HostID).
+				Str("host_id", hostID).
+				Time("recorded_at", prev.RecordedAt).
+				Msg("This agent's configuration was copied from another machine: the same agent key, and so the same service.instance.id, is in use there. Run 'senhub-agent config regenerate-key' on the copy")
+		case status == instanceid.IdentityRekeyed:
+			logger.Info().Msg("Agent key changed since the last start; identity recorded again")
 		}
 	}
 
@@ -171,12 +234,11 @@ func NewAgentWithArgs(args *agentCliArgs.ParsedArgs) Agent {
 
 	var updater auto_update.AutoUpdate
 	autoUpdateConfig := localConfiguration.GetAutoUpdateConfig()
+	// The service is always created: auto_update.enabled can be flipped at
+	// runtime and every cycle re-reads the current setting, so gating
+	// creation on the startup value would require a restart to take effect.
 	if autoUpdateConfig.Enabled {
-		logger.Info().
-			Str("url", autoUpdateConfig.URL).
-			Bool("enabled", autoUpdateConfig.Enabled).
-			Msg("Auto-update enabled")
-
+		logger.Info().Str("url", autoUpdateConfig.URL).Bool("enabled", autoUpdateConfig.Enabled).Msg("Auto-update enabled")
 		// Fail loud, not silent: under the hardened non-root unit a
 		// root-owned binary can never be replaced in place, so every
 		// hourly cycle would fail at write time with a permission error
@@ -184,15 +246,10 @@ func NewAgentWithArgs(args *agentCliArgs.ParsedArgs) Agent {
 		if warn := auto_update.CheckBinaryReplaceable(); warn != "" {
 			logger.Warn().Msg(warn)
 		}
-
-		updater = auto_update.NewAutoUpdate(auto_update.AutoUpdateConfig{
-			ConfigSource: localConfiguration,
-			Logger:       logger,
-			DryRun:       false,
-		})
 	} else {
 		logger.Info().Msg("Auto-update disabled")
 	}
+	updater = auto_update.NewAutoUpdate(auto_update.AutoUpdateConfig{ConfigSource: localConfiguration, Logger: logger, DryRun: false})
 
 	extensions := extensionhost.Services(extensionhost.Deps{
 		Logger:    logger,
@@ -204,6 +261,8 @@ func NewAgentWithArgs(args *agentCliArgs.ParsedArgs) Agent {
 			return ok
 		},
 	})
+
+	auto_update.RegisterPackageInstaller()
 
 	return agent{
 		statusChan:         statuschan.New(logger, localConfiguration.GetConfigPath(), agentCliArgs.Version, agentCliArgs.CommitHash),
@@ -217,6 +276,8 @@ func NewAgentWithArgs(args *agentCliArgs.ParsedArgs) Agent {
 		updater:            updater,
 		extensions:         extensions,
 		removeLeftovers:    func() { auto_update.RemoveUpdateLeftovers(logger) },
+		beginBoot:          func() bootGuard { return auto_update.BeginBoot(logger) },
+		boot:               &bootSlot{},
 		exitFn:             os.Exit,
 	}
 }
@@ -262,10 +323,34 @@ func (a agent) cleanUpPreviousUpdate() {
 }
 
 func (a agent) Start(ctx context.Context) error {
+	var guard bootGuard
+	if a.beginBoot != nil {
+		guard = a.beginBoot()
+	}
+	if guard != nil && guard.RolledBack() {
+		// The previous binary is back in place; exit non-zero so the service
+		// manager starts it rather than this one.
+		if a.exitFn != nil {
+			a.exitFn(cliexit.Failure)
+		} else {
+			os.Exit(cliexit.Failure)
+		}
+		return nil
+	}
+
+	if a.boot != nil {
+		a.boot.mu.Lock()
+		a.boot.guard = guard
+		a.boot.mu.Unlock()
+	}
+
 	a.cleanUpPreviousUpdate()
 
 	if errors := a.supervisor.Start(ctx, a.services()...); len(errors) > 0 {
 		a.handleStartError()
+	}
+	if guard != nil {
+		guard.ConfirmWhenHealthy(ctx)
 	}
 
 	// Passive version check (non-blocking, log only). The auto-updater
@@ -276,10 +361,29 @@ func (a agent) Start(ctx context.Context) error {
 	return nil
 }
 
+// startupVersionCheckWanted reports whether the startup version check
+// should run: only when automatic updates are on, either by a server
+// directive in force or, without one, in the local configuration.
+func startupVersionCheckWanted(fileEnabled bool, d *auto_update.Directive) bool {
+	if d != nil {
+		return d.Auto
+	}
+	return fileEnabled
+}
+
 // checkForNewVersionAtStartup logs if a newer release is available on
 // the configured update URL. Diagnostic only — the active upgrade is
-// driven by the auto-updater service (when enabled in config).
+// driven by the auto-updater service. Skipped when automatic updates
+// are off; `senhub-agent update --list` checks by hand.
 func (a agent) checkForNewVersionAtStartup() {
+	var fileEnabled bool
+	if a.localConfiguration != nil {
+		fileEnabled = a.localConfiguration.GetAutoUpdateConfig().Enabled
+	}
+	if !startupVersionCheckWanted(fileEnabled, auto_update.CurrentDirective()) {
+		a.logger.Debug().Msg("Version check at start skipped: automatic updates are off")
+		return
+	}
 	if a.updater == nil {
 		// No updater configured — instantiate a one-shot dry-run
 		// checker so we can still log drift.
@@ -317,8 +421,17 @@ func (a agent) doVersionCheck(updater auto_update.AutoUpdate) {
 }
 
 func (a agent) Shutdown(ctx context.Context) error {
-	if errors := a.supervisor.Shutdown(ctx); len(errors) > 0 {
-		return errors[0]
+	errs := a.supervisor.Shutdown(ctx)
+	if a.boot != nil {
+		a.boot.mu.Lock()
+		guard := a.boot.guard
+		a.boot.mu.Unlock()
+		if guard != nil {
+			guard.StoppedCleanly()
+		}
+	}
+	if len(errs) > 0 {
+		return errs[0]
 	}
 	return nil
 }

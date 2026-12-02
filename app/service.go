@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kardianos/service"
+	"golang.org/x/term"
 
 	"senhub-agent.go/internal/agent/cliArgs"
 	agentLogger "senhub-agent.go/internal/agent/services/logger"
@@ -67,13 +68,17 @@ func removeService(s serviceRemover, args *cliArgs.ParsedArgs, out, errOut io.Wr
 // A non-terminal stdin is an error, not a "no": an automation must not
 // read a removal that did not happen as success.
 func confirmUninstall(in *os.File, out, errOut io.Writer) (proceed bool, code int) {
+	return confirmUninstallFrom(in, term.IsTerminal(int(in.Fd())), out, errOut)
+}
+
+func confirmUninstallFrom(in io.Reader, terminal bool, out, errOut io.Writer) (proceed bool, code int) {
 	fmt.Fprintln(out, "Uninstall will remove the whole agent configuration directory — agent.yaml,")
 	fmt.Fprintln(out, "probes.d/, strategies.d/ AND the sealed secret store, which holds the agent")
 	fmt.Fprintln(out, "key and every credential the agent sealed (database, BMC, API tokens).")
 	fmt.Fprintln(out, "That is irreversible: sealed values cannot be recovered afterwards.")
 	fmt.Fprintln(out, "The certs/ directory and log files/directories are removed too.")
 	fmt.Fprint(out, "Proceed? [y/N] ")
-	ok, interactive := confirmFrom(in, errOut, "--yes")
+	ok, interactive := confirmReader(in, terminal, errOut, "--yes")
 	if ok {
 		return true, cliexit.OK
 	}
@@ -265,7 +270,7 @@ func handleServiceCommand(command string, args *cliArgs.ParsedArgs) {
 		// the service manager refuses to install over an existing unit,
 		// and what is wrong (a drifted unit, a disabled service) is
 		// fixed in place. Nothing is restarted either way.
-		if state.serviceInstalled && runtime.GOOS == "linux" {
+		if state.serviceInstalled && (runtime.GOOS == "linux" || runtime.GOOS == "windows") {
 			var reconciled []string
 			reconciled, err = reconcileInstalledServiceOnHost(serviceUser, serviceArgs)
 			run.add(reconciled...)
@@ -280,6 +285,9 @@ func handleServiceCommand(command string, args *cliArgs.ParsedArgs) {
 			if err == nil {
 				run.add("service " + installServiceName)
 				fmt.Println("Service installed successfully")
+				if recErr := applyRecoveryAfterInstall(); recErr != nil {
+					fmt.Fprintf(os.Stderr, "Warning: the service recovery actions could not be set: %v\n", recErr)
+				}
 			}
 		}
 		if err == nil {
@@ -540,6 +548,12 @@ func runAgent(args *cliArgs.ParsedArgs) {
 	}
 
 	// Normal service mode
+	//
+	// The agent runs as LocalSystem and can repair a recovery policy left
+	// behind by the MSI or an older installer: without the non-crash flag
+	// the SCM does not restart a clean exit with an error code.
+	ensureServiceRecovery(appLogger)
+
 	if err := svcLogger.Info("Starting service"); err != nil {
 		appLogger.Warn().Err(err).Msg("Failed to log service start message")
 	}

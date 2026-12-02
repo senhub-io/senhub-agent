@@ -5,6 +5,8 @@ set -e
 
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
+    # A unit that ended in failed stays listed after its file is gone.
+    systemctl reset-failed senhub-agent-update.service senhub-agent-update.path senhub-ebpf.service >/dev/null 2>&1 || true
 fi
 
 case "$1" in
@@ -15,7 +17,7 @@ case "$1" in
             exit 0
         fi
         # dpkg purge only: removes what the operator and the agent created.
-        rm -rf /etc/senhub-agent /var/lib/senhub-agent /var/log/senhub-agent
+        rm -rf /etc/senhub-agent /var/lib/senhub-agent /var/lib/senhub-agent-update /var/log/senhub-agent
         if getent passwd senhub >/dev/null 2>&1; then
             userdel senhub >/dev/null 2>&1 || true
         fi

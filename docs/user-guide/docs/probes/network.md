@@ -60,13 +60,14 @@ All metrics include the `interface` tag to identify the specific network interfa
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
-<!-- sha256:8f603a6b775e2b27430e4ce93333cdd4fa729ef191812e43a2cad3adf4fff6b8 -->
+<!-- sha256:bc6edcd5323d14e2eb29151f2f98e6bff80ff9cac7e9777a7ed23a7ae43237fd -->
 
 | Parameter | Must set | Default | Description |
 |---|---|---|---|
 | `interval` | No | `30` | Collection interval in seconds |
 | `include_virtual_interfaces` | No | `false` | Collect container/virtualisation interfaces; false skips virtual interfaces to keep default metric series minimal, true restores every interface the probe accepts. |
 | `address_label` | No | `false` | Add the primary interface address as a per-series IP label; false keeps dynamic address changes from creating new series, true restores the previous IP tag. |
+| `tcp_stats` | No | `true` | Collect host-wide TCP counters (connections by state, opens, failures, resets, retransmissions, listen overflows); false leaves only the per-interface metrics. |
 
 <!-- schema:params:end -->
 
@@ -89,6 +90,12 @@ All metrics include the `interface` tag to identify the specific network interfa
   params:
     interval: 60
 ```
+
+### Per-edge connection metrics (Linux)
+
+When `tcp_stats` is on and the host dependency source is enabled (`entities.depends_on_enabled`), the probe also reports, for each outbound dependency the agent publishes, the telemetry of the sockets behind it: `senhub.connection.rtt` (mean smoothed round-trip time, in seconds, over the edge's established connections), `senhub.connection.retransmits` (segments retransmitted) and `senhub.connection.io` (bytes, with `network.io.direction` = `transmit` or `receive`). The two counters only grow for as long as the edge exists, although the connections behind it come and go; a connection first seen by the agent counts with the bytes it had already exchanged.
+
+Each series carries the keys of the dependency edge and nothing else: `service.instance.id`, `server.address`, `server.port`, `network.transport`, plus `host.id` when the target is a service on this host. The client port is never an attribute. A dependency excluded by the privacy filter, or not yet published, has no metrics, and its series stop when the dependency is retired. Other platforms report nothing.
 
 ## Interface Detection
 
@@ -525,5 +532,17 @@ series' tags.
 | `system.network.errors` | `errors_received` | Network {interface} Receive Errors | # | Inbound packets per second that contained errors and were discarded |
 | `system.network.packet.dropped` | `discards_sent` | Network {interface} Send Discards | # | Outbound packets per second discarded even though no errors were detected |
 | `system.network.packet.dropped` | `discards_received` | Network {interface} Receive Discards | # | Inbound packets per second discarded even though no errors were detected |
+| `system.network.connection.count` | `tcp_connections` | TCP Connections {state} | # | TCP connections of the host in each state |
+| `senhub.system.network.tcp.connections.opened` | `tcp_active_opens` | TCP Active Opens | # | Cumulative number of active TCP opens since host start |
+| `senhub.system.network.tcp.connections.opened` | `tcp_passive_opens` | TCP Passive Opens | # | Cumulative number of passive TCP opens since host start |
+| `senhub.system.network.tcp.connections.failed` | `tcp_attempt_fails` | TCP Attempt Fails | # | Cumulative number of failed TCP connection attempts since host start |
+| `senhub.system.network.tcp.connections.reset` | `tcp_estab_resets` | TCP Established Resets | # | Cumulative number of TCP resets on established connections since host start |
+| `senhub.system.network.tcp.segments.retransmitted` | `tcp_retrans_segs` | TCP Retransmitted Segments | # | Cumulative number of retransmitted TCP segments since host start |
+| `senhub.system.network.tcp.resets.sent` | `tcp_out_rsts` | TCP Outbound Resets | # | Cumulative number of TCP reset segments sent since host start |
+| `senhub.system.network.tcp.listen.overflows` | `tcp_listen_overflows` | TCP Listen Overflows | # | Cumulative number of TCP listen queue overflows since host start |
+| `senhub.connection.rtt` | `edge_rtt` | Edge RTT {service.instance.id} to {server.address}:{server.port} | s | Mean smoothed round-trip time of the established TCP connections of one outbound dependency edge, in seconds |
+| `senhub.connection.retransmits` | `edge_retransmits` | Edge Retransmits {service.instance.id} to {server.address}:{server.port} | # | Cumulative TCP segments retransmitted on one outbound dependency edge |
+| `senhub.connection.io` | `edge_bytes_sent` | Edge Bytes Sent {service.instance.id} to {server.address}:{server.port} | bytes | Cumulative bytes sent on one outbound dependency edge |
+| `senhub.connection.io` | `edge_bytes_received` | Edge Bytes Received {service.instance.id} to {server.address}:{server.port} | bytes | Cumulative bytes received on one outbound dependency edge |
 
 <!-- schema:metrics:end -->

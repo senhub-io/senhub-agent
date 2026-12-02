@@ -22,10 +22,11 @@ import (
 func handleLicenseCommand() {
 	// Parse license subcommand args
 	type LicenseCmd struct {
-		Activate *cliArgs.LicenseActivateArgs `arg:"subcommand:activate"`
-		Show     *cliArgs.LicenseShowArgs     `arg:"subcommand:show"`
-		Key      *cliArgs.LicenseShowArgs     `arg:"subcommand:key"`
-		Remove   *cliArgs.LicenseRemoveArgs   `arg:"subcommand:remove"`
+		Activate    *cliArgs.LicenseActivateArgs    `arg:"subcommand:activate"`
+		Show        *cliArgs.LicenseShowArgs        `arg:"subcommand:show"`
+		Key         *cliArgs.LicenseShowArgs        `arg:"subcommand:key"`
+		Remove      *cliArgs.LicenseRemoveArgs      `arg:"subcommand:remove"`
+		Revocations *cliArgs.LicenseRevocationsArgs `arg:"subcommand:revocations"`
 	}
 
 	var cmd LicenseCmd
@@ -59,6 +60,8 @@ func handleLicenseCommand() {
 		handleLicenseKey(cmd.Key)
 	case cmd.Remove != nil:
 		handleLicenseRemove(cmd.Remove)
+	case cmd.Revocations != nil && cmd.Revocations.Import != nil:
+		handleLicenseRevocationsImport(cmd.Revocations.Import)
 	default:
 		parser.WriteHelp(os.Stdout)
 		os.Exit(cliexit.Failure)
@@ -89,6 +92,12 @@ func handleLicenseActivate(args *cliArgs.LicenseActivateArgs) {
 	configPath, err := cliArgs.GetAbsoluteConfigPath(args.ConfigPath)
 	if err != nil {
 		fatalf("failed to determine config path: %v", err)
+	}
+
+	// The Fleet server is the single licence writer under
+	// opamp.license_from_server; a local write would race it.
+	if refuseWhenLicenceFromServer(configPath, os.Stderr) {
+		os.Exit(cliexit.Failure)
 	}
 
 	// Validate license code with RSA signature verification
@@ -161,7 +170,7 @@ func handleLicenseActivate(args *cliArgs.LicenseActivateArgs) {
 	}
 
 	fmt.Printf("\nLicense activated and saved to: %s\n", configuration.LicenseSidecarPath(configPath))
-	fmt.Println("   Restart the agent for changes to take effect.")
+	fmt.Println("   A running agent applies it within a few seconds; restart it only if 'agent doctor' reports the configuration watch off.")
 }
 
 // handleLicenseShow shows current license information
@@ -220,6 +229,7 @@ func handleLicenseShow(args *cliArgs.LicenseShowArgs) {
 	fmt.Printf("Subject: %s\n", validatedLicense.Subject)
 	fmt.Printf("Issued at: %s\n", validatedLicense.IssuedAt.Format(time.RFC1123))
 	fmt.Printf("Expires at: %s\n", validatedLicense.ExpiresAt.Format(time.RFC1123))
+	printLicenseSigner(os.Stdout, validatedLicense)
 
 	if validatedLicense.IsExpired {
 		fmt.Printf("\nStatus: EXPIRED\n")
@@ -248,8 +258,12 @@ func handleLicenseShow(args *cliArgs.LicenseShowArgs) {
 // removal. A non-terminal stdin is an error, not a "no": an automation
 // must never read a removal that did not happen as success.
 func confirmLicenseRemove(in *os.File, out, errOut io.Writer) (proceed bool, code int) {
+	return confirmLicenseRemoveFrom(in, term.IsTerminal(int(in.Fd())), out, errOut)
+}
+
+func confirmLicenseRemoveFrom(in io.Reader, terminal bool, out, errOut io.Writer) (proceed bool, code int) {
 	fmt.Fprint(out, "Are you sure you want to remove the license? [y/N] ")
-	ok, interactive := confirmFrom(in, errOut, "--force")
+	ok, interactive := confirmReader(in, terminal, errOut, "--force")
 	if ok {
 		return true, cliexit.OK
 	}
@@ -267,6 +281,11 @@ func handleLicenseRemove(args *cliArgs.LicenseRemoveArgs) {
 	configPath, err := cliArgs.GetAbsoluteConfigPath(args.ConfigPath)
 	if err != nil {
 		fatalf("failed to determine config path: %v", err)
+	}
+
+	// Same single-writer rule as activate: Fleet owns the licence here.
+	if refuseWhenLicenceFromServer(configPath, os.Stderr) {
+		os.Exit(cliexit.Failure)
 	}
 
 	// Confirm unless forced; without a terminal and without --force the
@@ -290,7 +309,7 @@ func handleLicenseRemove(args *cliArgs.LicenseRemoveArgs) {
 
 	fmt.Printf("License removed from: %s\n", configPath)
 	fmt.Println("   Agent will run in free tier mode.")
-	fmt.Println("   Restart the agent for changes to take effect.")
+	fmt.Println("   A running agent applies it within a few seconds; restart it only if 'agent doctor' reports the configuration watch off.")
 }
 
 // licenseCodeFrom returns the licence given on the command line, or reads
@@ -314,4 +333,126 @@ func licenseCodeFrom(arg string, stdin *os.File) (string, error) {
 		return "", errors.New("no license code on standard input")
 	}
 	return code, nil
+}
+
+// refuseWhenLicenceFromServer reports whether a local licence write must be
+// refused: the Fleet server owns the licence, or agent.yaml cannot be read
+// to tell.
+func refuseWhenLicenceFromServer(configPath string, errOut io.Writer) bool {
+	flag, err := configuration.LicenceFromServer(configPath)
+	if err != nil {
+		// Unknown means the server may own the licence: refuse rather
+		// than risk a second writer.
+		fmt.Fprintf(errOut, "Error: cannot tell whether the Fleet server owns the licence (opamp.license_from_server in %s): %v\n", configPath, err)
+		return true
+	}
+	if !flag {
+		return false
+	}
+	fmt.Fprintf(errOut, "Error: this agent receives its licence from the Fleet server (opamp.license_from_server: true in %s); a local licence would be a second writer. Set license_from_server to false first, or manage the licence in Fleet.\n", configPath)
+	return true
+}
+
+// handleLicenseRevocationsImport imports a signed revocation list without
+// contacting the server (issue #149): the token travels out of band.
+func handleLicenseRevocationsImport(args *cliArgs.LicenseRevocationsImportArgs) {
+	configPath, err := cliArgs.GetAbsoluteConfigPath(args.ConfigPath)
+	if err != nil {
+		fatalf("failed to determine config path: %v", err)
+	}
+
+	if refuseWhenLicenceFromServer(configPath, os.Stderr) {
+		os.Exit(cliexit.Failure)
+	}
+
+	token, err := licenseCodeFrom(args.Token, os.Stdin)
+	if err != nil {
+		fatalf("%v", err)
+	}
+
+	validator, err := license.GetDefaultValidator(7)
+	if err != nil {
+		fatalf("failed to initialize license validator: %v", err)
+	}
+
+	os.Exit(runLicenseRevocationsImport(validator, configPath, token, os.Stdout, os.Stderr))
+}
+
+// runLicenseRevocationsImport validates the incoming list, compares it with
+// the sidecar (an unreadable or invalid held list counts as absent), then
+// writes it. Returns the exit code so tests can drive it.
+func runLicenseRevocationsImport(v *license.JWTValidator, configPath, token string, out, errOut io.Writer) int {
+	list, err := v.ValidateRevocationList(token)
+	if err != nil {
+		fmt.Fprintf(errOut, "Error: invalid revocation list: %v\n", err)
+		return cliexit.Failure
+	}
+
+	heldToken, held := heldRevocations(v, configPath)
+	if held != nil && heldToken == token && held.Version == list.Version {
+		fmt.Fprintf(out, "Revocation list version %d is already in place.\n", list.Version)
+		return cliexit.OK
+	}
+	if held != nil {
+		if err := license.CheckNewer(list, held); err != nil {
+			fmt.Fprintf(errOut, "Error: revocation list version %d is not newer than the version %d held.\n", list.Version, held.Version)
+			return cliexit.Failure
+		}
+	}
+
+	if err := configuration.WriteRevocationsSidecar(configPath, token); err != nil {
+		fmt.Fprintf(errOut, "Error: failed to write the revocation list: %v\n", err)
+		return cliexit.Failure
+	}
+
+	fmt.Fprintf(out, "Revocation list version %d imported (%d revoked licences) to %s.\n", list.Version, len(list.Revoked), configuration.RevocationsSidecarPath(configPath))
+
+	if jti := revokedJtiInForce(v, configPath, list); jti != "" {
+		fmt.Fprintf(out, "   The licence in force (jti %s) is revoked: the agent drops to the Free tier within a few seconds.\n", jti)
+	}
+
+	fmt.Fprintln(out, "   A running agent applies the list within a few seconds; restart it only if 'agent doctor' reports the configuration watch off.")
+	return cliexit.OK
+}
+
+// heldRevocations returns the sidecar token and its validated list; any
+// read or validation failure means "no list held".
+func heldRevocations(v *license.JWTValidator, configPath string) (string, *license.RevocationList) {
+	heldToken, err := configuration.ReadRevocationsSidecar(configPath)
+	if err != nil || heldToken == "" {
+		return "", nil
+	}
+	held, err := v.ValidateRevocationList(heldToken)
+	if err != nil {
+		return "", nil
+	}
+	return heldToken, held
+}
+
+// revokedJtiInForce returns the jti of the effective licence when the new
+// list revokes it, so the operator learns the pending downgrade immediately.
+func revokedJtiInForce(v *license.JWTValidator, configPath string, list *license.RevocationList) string {
+	licToken, err := configuration.ResolveEffectiveLicense(configPath, "")
+	if err != nil || licToken == "" {
+		return ""
+	}
+	lic, err := v.ValidateLicense(licToken)
+	if err != nil || !list.Revokes(lic.ID) {
+		return ""
+	}
+	return lic.ID
+}
+
+// printLicenseSigner tells who signed the licence: the root key, or a
+// delegating platform with its key id and the date its delegation ends.
+func printLicenseSigner(out io.Writer, lic *license.License) {
+	if lic.Platform == "" {
+		fmt.Fprintln(out, "Signed by: the root key")
+		return
+	}
+	fmt.Fprintf(out, "Signed by: platform %s (delegation)\n", lic.Platform)
+	fmt.Fprintf(out, "Delegation kid: %s\n", lic.DelegationKID)
+	if !lic.DelegationExpiresAt.IsZero() {
+		fmt.Fprintf(out, "Delegation expires at: %s\n", lic.DelegationExpiresAt.Format(time.RFC1123))
+	}
 }

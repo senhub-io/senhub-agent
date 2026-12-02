@@ -6,11 +6,15 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/kardianos/service"
 
+	"senhub-agent.go/internal/agent/services/auto_update"
 	"senhub-agent.go/internal/agent/services/configuration"
+	httpstrategy "senhub-agent.go/internal/agent/services/data_store/strategies/http"
 	"senhub-agent.go/internal/agent/services/data_store/strategies/otlp"
+	"senhub-agent.go/internal/agent/services/ebpfclient"
 	"senhub-agent.go/internal/agent/services/status"
 )
 
@@ -86,10 +90,18 @@ func checkInstall(d doctorDeps, cfg doctorConfig, st statusResult) []doctorCheck
 		serviceUser = installedServiceUser(unit)
 	}
 
+	if c := dependsOnCapsCheck(d, cfg, unit, unitErr, serviceUser); c != nil {
+		out = append(out, *c)
+	}
+
 	if bin := binaryCheck(d, st); bin != nil {
 		out = append(out, *bin)
 	}
 	out = append(out, skewCheck(d))
+	out = append(out, identityCheck(d)...)
+	if c := rollbackCheck(d); c != nil {
+		out = append(out, *c)
+	}
 	if c := pathBinaryCheck(d, unit, unitErr, st); c != nil {
 		out = append(out, *c)
 	}
@@ -178,6 +190,69 @@ func binaryCheck(d doctorDeps, st statusResult) *doctorCheck {
 		return &c
 	}
 	c := okCheck(sectionInstall, "install.binary", fmt.Sprintf("the service runs the binary on disk (%s)", exe))
+	return &c
+}
+
+// identityCheck reports a configuration copied from another machine: the
+// clone keeps the agent key, so both agents answer for one identity. It also
+// reports a Fleet refusal for the same reason. It stays silent when the
+// identity is sound, to keep the doctor output short.
+func identityCheck(d doctorDeps) []doctorCheck {
+	if d.identity == nil {
+		return nil
+	}
+	rec, hostID, elsewhere, err := d.identity()
+	if err != nil {
+		c := warnCheck(sectionInstall, "install.identity", "cannot read the identity record: "+err.Error(), "check that the state directory is readable")
+		return []doctorCheck{c}
+	}
+	fix := "run 'senhub-agent config regenerate-key' on the copy, then update its PRTG sensor URLs; in Fleet, revoke or clear the old record of the copy"
+	var out []doctorCheck
+	if rec != nil && hostID != "" &&
+		!strings.EqualFold(strings.TrimSpace(rec.HostID), strings.TrimSpace(hostID)) {
+		c := failCheck(sectionInstall, "install.identity",
+			fmt.Sprintf("this configuration was copied from another machine (recorded on host.id %s, running on %s): both agents share one identity", rec.HostID, hostID), fix)
+		out = append(out, c)
+	}
+	if elsewhere != nil {
+		c := failCheck(sectionInstall, "install.identity.fleet",
+			fmt.Sprintf("Fleet refused this agent on %s: its identity is already connected from another machine", elsewhere.At.Format(time.RFC3339)),
+			fix+", the original machine keeps its key")
+		out = append(out, c)
+	}
+	return out
+}
+
+// rollbackCheck reports an update that did not survive its first boots. It
+// stays silent when no update was ever rolled back.
+func rollbackCheck(d doctorDeps) *doctorCheck {
+	if d.rolledBack == nil {
+		return nil
+	}
+	rec, err := d.rolledBack()
+	if err != nil {
+		c := warnCheck(sectionInstall, "install.update_rollback", "cannot read the update rollback record: "+err.Error(), "check that the state directory is readable")
+		return &c
+	}
+	if rec == nil {
+		return nil
+	}
+	when := rec.RolledBackAt.Format(time.RFC3339)
+	if rec.Outcome == auto_update.OutcomeRestored {
+		c := warnCheck(sectionInstall, "install.update_rollback",
+			fmt.Sprintf("version %s failed to start after %d boots and was rolled back to %s on %s; automatic updates skip it until a newer release", rec.FailedVersion, rec.BootAttempts, rec.RestoredVersion, when),
+			"read the agent log for the failure, then run 'senhub-agent update' once a newer version is available")
+		return &c
+	}
+	if rec.Outcome == auto_update.OutcomeRequested {
+		c := warnCheck(sectionInstall, "install.update_rollback",
+			fmt.Sprintf("version %s failed to start after %d boots on %s; the return to %s was requested from the root update unit", rec.FailedVersion, rec.BootAttempts, when, rec.RestoredVersion),
+			"check 'journalctl -u senhub-agent-update.service'; if the unit is disabled, run 'sudo senhub-agent update "+rec.RestoredVersion+"'")
+		return &c
+	}
+	c := failCheck(sectionInstall, "install.update_rollback",
+		fmt.Sprintf("version %s failed to start after %d boots on %s and could not be rolled back automatically", rec.FailedVersion, rec.BootAttempts, when),
+		fmt.Sprintf("run 'sudo senhub-agent update %s' to return to the previous version", rec.RestoredVersion))
 	return &c
 }
 
@@ -299,6 +374,9 @@ func checkConfiguration(d doctorDeps, cfg doctorConfig, st statusResult) []docto
 		out = append(out, *c)
 	}
 	out = append(out, httpPortCheck(d, cfg, st))
+	if c := consoleModeCheck(cfg); c != nil {
+		out = append(out, *c)
+	}
 	out = append(out, extensionChecks(cfg, st)...)
 	return out
 }
@@ -369,22 +447,23 @@ func licenseCheck(d doctorDeps, cfg doctorConfig) *doctorCheck {
 	if d.licenseExpiry == nil {
 		return nil
 	}
-	tier, expires, err := d.licenseExpiry(token)
+	lic, err := d.licenseExpiry(token)
 	if err != nil {
 		return nil
 	}
+	tier, expires := lic.tier, lic.expires
 	days := int(expires.Sub(d.now()).Hours() / 24)
 	var c doctorCheck
 	switch {
 	case expires.Before(d.now()):
 		c = failCheck(sectionConfiguration, "config.license",
-			fmt.Sprintf("the %s licence expired on %s", tier, expires.Format("2006-01-02")), "renew the licence, then 'senhub-agent license activate'")
+			fmt.Sprintf("the %s licence expired on %s, %s", tier, expires.Format("2006-01-02"), lic.signedBy), "renew the licence, then 'senhub-agent license activate'")
 	case days < licenseWarnDays:
 		c = warnCheck(sectionConfiguration, "config.license",
-			fmt.Sprintf("the %s licence expires on %s (%d days)", tier, expires.Format("2006-01-02"), days), "renew the licence, then 'senhub-agent license activate'")
+			fmt.Sprintf("the %s licence expires on %s (%d days), %s", tier, expires.Format("2006-01-02"), days, lic.signedBy), "renew the licence, then 'senhub-agent license activate'")
 	default:
 		c = okCheck(sectionConfiguration, "config.license",
-			fmt.Sprintf("%s licence valid until %s (%d days)", tier, expires.Format("2006-01-02"), days))
+			fmt.Sprintf("%s licence valid until %s (%d days), %s", tier, expires.Format("2006-01-02"), days, lic.signedBy))
 	}
 	return &c
 }
@@ -414,6 +493,29 @@ func httpPortCheck(d doctorDeps, cfg doctorConfig, st statusResult) doctorCheck 
 			"stop the process holding the port, or set another one in strategies.d/00-http.yaml")
 	}
 	return okCheck(sectionConfiguration, "config.http_port", fmt.Sprintf("port %d is free on %s", port, bind))
+}
+
+// consoleModeCheck states what the console may change on this agent. A
+// restricted mode is a choice, not a defect, so it is reported OK: the
+// line is there for whoever finds a write refused and wonders why.
+func consoleModeCheck(cfg doctorConfig) *doctorCheck {
+	if cfg.err != nil {
+		return nil
+	}
+	for _, s := range cfg.data.Storage {
+		if s.Name != "http" {
+			continue
+		}
+		policy, err := httpstrategy.ParseConsolePolicy(s.Params)
+		if err != nil {
+			c := failCheck(sectionConfiguration, "config.console", fmt.Sprintf("the console block is invalid and the console is read-only until it is fixed (%v)", err),
+				"correct the console block in the http output, with read_only and allow_exec set to true or false")
+			return &c
+		}
+		c := okCheck(sectionConfiguration, "config.console", fmt.Sprintf("%s: %s", policy.Mode(), policy.Describe()))
+		return &c
+	}
+	return nil
 }
 
 func checkOutputs(d doctorDeps, cfg doctorConfig, st statusResult) []doctorCheck {
@@ -522,7 +624,40 @@ func checkHost(d doctorDeps, st statusResult) []doctorCheck {
 	} else {
 		out = append(out, skipCheck(sectionHost, "host.memory", "the agent's memory is read from the running agent, which did not answer"))
 	}
+	if d.ebpf != nil {
+		out = append(out, ebpfCheck(d.ebpf()))
+	}
 	return out
+}
+
+// ebpfCheck reports the optional eBPF helper. Not installed and not running
+// are normal states of a package that ships it disabled, so only a helper
+// that answers wrongly is a warning.
+func ebpfCheck(st ebpfclient.Status) doctorCheck {
+	facts := fmt.Sprintf("kernel %s, BTF %s", valueOr(st.Kernel, "unknown"), map[bool]string{true: "present", false: "absent"}[st.BTF])
+	switch st.State {
+	case ebpfclient.Running:
+		msg := fmt.Sprintf("eBPF helper running (version %s, %s, %d connections tracked, %d events dropped)",
+			valueOr(st.HelperVersion, "unknown"), facts, st.TrackedConns, st.Dropped)
+		return okCheck(sectionHost, "host.ebpf", msg)
+	case ebpfclient.Unsupported:
+		return skipCheck(sectionHost, "host.ebpf", fmt.Sprintf("eBPF helper unsupported on this host (%s): %s", facts, st.Detail))
+	case ebpfclient.NotRunning:
+		if st.ProtocolFailed {
+			return warnCheck(sectionHost, "host.ebpf", fmt.Sprintf("eBPF helper not running (%s): %s", facts, st.Detail),
+				"check `systemctl status senhub-ebpf` and `journalctl -u senhub-ebpf`")
+		}
+		return skipCheck(sectionHost, "host.ebpf", fmt.Sprintf("eBPF helper installed, not running (%s); start it with `systemctl enable --now senhub-ebpf`", facts))
+	default:
+		return skipCheck(sectionHost, "host.ebpf", fmt.Sprintf("eBPF helper not installed (%s); optional", facts))
+	}
+}
+
+func valueOr(s, fallback string) string {
+	if s == "" {
+		return fallback
+	}
+	return s
 }
 
 func diskCheck(d doctorDeps) doctorCheck {

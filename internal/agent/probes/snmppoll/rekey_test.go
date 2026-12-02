@@ -47,7 +47,8 @@ func TestChassisSerials_FrozenForm(t *testing.T) {
 }
 
 // stackClient answers a two-member stack: same serials and sysName, the
-// chassis MAC of whichever member is master, two ports.
+// chassis MAC of whichever member is master, two ports. The bridge address
+// follows the master too, so the identity MAC follows it.
 func stackClient(chassisMAC []byte) *fakeClient {
 	return &fakeClient{walkRawResult: map[string][]snmpRawBind{
 		oidEntPhysicalClass: {
@@ -63,6 +64,9 @@ func stackClient(chassisMAC []byte) *fakeClient {
 		// with the suffix 00000001.
 		oidSnmpEngineIDBase: {{OID: oidSnmpEngineID, Value: []byte{0x80, 0x00, 0x63, 0xa2, 0x80, 0xdc, 0x68, 0x0c, 0x9e, 0x37, 0x2c}}},
 		oidSysNameBase:      {{OID: oidSysName, Value: []byte("core-stack")}},
+		oidDot1dBaseBridgeBase: {
+			{OID: oidDot1dBaseBridgeAddress, Type: gosnmp.OctetString, Value: chassisMAC},
+		},
 		lldpLocBase: {
 			{OID: lldpLocChassisIdSubtype, Type: gosnmp.Integer, Value: subtypeMacAddress},
 			{OID: lldpLocChassisId, Type: gosnmp.OctetString, Value: chassisMAC},
@@ -104,6 +108,8 @@ func newRekeyTestSource(t *testing.T) (*snmpEntitySource, *recordedDeletes) {
 	s := newEntitySource(&config{Target: "192.0.2.1", TopologyInterval: time.Minute}, testLogger(t))
 	s.registry = newPolledRegistry()
 	s.registry.warmupOverride = time.Nanosecond
+	// A coarse clock (Windows) can read the same instant twice.
+	s.registry.started = time.Now().Add(-time.Second)
 	s.publish = rec.publish
 	return s, rec
 }
@@ -132,60 +138,45 @@ func sweepFor(s *snmpEntitySource, c *testClock, client snmpClient, n int, step 
 	}
 }
 
-func TestRekey_MasterChangeRetiresTheWholeSubtree(t *testing.T) {
+// A stack whose master changes reads a new bridge address under the same
+// engine id: the device did not change, so its established id is kept and
+// nothing is retired (the identity-MAC buffer of the entity contract).
+func TestRekey_MasterChangeKeepsTheEstablishedID(t *testing.T) {
 	s, rec := newRekeyTestSource(t)
 	macA := []byte{0x70, 0x10, 0x6f, 0x0a, 0x0a, 0x0a}
 	macB := []byte{0x70, 0x10, 0x6f, 0x0b, 0x0b, 0x0b}
 	t0 := time.Now()
 
 	s.maybeSweep(stackClient(macA), t0)
-	before, ok := s.Observe()
-	if !ok {
+	if _, ok := s.Observe(); !ok {
 		t.Fatal("first sweep produced no observation")
 	}
 	oldID := s.DeviceID()
 	if oldID != "mac:70-10-6F-0A-0A-0A" {
 		t.Fatalf("first id = %q", oldID)
 	}
-	owned := map[string]bool{}
-	for _, e := range before.Entities {
-		if e.ID[idKeyNetworkDevice] == oldID {
-			owned[e.Type+":"+entityIdentity(e)] = true
-		}
-	}
-	if len(owned) < 3 {
-		t.Fatalf("fixture too small: %d entities owned by the device", len(owned))
-	}
-	rec.events = nil // the legacy engine: id was retired on the first sweep
+	rec.events = nil
 
 	s.maybeSweep(stackClient(macB), t0.Add(2*time.Minute))
-	if s.DeviceID() == oldID {
-		t.Fatal("the id did not follow the new chassis MAC")
+	if s.DeviceID() != oldID {
+		t.Fatalf("id after the master change = %q, want %q kept", s.DeviceID(), oldID)
 	}
 	for i := 0; i < entity.RekeyAnnounceCycles+2; i++ {
 		s.Observe()
 	}
-	got := rec.retiredOwnedBy(t, oldID)
-	if len(got) != len(owned)*entity.RekeyAnnounceCycles {
-		t.Fatalf("retired %d deletes for the old id, want %d (%d entities x %d cycles): %v",
-			len(got), len(owned)*entity.RekeyAnnounceCycles, len(owned), entity.RekeyAnnounceCycles, got)
-	}
-	for _, k := range got {
-		if !owned[k] {
-			t.Errorf("retired %s, which the old id did not own", k)
-		}
-	}
-	for _, ev := range rec.events {
-		if ev.Entity.ID[idKeyNetworkDevice] == s.DeviceID() {
-			t.Errorf("retired %v, which belongs to the new id", ev.Entity.ID)
-		}
+	if got := rec.retiredOwnedBy(t, oldID); len(got) != 0 {
+		t.Errorf("the established id was retired after a master change: %v", got)
 	}
 }
 
 func TestRekey_UpgradeRetiresTheEngineID(t *testing.T) {
 	s, rec := newRekeyTestSource(t)
 	s.maybeSweep(stackClient([]byte{0x70, 0x10, 0x6f, 0x0a, 0x0a, 0x0a}), time.Now())
-	s.Observe()
+	// The declared migration announces the alias first; the retirement of
+	// the legacy id's subtree follows from the second cycle on.
+	for i := 0; i < entity.RekeyAnnounceCycles+2; i++ {
+		s.Observe()
+	}
 	legacy := "engine:800063a280dc680c9e372c"
 	if got := rec.retiredOwnedBy(t, legacy); len(got) < 3 {
 		t.Fatalf("the id the previous precedence gave was not retired with its subtree: %v", got)
@@ -227,7 +218,7 @@ func TestRekey_SameEngineIDOtherDeviceIsNotARekey(t *testing.T) {
 	s.maybeSweep(mk("access-sw", []byte{0x70, 0x10, 0x6f, 0x0a, 0x0a, 0x0a}), t0)
 	s.Observe()
 	first := s.DeviceID()
-	rec.events = nil // the legacy engine: id of the first device is retired on its first sweep
+	rec.events = nil
 	s.maybeSweep(mk("core-sw", []byte{0x70, 0x10, 0x6f, 0x0b, 0x0b, 0x0b}), t0.Add(2*time.Minute))
 	for i := 0; i < entity.RekeyAnnounceCycles; i++ {
 		s.Observe()
@@ -259,6 +250,9 @@ func singleChassisClient() *fakeClient {
 		oidEntPhysicalSerialNum: {{OID: oidEntPhysicalSerialNum + ".1", Value: []byte("CN14HD90F4")}},
 		oidSysObjectIDBase:      {{OID: oidSysObjectID, Value: "1.3.6.1.4.1.25506.1.1"}},
 		oidSysNameBase:          {{OID: oidSysName, Value: []byte("access-sw")}},
+		oidDot1dBaseBridgeBase: {
+			{OID: oidDot1dBaseBridgeAddress, Type: gosnmp.OctetString, Value: []byte{0x70, 0x10, 0x6f, 0x0a, 0x0a, 0x0a}},
+		},
 		lldpLocBase: {
 			{OID: lldpLocChassisIdSubtype, Type: gosnmp.Integer, Value: subtypeMacAddress},
 			{OID: lldpLocChassisId, Type: gosnmp.OctetString, Value: []byte{0x70, 0x10, 0x6f, 0x0a, 0x0a, 0x0a}},
@@ -278,7 +272,7 @@ func devicesIn(obs entity.Observation) []string {
 }
 
 // A timeout on ENTITY-MIB would drop a single-chassis switch from serial:
-// to its chassis MAC. The established id is kept: the sweep is held like a
+// to its identity MAC. The established id is kept: the sweep is held like a
 // failed one, nothing is published under the lower rung, nothing retired.
 func TestRekey_IncompleteIdentityKeepsTheEstablishedID(t *testing.T) {
 	s, rec := newRekeyTestSource(t)
@@ -324,7 +318,7 @@ func TestRekey_FirstSweepWithIncompleteIdentityPublishes(t *testing.T) {
 	s.maybeSweep(degraded, time.Now())
 	obs, ok := s.Observe()
 	if !ok || len(devicesIn(obs)) != 1 || s.DeviceID() != "mac:70-10-6F-0A-0A-0A" {
-		t.Fatalf("first incomplete sweep: ok=%v devices=%v id=%q, want the device published under its chassis MAC", ok, devicesIn(obs), s.DeviceID())
+		t.Fatalf("first incomplete sweep: ok=%v devices=%v id=%q, want the device published under its identity MAC", ok, devicesIn(obs), s.DeviceID())
 	}
 }
 
@@ -375,8 +369,28 @@ func TestRekey_EachBatchAnnouncedThreeTimes(t *testing.T) {
 	}
 }
 
+// A batch with a delay publishes nothing for that many cycles, then the
+// usual three.
+func TestRekey_DelayedBatchWaitsThenAnnounces(t *testing.T) {
+	s, rec := newRekeyTestSource(t)
+	a := entity.Entity{Type: entity.TypeNetworkDevice, ID: map[string]any{idKeyNetworkDevice: "mac:A"}}
+	s.rekeyBatches = []rekeyBatch{{entities: []entity.Entity{a}, left: entity.RekeyAnnounceCycles, delay: 2}}
+	for i := 0; i < 2; i++ {
+		s.announceRekey()
+		if n := len(rec.events); n != 0 {
+			t.Fatalf("cycle %d published %d deletes, want none while the batch waits", i+1, n)
+		}
+	}
+	for i := 0; i < entity.RekeyAnnounceCycles+2; i++ {
+		s.announceRekey()
+	}
+	if n := len(rec.events); n != entity.RekeyAnnounceCycles {
+		t.Fatalf("published %d deletes after the delay, want %d", n, entity.RekeyAnnounceCycles)
+	}
+}
+
 // A device first read with ENTITY-MIB failing is published under its
-// chassis MAC; once ENTITY-MIB answers it moves to serial: and the mac: id
+// identity MAC; once ENTITY-MIB answers it moves to serial: and the mac: id
 // it was published under is retired as rekeyed.
 func TestRekey_FirstIncompleteIDRetiredWhenTheIdentityReadsInFull(t *testing.T) {
 	s, rec := newRekeyTestSource(t)

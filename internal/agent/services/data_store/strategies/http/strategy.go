@@ -95,6 +95,7 @@ type PRTGResponse struct {
 // PRTGResult contains the array of channels for PRTG
 type PRTGResult struct {
 	Result []PRTGChannel `json:"result"`
+	Text   string        `json:"text,omitempty"`
 }
 
 // PRTGChannel represents a single metric channel for PRTG
@@ -110,6 +111,7 @@ type PRTGChannel struct {
 	LimitMinError   float64 `json:"limitminerror,omitempty"`
 	LimitErrorMsg   string  `json:"limiterrormsg,omitempty"`
 	ValueLookup     string  `json:"valuelookup,omitempty"`
+	Warning         int     `json:"warning,omitempty"`
 }
 
 // MetricFilter represents query parameters for filtering metrics
@@ -149,10 +151,11 @@ func NewHTTPSyncStrategy(
 		agentKey:            agentConfig.GetAuthenticationKey(),
 		port:                8080,      // Default port
 		bindAddress:         "0.0.0.0", // Default to all interfaces
-		transformerRegistry: transformers.NewTransformerRegistry(moduleLogger.Logger),
-		startTime:           time.Now(), // Initialize start time for uptime calculation
-		assetHandler:        NewAssetHandler(agentConfig.GetAuthenticationKey()),
-		cache:               NewMetricCache(time.Duration(cacheRetentionMinutes)*time.Minute, moduleLogger),
+		transformerRegistry: transformers.SharedRegistry(moduleLogger.Logger),
+
+		startTime:    time.Now(), // Initialize start time for uptime calculation
+		assetHandler: NewAssetHandler(agentConfig.GetAuthenticationKey()),
+		cache:        NewMetricCache(time.Duration(cacheRetentionMinutes)*time.Minute, moduleLogger),
 	}
 
 	// Initialize format converter after cache is created
@@ -372,6 +375,9 @@ type SystemInfoResponse struct {
 	Health     HealthCheckResponse `json:"health"`
 	Cache      CacheInfoResponse   `json:"cache"`
 	Resources  ResourcesInfo       `json:"resources"`
+	// Console tells the console which changes this agent allows, so it
+	// can leave out the controls that would be refused.
+	Console ConsoleInfo `json:"console"`
 	// StrategyFailures lists the configured outputs that are NOT running.
 	// Served here rather than computed by the CLI, because the CLI is a
 	// separate process: reading the in-memory state there would always
@@ -386,6 +392,13 @@ type SystemInfoResponse struct {
 	// configuration watch: an edit then needs a restart to apply. Same
 	// reasoning as above — the daemon holds the truth, the CLI does not.
 	ConfigWatch *ConfigWatchInfo `json:"config_watch,omitempty"`
+}
+
+// ConsoleInfo is the effective console policy as the page reads it.
+type ConsoleInfo struct {
+	ReadOnly  bool   `json:"read_only"`
+	AllowExec bool   `json:"allow_exec"`
+	Mode      string `json:"mode"`
 }
 
 // OTLPInfoResponse represents the response for /info/otlp — a snapshot

@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"senhub-agent.go/internal/agent/cliArgs"
@@ -150,11 +152,14 @@ func consoleNotServed(url string) bool {
 		Transport: &http.Transport{
 			// The probe talks to the local agent, whose certificate is
 			// commonly self-signed; only the status code is read.
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // #nosec G402 -- local agent, self-signed certificate, only the status code is read and the request carries a placeholder key, never the administration key
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	resp, err := client.Get(url)
+	// The certificate is not verified, so the administration key never
+	// goes out: an unregistered route answers 404 whatever the key, and a
+	// registered one refuses a placeholder without a 404.
+	resp, err := client.Get(withPlaceholderKey(url))
 	if err != nil {
 		return false
 	}
@@ -166,4 +171,19 @@ func warnIfConsoleNotServed(url string) {
 	if consoleNotServed(url) {
 		fmt.Fprintln(os.Stderr, "Warning: the running agent does not serve the console yet. It started before its administration key existed: restart the agent service once.")
 	}
+}
+
+// withPlaceholderKey replaces the administration key in a console address
+// (/web/<key>/...) with a placeholder.
+func withPlaceholderKey(raw string) string {
+	u, err := neturl.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	parts := strings.SplitN(strings.TrimPrefix(u.Path, "/"), "/", 3)
+	if len(parts) >= 2 && parts[0] == "web" {
+		parts[1] = "probe"
+		u.Path = "/" + strings.Join(parts, "/")
+	}
+	return u.String()
 }

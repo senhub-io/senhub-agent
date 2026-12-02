@@ -37,11 +37,16 @@ type initConfigArgs struct {
 	// by commas for a proxy group); zabbixMetadata its host_metadata.
 	zabbixServer   string
 	zabbixMetadata string
+	// zabbixHostname is the name the host registers under; empty means
+	// the machine's own name.
+	zabbixHostname string
 	tags           map[string]string
 	httpPort       int
 	httpBind       string
-	licenseFile    string
-	licenseDir     string
+	// autoUpdate: nil means the default.
+	autoUpdate  *bool
+	licenseFile string
+	licenseDir  string
 	// jsonMode prints one JSON object instead of the text report.
 	jsonMode bool
 	// okIfUnchanged turns the Unchanged exit into OK, for a caller that
@@ -91,6 +96,8 @@ func parseInitConfigArgs(argv []string) (initConfigArgs, error) {
 			out.zabbixServer, err = value(&i)
 		case "--zabbix-host-metadata":
 			out.zabbixMetadata, err = value(&i)
+		case "--zabbix-hostname":
+			out.zabbixHostname, err = value(&i)
 		case jsonFlag:
 			out.jsonMode = true
 		case okIfUnchangedFlag:
@@ -99,6 +106,22 @@ func parseInitConfigArgs(argv []string) (initConfigArgs, error) {
 			var raw string
 			if raw, err = value(&i); err == nil {
 				out.httpBind, err = parseHTTPBind(raw)
+			}
+		case "--auto-update":
+			var raw string
+			if raw, err = value(&i); err == nil {
+				switch strings.ToLower(strings.TrimSpace(raw)) {
+				case "":
+					out.autoUpdate = nil
+				case "1", "true":
+					v := true
+					out.autoUpdate = &v
+				case "0", "false":
+					v := false
+					out.autoUpdate = &v
+				default:
+					err = fmt.Errorf("--auto-update must be 1 or 0, got %q", raw)
+				}
 			}
 		case "--http-port":
 			var raw string
@@ -119,7 +142,7 @@ func parseInitConfigArgs(argv []string) (initConfigArgs, error) {
 	if err := validateOTLPArgs(out.otlpEndpoint, out.otlpProtocol); err != nil {
 		return out, err
 	}
-	if err := configuration.ValidateZabbixInstallArgs(out.zabbixServer, out.zabbixMetadata); err != nil {
+	if err := configuration.ValidateZabbixInstallArgs(out.zabbixServer, out.zabbixMetadata, out.zabbixHostname); err != nil {
 		return out, err
 	}
 	return out, nil
@@ -288,6 +311,9 @@ func runConfigInit(argv []string, out io.Writer, env initEnv) int {
 		if opts.httpBind != "" {
 			fmt.Fprintf(text, "Warning: --http-bind %s was ignored; an existing configuration keeps its address. Change it with 'senhub-agent config set http.bind_address %s'.\n", opts.httpBind, opts.httpBind)
 		}
+		if opts.autoUpdate != nil {
+			fmt.Fprintln(text, "Warning: --auto-update was ignored; an existing configuration keeps its auto_update setting.")
+		}
 		if _, port := resolveHTTPStrategyEndpoint(configPath); port > 0 {
 			if opts.httpPort != 0 && opts.httpPort != port {
 				fmt.Fprintf(text, "Warning: --http-port %d was ignored; the existing configuration keeps port %d. Change it with 'senhub-agent config set http.port %d'.\n", opts.httpPort, port, opts.httpPort)
@@ -308,12 +334,15 @@ func runConfigInit(argv []string, out io.Writer, env initEnv) int {
 		if wroteOTLP {
 			written = append(written, filepath.Join(configDir, "strategies.d", "10-otlp.yaml"))
 		}
-		wroteZabbix, err := configuration.EnsureZabbixStrategyFragment(configDir, opts.zabbixServer, opts.zabbixMetadata)
+		wroteZabbix, err := configuration.EnsureZabbixStrategyFragment(configDir, opts.zabbixServer, opts.zabbixMetadata, opts.zabbixHostname)
 		if err != nil {
 			return fail(fmt.Errorf("config init: writing Zabbix strategy: %w", err))
 		}
 		if wroteZabbix {
 			written = append(written, filepath.Join(configDir, "strategies.d", "20-zabbix.yaml"))
+		}
+		if opts.zabbixHostname != "" && !wroteZabbix {
+			fmt.Fprintf(text, "  zabbix hostname: not applied, %s already exists; set hostname there\n", filepath.Join(configDir, "strategies.d", "20-zabbix.yaml"))
 		}
 		return finish(false, written)
 	}
@@ -353,7 +382,7 @@ func runConfigInit(argv []string, out io.Writer, env initEnv) int {
 		return fail(fmt.Errorf("config init: %w", err))
 	}
 
-	args := &cliArgs.ParsedArgs{ConfigPath: configPath, HttpPort: opts.httpPort, HttpBindAddress: opts.httpBind}
+	args := &cliArgs.ParsedArgs{ConfigPath: configPath, HttpPort: opts.httpPort, HttpBindAddress: opts.httpBind, AutoUpdate: opts.autoUpdate}
 	if err := env.generate(args); err != nil {
 		return fail(fmt.Errorf("config init: %w", err))
 	}
@@ -380,12 +409,15 @@ func runConfigInit(argv []string, out io.Writer, env initEnv) int {
 	if wroteOTLP {
 		written = append(written, filepath.Join(configDir, "strategies.d", "10-otlp.yaml"))
 	}
-	wroteZabbix, err := configuration.EnsureZabbixStrategyFragment(configDir, opts.zabbixServer, opts.zabbixMetadata)
+	wroteZabbix, err := configuration.EnsureZabbixStrategyFragment(configDir, opts.zabbixServer, opts.zabbixMetadata, opts.zabbixHostname)
 	if err != nil {
 		return fail(fmt.Errorf("config init: writing Zabbix strategy: %w", err))
 	}
 	if wroteZabbix {
 		written = append(written, filepath.Join(configDir, "strategies.d", "20-zabbix.yaml"))
+	}
+	if opts.zabbixHostname != "" && !wroteZabbix {
+		fmt.Fprintf(text, "  zabbix hostname: not applied, %s already exists; set hostname there\n", filepath.Join(configDir, "strategies.d", "20-zabbix.yaml"))
 	}
 
 	fmt.Fprintf(text, "Configuration created at %s\n", configPath)
@@ -401,6 +433,9 @@ func runConfigInit(argv []string, out io.Writer, env initEnv) int {
 	}
 	if opts.zabbixServer != "" {
 		fmt.Fprintf(text, "  zabbix server: %s\n", opts.zabbixServer)
+	}
+	if opts.zabbixHostname != "" && wroteZabbix {
+		fmt.Fprintf(text, "  zabbix hostname: %s\n", opts.zabbixHostname)
 	}
 	fmt.Fprintf(text, "  probes: %s\n", filepath.Join(configDir, "probes.d"))
 	return finish(true, written)

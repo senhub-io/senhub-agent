@@ -72,7 +72,7 @@ out" reads both and picks the higher `version`.
 | `commit` | The commit of the open source repository the release is tagged at. |
 | `complete` | `true` when every ZIP and MSI carries its signature and, on a stable release, both MSIs are there. |
 | `signing_pending` | The ZIPs and MSIs that have no signature yet. |
-| `artifacts[].kind` | `zip` (the archive the auto-updater reads), `msi`, `deb`, `rpm`. |
+| `artifacts[].kind` | `zip` (the archive the auto-updater reads), `msi`, `deb`, `rpm`, `native` (a helper binary shipped next to the agent: `jt400runner-linux-amd64` and `-arm64`). |
 | `artifacts[].edition` | `full` or `oss`. |
 | `artifacts[].os`, `arch` | `linux` or `windows`; `amd64` or `arm64` (an RPM built for `x86_64` or `aarch64` is listed as `amd64` or `arm64`). |
 | `artifacts[].url` | The GitHub release asset. |
@@ -121,7 +121,9 @@ release manifest" workflow again for the tag completes it.
 ## Finding and verifying the right file
 
 The public key below is the one the agent embeds to verify its own
-updates. It is the same for every release.
+updates. It is the same for every release, and is also published as a
+key file at `https://packages.senhub.io/releases/minisign.pub`; each
+manifest names that address in `signing_key_url`.
 
 ```bash
 CHANNEL=stable          # or: beta

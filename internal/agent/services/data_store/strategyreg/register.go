@@ -60,15 +60,15 @@ func init() {
 		"depends_on_enabled", "depends_on_exclude_cidrs", "enabled",
 		"endpoint", "enrichment", "entities", "fallback_endpoints",
 		"governance", "hard_mib", "headers", "idle_conn_timeout",
-		"initial_interval", "insecure_skip_verify", "interval", "key",
+		"initial_interval", "insecure_skip_verify", "interval", "keepalive_interval", "key",
 		"key_file", "logs", "logs_queue_max_age", "logs_queue_max_bytes", "match",
 		"max_active_series_per_probe", "max_concurrent_exports",
 		"max_elapsed_time", "max_export_bytes", "max_interval", "max_store_size", "memory_limit",
-		"metrics", "org_id", "path", "persistence", "probe_name", "probe_type",
+		"metrics", "metrics_queue_max_age", "metrics_queue_max_bytes", "org_id", "path", "persistence", "probe_name", "probe_type",
 		"protocol", "redact_attributes", "relay", "relay_enrichment",
 		"relay_tenant_overrides", "resource", "retry", "sample_ratio",
 		"signals", "soft_mib", "staleness_ttl", "tags", "temporality",
-		"tenant", "timeout", "tls", "traces", "unit", "url_path_prefix",
+		"tenant", "timeout", "tls", "traces", "traces_queue_max_age", "traces_queue_max_bytes", "unit", "url_path_prefix",
 		"value",
 	}, map[string]string{
 		// The spelling most OTLP tooling uses for "no TLS". This
@@ -83,21 +83,21 @@ func init() {
 	}, nil)
 
 	data_store.RegisterKnownParams("http", []string{
-		"active_probe_count", "admin_key", "agentkey", "bind_address", "cert_file", "check",
+		"active_probe_count", "admin_key", "allow_exec", "agentkey", "bind_address", "cert_file", "check",
 		"check_result_channel",
-		"component", "connectivity", "css", "dashboard", "docs", "enabled",
+		"component", "connectivity", "console", "css", "dashboard", "docs", "enabled",
 		"endpoint", "endpoints", "exclude_tags", "expose_host_metrics",
 		"guide", "html", "include_probe_tags", "instance", "interval", "js",
 		"key_file", "le", "lookup_id", "max_cache_size", "metrics",
 		"min_tls_version", "nagios_checks_count", "nagios_version", "name",
 		"port", "probe", "probe_name", "probe_type", "probes", "prometheus", "protocol",
-		"prtg", "schema", "server_configured", "settings", "tags", "target", "tls",
-		"tls_min_version", "total_metrics", "unit", "url",
+		"prtg", "read_only", "schema", "server_configured", "settings", "tags", "target", "tls",
+		"target_down_warning", "tls_min_version", "total_metrics", "unit", "url",
 	}, nil)
 
 	// The sub-blocks the http strategy reads key by key
 	// (ConfigurationManager.parseParams).
-	data_store.RegisterKnownBlockParams("http", "prtg", []string{"check_result_channel"})
+	data_store.RegisterKnownBlockParams("http", "prtg", []string{"check_result_channel", "target_down_warning"})
 	data_store.RegisterKnownBlockParams("http", "prometheus", []string{"include_probe_tags", "expose_host_metrics"})
 	// cipher_suites is written by config init (configuration.TLSConfig)
 	// even though nothing reads it; a generated file must not warn.
@@ -109,7 +109,8 @@ func init() {
 	}, nil)
 
 	data_store.RegisterKnownParams("event", []string{
-		"queue_size", "server_url", "sync_interval",
+		"backlog_max_age", "backlog_max_bytes", "backlog_path", "queue_size",
+		"server_url", "sync_interval",
 	}, nil)
 
 	data_store.RegisterKnownParams("zabbix", []string{
@@ -124,6 +125,75 @@ func init() {
 		// setting moved instead of having it ignored.
 		"tlspskidentity": "tls: { psk_identity: ... }",
 		"tlspskfile":     "tls: { psk_file: ... }",
+	})
+
+	// The sub-blocks otlp reads key by key (config.go). Each list is
+	// exactly what the named parser reads; the guard test in this
+	// package fails when either side drifts. Blocks whose contents are
+	// chosen by the operator (headers, resource, match, the
+	// relay_tenant_overrides cards) are deliberately not declared: any
+	// key inside them is the operator's to pick.
+	data_store.RegisterKnownBlockParams("otlp", "tls", []string{
+		"enabled", "insecure_skip_verify", "ca_file", "cert_file", "key_file",
+	})
+	data_store.RegisterKnownBlockParams("otlp", "retry", []string{
+		"enabled", "initial_interval", "max_interval", "max_elapsed_time",
+	})
+	data_store.RegisterKnownBlockParams("otlp", "persistence", []string{
+		"enabled", "path", "interval",
+		"logs_queue_max_bytes", "logs_queue_max_age",
+		"metrics_queue_max_bytes", "metrics_queue_max_age",
+		"traces_queue_max_bytes", "traces_queue_max_age",
+	})
+	data_store.RegisterKnownBlockParams("otlp", "memory_limit", []string{
+		"soft_mib", "hard_mib", "check_interval",
+	})
+	data_store.RegisterKnownBlockParams("otlp", "relay", []string{
+		"enrichment",
+	})
+	// Per-signal blocks: what parseSignals reads directly, plus the
+	// transport keys (endpoint, headers, tls) parseSignalTransport reads
+	// out of the same map. entities.governance is read as a block handed
+	// to governance.Parse, whose keys belong to that package.
+	data_store.RegisterKnownBlockParams("otlp", "signals.metrics", []string{
+		"enabled", "interval", "temporality", "endpoint", "headers", "tls",
+	})
+	data_store.RegisterKnownBlockParams("otlp", "signals.logs", []string{
+		"enabled", "batch_size", "batch_timeout", "buffer_size",
+		"max_export_bytes", "endpoint", "headers", "tls",
+	})
+	data_store.RegisterKnownBlockParams("otlp", "signals.traces", []string{
+		"enabled", "batch_size", "batch_timeout", "buffer_size",
+		"sample_ratio", "relay_enrichment", "relay_tenant_overrides",
+		"endpoint", "headers", "tls",
+	})
+	data_store.RegisterKnownBlockParams("otlp", "signals.entities", []string{
+		"enabled", "interval", "buffer_size", "depends_on_debounce",
+		"depends_on_enabled", "depends_on_exclude_cidrs",
+		"redact_attributes", "governance",
+	})
+	// A signal-level tls block is parsed by the same parseTLS.
+	data_store.RegisterKnownBlockParams("otlp", "signals.metrics.tls", []string{
+		"enabled", "insecure_skip_verify", "ca_file", "cert_file", "key_file",
+	})
+	data_store.RegisterKnownBlockParams("otlp", "signals.logs.tls", []string{
+		"enabled", "insecure_skip_verify", "ca_file", "cert_file", "key_file",
+	})
+	data_store.RegisterKnownBlockParams("otlp", "signals.traces.tls", []string{
+		"enabled", "insecure_skip_verify", "ca_file", "cert_file", "key_file",
+	})
+
+	// The sub-blocks zabbix reads key by key (config.go).
+	data_store.RegisterKnownBlockParams("zabbix", "tls", []string{
+		"enabled", "insecure_skip_verify", "ca_file", "cert_file",
+		"key_file", "server_name", "psk_identity", "psk_file",
+	})
+	data_store.RegisterKnownBlockParams("zabbix", "passive", []string{
+		"enabled", "bind_address", "port", "allow", "advertise", "tls",
+	})
+	data_store.RegisterKnownBlockParams("zabbix", "passive.tls", []string{
+		"enabled", "cert_file", "key_file", "ca_file",
+		"psk_identity", "psk_file",
 	})
 
 	// How to check a configuration without building anything, so

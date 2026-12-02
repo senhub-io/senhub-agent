@@ -14,7 +14,7 @@ A container is a supported deployment and has its own page: see [Running the age
 
 **Resource requirements**: 1 CPU core, 512 MB RAM, 500 MB disk space.
 
-**Network requirements**: outbound HTTPS from the agent host to whichever sink you configure (Prometheus scraper, OTLP collector, vmagent, Grafana Cloud OTLP). For an agent that only exposes data through its local HTTPS endpoint, no outbound connection is required at all.
+**Network requirements**: outbound HTTPS from the agent host to whichever sink you configure (Prometheus scraper, OTLP collector, vmagent, Grafana Cloud OTLP). For an agent that only exposes data through its local HTTPS endpoint, no outbound connection is required at all. At start the agent also asks the cloud instance metadata address `169.254.169.254` (port 80) once, for at most 800 ms in all, to name the host's provider, region and instance type on AWS, Azure and GCP. Where an egress firewall blocks it, nothing else is affected; to skip the request on a cloud host, set `CLOUD_PROVIDER` (and optionally `CLOUD_REGION`, `CLOUD_AVAILABILITY_ZONE`, `HOST_TYPE`, `CLOUD_ACCOUNT_ID`) in the service environment.
 
 ## Obtaining the Agent
 
@@ -44,12 +44,12 @@ Prefer them for a first install. For a build you need to reproduce
 later, pin the version instead:
 
 ```bash
-https://github.com/senhub-io/senhub-agent/releases/download/0.7.1/senhub-agent-linux-amd64.zip
+https://github.com/senhub-io/senhub-agent/releases/download/0.7.2/senhub-agent-linux-amd64.zip
 ```
 
 !!! warning "Release tags carry no `v` prefix"
 
-    The tag is `0.7.1`, not `v0.7.1`. A pinned URL built with the `v`
+    The tag is `0.7.2`, not `v0.7.2`. A pinned URL built with the `v`
     returns 404, which reads like a missing file rather than a wrong
     name — this is the single most common reason a direct download fails.
 
@@ -79,7 +79,7 @@ signature next to it. Verify before you run it, especially in an
 automated build:
 
 ```bash
-VERSION=0.7.1
+VERSION=0.7.2
 BASE=https://github.com/senhub-io/senhub-agent/releases/download/$VERSION
 curl -fsSLO "$BASE/senhub-agent-linux-amd64.zip"
 curl -fsSLO "$BASE/senhub-agent-linux-amd64.zip.minisig"
@@ -89,7 +89,10 @@ minisign -Vm senhub-agent-linux-amd64.zip \
 ```
 
 That public key is the one the agent itself embeds to verify its own
-auto-updates. A stable release also carries a `SHA256SUMS` file, signed
+auto-updates. It is also published as a minisign key file at
+`https://packages.senhub.io/releases/minisign.pub` (key id
+`D0C8982E9E4C7E65`), so a script can use `minisign -Vm <file> -p minisign.pub`
+after downloading it; compare it once with the key above. A stable release also carries a `SHA256SUMS` file, signed
 the same way (`SHA256SUMS.minisig`), for tools that check a digest:
 verify the list with minisign first, then the archive against it
 (`sha256sum -c --ignore-missing SHA256SUMS`). Each release also publishes a manifest with the
@@ -150,6 +153,7 @@ Public MSI properties drive an unattended install from the `msiexec` command lin
 | `ZABBIX_HOST_METADATA` | Host metadata the Zabbix autoregistration action matches (default `senhub-agent`) |
 | `HTTP_PORT` | Port of the local HTTP endpoints, PRTG / Web UI / Nagios / Prometheus (default `8080`). A port already in use fails the install. |
 | `DESKTOP_SHORTCUT` | `1` (default) creates a "SenHub Agent Console" desktop shortcut; `0` skips it |
+| `AUTO_UPDATE` | `1` (default) turns automatic updates on: the agent applies each new signed MSI itself. `0` leaves the version to your management tool (Intune, SCCM) |
 | `INSTALLFOLDER` | Override the install directory (default `%ProgramFiles%\SenHub Agent\`) |
 | `ADOPT` | `ADOPT=1` takes over an agent installed outside the MSI (see below) |
 
@@ -187,7 +191,7 @@ msiexec /i senhub-agent-<version>-amd64.msi /qn ADOPT=1 /l* %TEMP%\senhub-adopt.
 `ADOPT=1` stops and deletes the existing service, then installs the MSI-managed one. Configuration under `%ProgramData%\SenHub\` is preserved, so migrating a fleet from a script or auto-update install to MSI management is a single `ADOPT=1` install. An MSI installed by this MSI upgrades cleanly on its own — `ADOPT` is only for foreign installs.
 
 !!! note "Auto-update on MSI installs"
-    An MSI-managed install does **not** self-replace its binary. Auto-update stays automatic but applies a **new signed MSI** instead: when an update is available the agent downloads `senhub-agent-<version>-amd64.msi`, verifies its signature, and runs `msiexec /i /qn` (a clean MajorUpgrade that preserves `%ProgramData%\SenHub\` and restarts the service). The agent detects the MSI registry marker and switches to this path automatically; a non-MSI (ZIP / script) install keeps the binary self-replace flow. To manage updates yourself instead, disable `auto_update` and push new MSIs through your management tool (Intune / SCCM / WSUS).
+    An MSI-managed install does **not** self-replace its binary. Auto-update is on by default (`AUTO_UPDATE=1`) and applies a **new signed MSI** instead: when an update is available the agent downloads `senhub-agent-<version>-amd64.msi`, verifies its signature, and runs `msiexec /i /qn` (a clean MajorUpgrade that preserves `%ProgramData%\SenHub\` and restarts the service). The agent detects the MSI registry marker and switches to this path automatically; a non-MSI (ZIP / script) install keeps the binary self-replace flow. To manage updates yourself instead, install with `AUTO_UPDATE=0` (or disable `auto_update` later) and push new MSIs through your management tool (Intune / SCCM / WSUS).
 
 ### ZIP install
 
@@ -249,7 +253,7 @@ Invoke-WebRequest -Uri "http://localhost:8080/health"
 
 Expected response:
 ```json
-{"status":"ok","version":"0.7.1","uptime":"1m30s","probes_active":2,"metrics_cached":12}
+{"status":"ok","version":"0.7.2","uptime":"1m30s","probes_active":2,"metrics_cached":12}
 ```
 
 ![Windows service running](images/installation/windows-service-running.webp "Services.msc showing SenHub Agent in Running state")
@@ -445,6 +449,29 @@ sudo zypper install senhub-agent-oss
 ```
 
 For the full edition, install `senhub-agent` instead. Updates then arrive with the system's own updates (`apt upgrade`, `dnf upgrade`, `zypper update`).
+
+#### The root update unit
+
+The `.deb` and `.rpm` packages ship a second, small systemd unit pair, `senhub-agent-update.path` and `senhub-agent-update.service`, enabled at install. The service itself runs as the unprivileged `senhub` user and cannot replace `/usr/bin/senhub-agent`. When a version has to be installed, either because a fleet server asked for it ([updates driven by the server](opamp.md#updates-driven-by-the-server-v2)) or because a new version failed to start and the agent must return to the previous one, the service only writes the wanted version, and nothing else, to `/var/lib/senhub-agent/update-request/request`. The path unit sees the file and starts the root service, which runs `senhub-agent update-apply`.
+
+What the root service may do:
+
+- It reads the request only when it is a regular file owned by `senhub`, not writable by anyone else, not a symbolic link, and holds nothing but a version in the form `X.Y.Z` or `X.Y.Z-beta.N`. Anything else is refused. The request is deleted whatever the outcome.
+- It installs only a version strictly higher than the installed one. Going back to an older version is a package manager operation (`apt install senhub-agent-oss=<version>`, `dnf downgrade`), never a request to this unit; a fleet server asking for a lower version on a `.deb` or `.rpm` install is answered `downgrade_not_allowed`, or `not_replaceable` when it allows the downgrade.
+- It picks the archive from the package that owns `/usr/bin/senhub-agent`: `senhub-agent-oss` is updated from the open source archive, `senhub-agent` from the full edition one. A binary no known package owns is refused.
+- It fetches the signed version list of the channel from the SenHub release server (the address built into the agent; the `url` setting is not used), checks its signature, channel and freshness, and refuses a version the list does not publish.
+- It downloads the archive, checks its minisign signature against the key built into the agent, replaces `/usr/bin/senhub-agent` (keeping the previous binary beside it for the automatic rollback), and restarts the service. If the new version does not start, the previous one is put back. When a new version never confirms itself, the service can also ask for a rollback, which carries no version: the unit honours it only for an install it made itself, within ten minutes, while the boot check of that install is still pending, and puts back the copy it kept.
+- It runs with a read-only system except `/usr/bin` and `/var/lib/senhub-agent`, no network family besides IP and Unix sockets, two capabilities, and a generous systemd start limit (120 starts an hour) that a timer clears every hour, so the path unit is never left failed. The real limit is in `update-apply`, which deletes whatever the service put at the request path, a directory and its content included, without following a link, and: more than six attempts in the last hour are refused with the reason `rate_limited`, a rollback request excepted, and the window recovers by itself. Each run reports its outcome to the service in `/var/lib/senhub-agent/update-result.json` (version, `installed`, `refused` or `rolled_back`, reason, time); a refusal then shows as `senhub.update.state=failed` with that reason and one warning in the agent log.
+
+Every request and every refusal is written to the journal: `journalctl -u senhub-agent-update.service`.
+
+The binary is replaced in place, so `dpkg` or `rpm` keeps recording the version that was installed from the package until the next package upgrade, which overwrites the binary. To keep the package manager as the only way to change the version, disable the unit:
+
+```bash
+sudo systemctl disable --now senhub-agent-update.path
+```
+
+A `.deb` or `.rpm` install then answers a version pushed by a fleet server with `not_replaceable`, and a failed update is not rolled back by itself (the log gives the command to run). An upgrade of the package does not enable the unit again.
 
 ## Installation Options
 

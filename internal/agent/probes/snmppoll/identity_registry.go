@@ -1,7 +1,10 @@
 package snmppoll
 
 import (
+	"encoding/hex"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +42,17 @@ type polledRegistry struct {
 	// report to one per pair.
 	byID        map[string]idClaim
 	warnedPairs map[string]bool
+	// legacy holds, per old id a declared migration would move away from,
+	// which target proposed it and until when: an engine id copied with a
+	// configuration can be the legacy spelling of two distinct devices, and
+	// two same_as aliases toward one old id would let the consumer group
+	// them and retire each other's entities.
+	legacy map[string]legacyClaim
+	// legacyAmbiguous marks old ids that two distinct targets proposed;
+	// such an id is never migrated, for the life of the process.
+	legacyAmbiguous map[string]bool
+	// legacyWarned keeps the ambiguity report to one warning per old id.
+	legacyWarned map[string]bool
 	// downPorts holds the interfaces a recent sweep read as not up, keyed
 	// by device id and interface name, so a link a neighbour still lists
 	// can be checked against the far end's own view of its port.
@@ -52,8 +66,25 @@ type polledRegistry struct {
 	// the shared one. It is empty then, and fills in the order the probe
 	// instances happen to sweep.
 	started time.Time
+	// ambiguous holds ids two distinct targets resolved to: no target may
+	// use them again, for the life of the process and beyond (persisted in
+	// ambiguousIDsFile of the state directory). Loaded lazily on first use.
+	ambiguous       map[string]bool
+	ambiguousLoaded bool
+	// stateDir returns the state directory to persist ambiguous ids in, or
+	// "" for memory only (tests).
+	stateDir func() string
+	// persistErr holds the last ambiguous-id persistence failure, handed
+	// to the caller once for logging.
+	persistErr error
+	// published holds, per id, which targets published an observation
+	// under it — the migration-vs-retire decision when an id turns
+	// ambiguous.
+	published map[string]map[string]bool
 	// warmupOverride replaces the interval-derived window in tests.
 	warmupOverride time.Duration
+	// cdp resolves CDP neighbours, which carry no chassis MAC.
+	cdp cdpIndex
 }
 
 type registryEntry struct {
@@ -64,10 +95,23 @@ type registryEntry struct {
 }
 
 type idClaim struct {
-	target     string
-	sysName    string
-	chassisMAC string
-	expires    time.Time
+	target  string
+	sysName string
+	// serials, portMAC and engine are the distinct-device proofs for the
+	// claim: each counts only when both sides of the comparison are
+	// non-empty. They replace the old chassisMAC (LLDP) criterion, which
+	// two devices sharing a bridge address defeat.
+	serials []string
+	portMAC string
+	engine  string
+	expires time.Time
+}
+
+// legacyClaim is one target's proposal to migrate away from an old id,
+// fresh until now + freshFor(cadence) of the proposing source.
+type legacyClaim struct {
+	target  string
+	expires time.Time
 }
 
 // maxWarnedPairs bounds the warned-pair memory; past it the set is cleared
@@ -79,13 +123,23 @@ const maxWarnedPairs = 1024
 // reconciles to the canonical id another instance assigned it.
 var sharedPolledRegistry = newPolledRegistry()
 
+// ambiguousIDsFile holds one ambiguous id per line in the state directory.
+const ambiguousIDsFile = "snmp-ambiguous-ids"
+
 func newPolledRegistry() *polledRegistry {
 	return &polledRegistry{
-		byMAC:       map[string]registryEntry{},
-		byID:        map[string]idClaim{},
-		warnedPairs: map[string]bool{},
-		downPorts:   map[string]time.Time{},
-		started:     time.Now(),
+		byMAC:           map[string]registryEntry{},
+		byID:            map[string]idClaim{},
+		warnedPairs:     map[string]bool{},
+		published:       map[string]map[string]bool{},
+		downPorts:       map[string]time.Time{},
+		legacy:          map[string]legacyClaim{},
+		legacyAmbiguous: map[string]bool{},
+		legacyWarned:    map[string]bool{},
+		// Resolved lazily so a state directory configured after process
+		// start (EnableRekeyMarkers) is still honoured.
+		stateDir: entity.RekeyMarkerDir,
+		started:  time.Now(),
 	}
 }
 
@@ -125,6 +179,9 @@ func (r *polledRegistry) warmup() time.Duration {
 // device's effective sweep cadence. No-op when the device exposes no chassis
 // MAC (nothing to reconcile a neighbour against) or has no resolved id.
 func (r *polledRegistry) recordPolled(self deviceIdentity, canonicalID string, cadence time.Duration, now time.Time) {
+	if canonicalID != "" {
+		r.cdp.record(self, canonicalID, now.Add(freshFor(cadence)))
+	}
 	if canonicalID == "" || len(self.ChassisMAC) == 0 {
 		return
 	}
@@ -179,25 +236,34 @@ func (r *polledRegistry) evictLocked(now time.Time) {
 			delete(r.byID, k)
 		}
 	}
+	for k, c := range r.legacy {
+		if now.After(c.expires) {
+			delete(r.legacy, k)
+		}
+	}
 }
 
 // claimID records that target resolved to id. It reports a collision when a
-// different target holds a fresh claim on the same id and the two show
-// different sysNames or chassis MACs: two devices, not one device reached
-// by two addresses. The first claimer keeps the id; firstWarn is true once
-// per pair.
+// different target holds a fresh claim on the same id and the two are
+// visibly distinct devices (different sysName, chassis serial sets without
+// a common element, port MAC, or engine id — each counted only when both
+// sides are non-empty). A colliding id is marked ambiguous: no target may
+// resolve to it again. The first claimer keeps the id; firstWarn is true
+// once per pair.
 func (r *polledRegistry) claimID(id, target string, self deviceIdentity, now time.Time) (other idClaim, collided, firstWarn bool) {
 	if id == "" || target == "" {
 		return idClaim{}, false, false
 	}
 	name := strings.TrimSpace(self.SysName)
-	mac := macHex(self.ChassisMAC)
+	portMAC := ""
+	if self.PortMAC != nil {
+		portMAC = macHex(self.PortMAC)
+	}
+	engine := hex.EncodeToString(self.EngineID)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if prev, ok := r.byID[id]; ok && prev.target != target && !now.After(prev.expires) {
-		differentName := prev.sysName != "" && name != "" && prev.sysName != name
-		differentMAC := prev.chassisMAC != "" && mac != "" && prev.chassisMAC != mac
-		if differentName || differentMAC {
+		if distinctDeviceClaims(prev, name, self, portMAC, engine) {
 			key := pairKey(id, prev.target, target)
 			if !r.warnedPairs[key] {
 				if len(r.warnedPairs) >= maxWarnedPairs {
@@ -206,14 +272,196 @@ func (r *polledRegistry) claimID(id, target string, self deviceIdentity, now tim
 				r.warnedPairs[key] = true
 				firstWarn = true
 			}
+			r.markAmbiguousLocked(id)
 			return prev, true, firstWarn
 		}
 	}
 	// claimID is called without a cadence; bound the claim by the default
 	// topology cadence.
-	r.byID[id] = idClaim{target: target, sysName: name, chassisMAC: mac, expires: now.Add(freshFor(defaultTopologyInterval))}
+	r.byID[id] = idClaim{target: target, sysName: name, serials: append([]string(nil), self.ChassisSerials...), portMAC: portMAC, engine: engine, expires: now.Add(freshFor(defaultTopologyInterval))}
 	r.evictLocked(now)
 	return idClaim{}, false, false
+}
+
+// distinctDeviceClaims reports whether two claims on one id are two distinct
+// devices. Each difference counts only when both sides are non-empty, so an
+// unread value never proves anything.
+func distinctDeviceClaims(prev idClaim, name string, self deviceIdentity, portMAC, engine string) bool {
+	if prev.sysName != "" && name != "" && prev.sysName != name {
+		return true
+	}
+	if prev.portMAC != "" && portMAC != "" && prev.portMAC != portMAC {
+		return true
+	}
+	if prev.engine != "" && engine != "" && prev.engine != engine {
+		return true
+	}
+	if len(prev.serials) > 0 && len(self.ChassisSerials) > 0 && !shareAnySerial(prev.serials, self.ChassisSerials) {
+		return true
+	}
+	return false
+}
+
+// shareAnySerial reports whether the two serial sets have a common element.
+// ChassisSerials is already trimmed, sorted and deduplicated.
+func shareAnySerial(a, b []string) bool {
+	set := make(map[string]bool, len(a))
+	for _, s := range a {
+		set[s] = true
+	}
+	for _, s := range b {
+		if set[s] {
+			return true
+		}
+	}
+	return false
+}
+
+// isAmbiguous reports whether id is recorded as shared by two distinct
+// devices, in which case no target may resolve to it.
+func (r *polledRegistry) isAmbiguous(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.loadAmbiguousLocked()
+	return r.ambiguous[id]
+}
+
+// markAmbiguousLocked records id as ambiguous, in memory and in the state
+// directory's ambiguous-id file. Called under r.mu.
+func (r *polledRegistry) markAmbiguousLocked(id string) {
+	r.loadAmbiguousLocked()
+	if r.ambiguous[id] {
+		return
+	}
+	r.ambiguous[id] = true
+	r.persistAmbiguousLocked(id)
+}
+
+// loadAmbiguousLocked reads the persisted ambiguous ids on first use. Called
+// under r.mu. An empty state directory (tests) means memory only.
+func (r *polledRegistry) loadAmbiguousLocked() {
+	if r.ambiguousLoaded {
+		return
+	}
+	r.ambiguousLoaded = true
+	r.ambiguous = map[string]bool{}
+	dir := ""
+	if r.stateDir != nil {
+		dir = r.stateDir()
+	}
+	if dir == "" {
+		return
+	}
+	// #nosec G304 -- the agent's own state directory
+	data, err := os.ReadFile(filepath.Join(dir, ambiguousIDsFile))
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			r.ambiguous[line] = true
+		}
+	}
+}
+
+// persistAmbiguousLocked appends one id per line to the ambiguous-id file.
+// A write failure is kept in persistErr for the caller to log once. Called
+// under r.mu.
+func (r *polledRegistry) persistAmbiguousLocked(id string) {
+	dir := ""
+	if r.stateDir != nil {
+		dir = r.stateDir()
+	}
+	// An id built from a device's sysName could carry a line break and
+	// write a second, forged id: such an id stays in memory only.
+	if dir == "" || strings.ContainsAny(id, "\r\n") {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		r.persistErr = err
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(dir, ambiguousIDsFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		r.persistErr = err
+		return
+	}
+	defer f.Close()
+	if _, err := f.WriteString(id + "\n"); err != nil {
+		r.persistErr = err
+	}
+}
+
+// recordPublished notes that target published an observation under id; it
+// drives the migrate-vs-retire decision when an id turns ambiguous.
+func (r *polledRegistry) recordPublished(id, target string) {
+	if id == "" || target == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.published == nil {
+		r.published = map[string]map[string]bool{}
+	}
+	if r.published[id] == nil {
+		r.published[id] = map[string]bool{}
+	}
+	r.published[id][target] = true
+}
+
+// publishers lists the targets that published an observation under id.
+func (r *polledRegistry) publishers(id string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for t := range r.published[id] {
+		out = append(out, t)
+	}
+	return out
+}
+
+// persistErrOnce hands the latest ambiguous-id persistence failure to the
+// caller (which logs it once) and clears it.
+func (r *polledRegistry) persistErrOnce() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	err := r.persistErr
+	r.persistErr = nil
+	return err
+}
+
+// proposeLegacy records that target proposes migrating away from oldID,
+// fresh until now + freshFor(cadence). It reports ambiguity when a DIFFERENT
+// target holds a fresh proposal of the same old id — two devices sharing a
+// copied engine id: the old id is then marked ambiguous durably, so neither
+// target ever migrates it (the first proposer included, on its next sweep).
+// A proposal of an id already marked ambiguous is ambiguous too. firstWarn
+// is true once per old id, for the warning the caller logs.
+func (r *polledRegistry) proposeLegacy(oldID, target string, cadence time.Duration, now time.Time) (ambiguous, firstWarn bool) {
+	if oldID == "" || target == "" {
+		return false, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.legacyAmbiguous[oldID] {
+		if !r.legacyWarned[oldID] {
+			r.legacyWarned[oldID] = true
+			return true, true
+		}
+		return true, false
+	}
+	if c, ok := r.legacy[oldID]; ok && c.target != target && !now.After(c.expires) {
+		r.legacyAmbiguous[oldID] = true
+		delete(r.legacy, oldID)
+		if !r.legacyWarned[oldID] {
+			r.legacyWarned[oldID] = true
+			return true, true
+		}
+		return true, false
+	}
+	r.legacy[oldID] = legacyClaim{target: target, expires: now.Add(freshFor(cadence))}
+	r.evictLocked(now)
+	return false, false
 }
 
 func pairKey(id, a, b string) string {
@@ -246,6 +494,7 @@ func (r *polledRegistry) recordPortStates(deviceID string, ifaces []ifaceRow, in
 	}
 	until := now.Add(freshFor(interval))
 	r.portsRead[deviceID] = until
+	r.cdp.recordPorts(deviceID, ifaces, until)
 	delete(r.unreachable, deviceID)
 	for _, ifc := range ifaces {
 		if ifc.Name == "" || ifc.OperStatus == 0 {
@@ -378,4 +627,12 @@ func freshFor(interval time.Duration) time.Duration {
 		interval = defaultTopologyInterval
 	}
 	return silentAfterSweeps * interval
+}
+
+// resolveCDP resolves a CDP neighbour to a polled device and its port name.
+func (r *polledRegistry) resolveCDP(n cdpNeighbor, now time.Time) (string, string, bool) {
+	if r == nil {
+		return "", "", false
+	}
+	return r.cdp.resolve(n, now)
 }
