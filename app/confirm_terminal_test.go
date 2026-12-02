@@ -81,6 +81,9 @@ func TestConfirmationRefusalExitsNonZero(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "uninstall" && runtime.GOOS == "linux" && os.Geteuid() != 0 {
+				t.Skip("on Linux, uninstall refuses a non-root user before it asks for confirmation")
+			}
 			cmd := exec.Command(os.Args[0], "-test.run=^TestConfirmationRefusalExitsNonZero$")
 			cmd.Dir = home
 			cmd.Env = append(os.Environ(),

@@ -72,7 +72,11 @@ func run() int {
 		log.Error().Err(err).Msg("loading the kernel programs failed")
 		return ebpfhelper.ExitFailed
 	}
-	defer objs.Close()
+	defer func() {
+		if err := objs.Close(); err != nil {
+			log.Warn().Err(err).Msg("closing the kernel programs failed")
+		}
+	}()
 
 	var links []link.Link
 	defer func() {
@@ -97,7 +101,11 @@ func run() int {
 		log.Error().Err(err).Msg("opening the event ring buffer failed")
 		return ebpfhelper.ExitFailed
 	}
-	defer reader.Close()
+	defer func() {
+		if err := reader.Close(); err != nil {
+			log.Warn().Err(err).Msg("closing the event ring buffer failed")
+		}
+	}()
 
 	tracker := ebpfhelper.NewTracker(*maxConns, *closedTTL)
 	server := ebpfhelper.NewServer(tracker, ebpfhelper.Info{
