@@ -75,10 +75,11 @@ type doctorDeps struct {
 	serviceEnv     func() serviceEnvReport
 	unsetEnv       func(configPath string) []configuration.EnvReference
 	rolledBack     func() (*auto_update.RolledBackRecord, error)
-	// identity reads the identity record, the current host id and the
-	// Fleet refusal marker, so the install section can report a cloned
-	// configuration. Nil skips the check.
-	identity func() (rec *instanceid.IdentityRecord, currentHostID string, elsewhere *instanceid.ConnectedElsewhere, err error)
+	// identity reads the identity record, every host id this run could have
+	// derived, whether that list is complete, and the Fleet refusal
+	// marker, so the install section can report a cloned configuration.
+	// Nil skips the check.
+	identity func() (rec *instanceid.IdentityRecord, hostIDs []string, complete bool, elsewhere *instanceid.ConnectedElsewhere, err error)
 	// ebpf reports the optional senhub-ebpf helper; nil skips the check.
 	ebpf func() ebpfclient.Status
 }
@@ -134,21 +135,18 @@ func newDoctorDeps(configPath string) doctorDeps {
 		rolledBack: func() (*auto_update.RolledBackRecord, error) {
 			return auto_update.ReadRolledBack(instanceid.OwnStateDir())
 		},
-		identity: func() (*instanceid.IdentityRecord, string, *instanceid.ConnectedElsewhere, error) {
+		identity: func() (*instanceid.IdentityRecord, []string, bool, *instanceid.ConnectedElsewhere, error) {
 			dir := instanceid.OwnStateDir()
 			rec, err := instanceid.ReadIdentity(dir)
 			if err != nil {
-				return nil, "", nil, err
+				return nil, nil, false, nil, err
 			}
 			elsewhere, err := instanceid.ReadConnectedElsewhere(dir)
 			if err != nil {
-				return nil, "", nil, err
+				return nil, nil, false, nil, err
 			}
-			var hostID string
-			if attrs, err := common.GetHostResourceAttributes(); err == nil {
-				hostID = attrs["host.id"]
-			}
-			return rec, hostID, elsewhere, nil
+			hostIDs, complete := common.HostIDCandidates()
+			return rec, hostIDs, complete, elsewhere, nil
 		},
 		ebpf: func() ebpfclient.Status { return ebpfclient.Inspect(ebpfclient.New("")) },
 	}

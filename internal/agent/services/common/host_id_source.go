@@ -2,8 +2,86 @@ package common
 
 import (
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 )
+
+// HostIDCandidates returns every host id the agent could have derived on this
+// machine, most authoritative first, and whether that list is complete. A
+// non-root process cannot read the DMI product UUID, so a service and a
+// root-run doctor may each derive a different id from the same machine;
+// comparing a recorded identity against only one of them reports a copy that
+// was never made.
+func HostIDCandidates() (ids []string, complete bool) {
+	sys := os.Getenv("HOST_SYS")
+	if sys == "" {
+		sys = "/sys"
+	}
+	etc := os.Getenv("HOST_ETC")
+	if etc == "" {
+		etc = "/etc"
+	}
+	return hostIDCandidatesFrom(
+		filepath.Join(sys, "class/dmi/id/product_uuid"),
+		filepath.Join(etc, "machine-id"),
+		runtime.GOOS,
+	)
+}
+
+func hostIDCandidatesFrom(productUUIDPath, machineIDPath string, goos string) (ids []string, complete bool) {
+	if validConfiguredHostID(normalizeHostID(os.Getenv("SENHUB_HOST_ID"))) {
+		return []string{effectiveHostID("")}, true
+	}
+	if goos != "linux" {
+		info, err := cachedHostInfo()
+		if err != nil {
+			return nil, false
+		}
+		return []string{effectiveHostID(info.HostID)}, true
+	}
+	complete = true
+	if product, err := firstLine(productUUIDPath); err != nil {
+		if !os.IsNotExist(err) {
+			complete = false
+		}
+	} else if product != "" {
+		ids = append(ids, strings.ToLower(product))
+	}
+	if machine, err := firstLine(machineIDPath); err == nil && len(machine) == 32 {
+		formatted := strings.ToLower(machine[0:8] + "-" + machine[8:12] + "-" + machine[12:16] + "-" + machine[16:20] + "-" + machine[20:32])
+		if !containsString(ids, formatted) {
+			ids = append(ids, formatted)
+		}
+	}
+	if len(ids) == 0 && complete {
+		if info, err := cachedHostInfo(); err == nil && info.HostID != "" {
+			ids = append(ids, effectiveHostID(info.HostID))
+		}
+	}
+	return ids, complete
+}
+
+func firstLine(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	line := string(data)
+	if i := strings.IndexByte(line, '\n'); i >= 0 {
+		line = line[:i]
+	}
+	return strings.TrimSpace(line), nil
+}
+
+func containsString(list []string, want string) bool {
+	for _, v := range list {
+		if v == want {
+			return true
+		}
+	}
+	return false
+}
 
 // HostIDFromConfiguration reports whether id was set by the deployment
 // through SENHUB_HOST_ID rather than derived from the machine. The

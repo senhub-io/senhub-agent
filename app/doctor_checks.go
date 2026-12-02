@@ -201,18 +201,34 @@ func identityCheck(d doctorDeps) []doctorCheck {
 	if d.identity == nil {
 		return nil
 	}
-	rec, hostID, elsewhere, err := d.identity()
+	rec, hostIDs, complete, elsewhere, err := d.identity()
 	if err != nil {
 		c := warnCheck(sectionInstall, "install.identity", "cannot read the identity record: "+err.Error(), "check that the state directory is readable")
 		return []doctorCheck{c}
 	}
 	fix := "run 'senhub-agent config regenerate-key' on the copy, then update its PRTG sensor URLs; in Fleet, revoke or clear the old record of the copy"
 	var out []doctorCheck
-	if rec != nil && hostID != "" &&
-		!strings.EqualFold(strings.TrimSpace(rec.HostID), strings.TrimSpace(hostID)) {
-		c := failCheck(sectionInstall, "install.identity",
-			fmt.Sprintf("this configuration was copied from another machine (recorded on host.id %s, running on %s): both agents share one identity", rec.HostID, hostID), fix)
-		out = append(out, c)
+	if rec != nil && len(hostIDs) > 0 {
+		recorded := strings.TrimSpace(rec.HostID)
+		matched := false
+		for _, id := range hostIDs {
+			if strings.EqualFold(recorded, strings.TrimSpace(id)) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			if complete {
+				c := failCheck(sectionInstall, "install.identity",
+					fmt.Sprintf("this configuration was copied from another machine (recorded on host.id %s, running on %s): both agents share one identity", rec.HostID, strings.Join(hostIDs, ", ")), fix)
+				out = append(out, c)
+			} else {
+				c := warnCheck(sectionInstall, "install.identity",
+					fmt.Sprintf("the identity was recorded on host.id %s, which this run cannot confirm: the machine's product_uuid is readable by root only", rec.HostID),
+					"run 'senhub-agent doctor' as root")
+				out = append(out, c)
+			}
+		}
 	}
 	if elsewhere != nil {
 		c := failCheck(sectionInstall, "install.identity.fleet",
