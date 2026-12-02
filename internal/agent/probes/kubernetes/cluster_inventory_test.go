@@ -188,11 +188,11 @@ func TestNodeInventory_SplitsClusterRoleFromMachine(t *testing.T) {
 	if rel.ToID["host.id"] != "8b861704-05bc-4382-b057-7eac3df5e730" {
 		t.Errorf("relation to id = %v, want dashed MachineID", rel.ToID)
 	}
-	if got := rel.Attributes["basis"]; got != "k8s_api" {
+	if got := rel.Attributes["toise.relationship.basis"]; got != "k8s_api" {
 		t.Errorf("relation basis = %v, want k8s_api", got)
 	}
-	if confidence, ok := rel.Attributes["confidence"].(float64); !ok || confidence != 1.0 {
-		t.Errorf("relation confidence = %v, want 1.0", rel.Attributes["confidence"])
+	if confidence, ok := rel.Attributes["toise.relationship.confidence"].(float64); !ok || confidence != 1.0 {
+		t.Errorf("relation confidence = %v, want 1.0", rel.Attributes["toise.relationship.confidence"])
 	}
 }
 

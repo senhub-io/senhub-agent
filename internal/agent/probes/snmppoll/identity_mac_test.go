@@ -201,8 +201,8 @@ func TestIdentity_MigrationFrom072AnnouncesSameAsThenRetires(t *testing.T) {
 	if to := fmt.Sprint(rel.ToID[idKeyNetworkDevice]); to != legacyID {
 		t.Errorf("same_as to %q, want %q", to, legacyID)
 	}
-	if rel.Attributes["basis"] != "rekey" {
-		t.Errorf("same_as basis = %v, want rekey", rel.Attributes["basis"])
+	if rel.Attributes["toise.relationship.basis"] != "rekey" {
+		t.Errorf("same_as basis = %v, want rekey", rel.Attributes["toise.relationship.basis"])
 	}
 	for _, ev := range rec.events {
 		if ev.Kind == entity.EntityDelete {

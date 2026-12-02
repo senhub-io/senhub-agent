@@ -62,8 +62,8 @@ func TestBuildHypervObservation_ComputeVM(t *testing.T) {
 	if e.ID["host.id"] != hostID {
 		t.Errorf("entity id host.id: want %q, got %q", hostID, e.ID["host.id"])
 	}
-	if e.ID["vmid"] != "vm-guid-abc" {
-		t.Errorf("entity id vmid: want %q, got %q", "vm-guid-abc", e.ID["vmid"])
+	if e.ID["toise.vmid"] != "vm-guid-abc" {
+		t.Errorf("entity id vmid: want %q, got %q", "vm-guid-abc", e.ID["toise.vmid"])
 	}
 	// The VM display name rides host.name (Toise Q2), not a vm.name attribute.
 	if e.Attributes["host.name"] != "TestVM" {
@@ -141,7 +141,7 @@ func TestBuildHypervObservation_GuestMachineID(t *testing.T) {
 		t.Errorf("entity type: want compute.vm (never a host facet), got %q", e.Type)
 	}
 	// Identity stays {hypervisor host.id, vmid} — the guest id is NOT the identity.
-	if e.ID["host.id"] != hostID || e.ID["vmid"] != "vm-guid-1" {
+	if e.ID["host.id"] != hostID || e.ID["toise.vmid"] != "vm-guid-1" {
 		t.Errorf("identity must stay {hypervisor host.id, vmid}: %+v", e.ID)
 	}
 	if e.Attributes["guest.host.id"] != guestID {
@@ -192,7 +192,7 @@ func TestBuildHypervObservation_RunsOnEdge(t *testing.T) {
 		if r.FromType != "compute.vm" {
 			t.Errorf("FromType: want compute.vm, got %q", r.FromType)
 		}
-		if r.FromID["vmid"] != "guid-2" || r.FromID["host.id"] != hostID {
+		if r.FromID["toise.vmid"] != "guid-2" || r.FromID["host.id"] != hostID {
 			t.Errorf("FromID must be the compute.vm identity {hypervisor host.id, vmid}: %+v", r.FromID)
 		}
 		if r.ToID["host.id"] != hostID {

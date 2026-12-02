@@ -340,8 +340,8 @@ func (r *RekeyAnnouncer) SameAs() (Relation, bool) {
 		ToType:   r.legacyType,
 		ToID:     r.legacyID,
 		Attributes: map[string]any{
-			"basis":      "rekey",
-			"confidence": 1.0,
+			"toise.relationship.basis":      "rekey",
+			"toise.relationship.confidence": 1.0,
 		},
 	}, true
 }

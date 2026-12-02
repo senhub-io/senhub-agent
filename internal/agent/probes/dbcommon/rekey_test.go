@@ -68,11 +68,11 @@ func TestRekeyAnnouncer_RetiresTheOldIdentityAndAliasesIt(t *testing.T) {
 	}
 	// Without these the consumer treats the alias as inert: it would travel the
 	// whole wire and collapse nothing.
-	if rel.Attributes["basis"] != "rekey" {
-		t.Errorf("basis = %v, want rekey", rel.Attributes["basis"])
+	if rel.Attributes["toise.relationship.basis"] != "rekey" {
+		t.Errorf("basis = %v, want rekey", rel.Attributes["toise.relationship.basis"])
 	}
-	if rel.Attributes["confidence"] != 1.0 {
-		t.Errorf("confidence = %v, want 1.0", rel.Attributes["confidence"])
+	if rel.Attributes["toise.relationship.confidence"] != 1.0 {
+		t.Errorf("confidence = %v, want 1.0", rel.Attributes["toise.relationship.confidence"])
 	}
 }
 

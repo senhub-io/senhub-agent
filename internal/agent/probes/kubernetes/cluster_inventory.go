@@ -127,8 +127,8 @@ func sameAsK8sNodeHost(nodeEnt, hostEnt entity.Entity) (entity.Relation, bool) {
 		ToType:   hostEnt.Type,
 		ToID:     hostEnt.ID,
 		Attributes: map[string]any{
-			"basis":      "k8s_api",
-			"confidence": 1.0,
+			"toise.relationship.basis":      "k8s_api",
+			"toise.relationship.confidence": 1.0,
 		},
 	}, true
 }
