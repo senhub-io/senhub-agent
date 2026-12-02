@@ -81,8 +81,11 @@ func TestConfirmationRefusalExitsNonZero(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			want := tc.want
 			if tc.name == "uninstall" && runtime.GOOS == "linux" && os.Geteuid() != 0 {
-				t.Skip("on Linux, uninstall refuses a non-root user before it asks for confirmation")
+				// On Linux, uninstall refuses a non-root user before it asks
+				// anything: the refusal must still exit non-zero and say why.
+				want = "root privileges"
 			}
 			cmd := exec.Command(os.Args[0], "-test.run=^TestConfirmationRefusalExitsNonZero$")
 			cmd.Dir = home
@@ -100,8 +103,8 @@ func TestConfirmationRefusalExitsNonZero(t *testing.T) {
 			if !errors.As(err, &exitErr) || exitErr.ExitCode() != cliexit.Failure {
 				t.Fatalf("err = %v, want exit code %d\nstdout: %s\nstderr: %s", err, cliexit.Failure, stdout.String(), stderr.String())
 			}
-			if !strings.Contains(stderr.String(), tc.want) {
-				t.Errorf("stderr %q does not name %s", stderr.String(), tc.want)
+			if !strings.Contains(stderr.String(), want) {
+				t.Errorf("stderr %q does not name %s", stderr.String(), want)
 			}
 			if _, statErr := os.Stat(cfg); statErr != nil {
 				t.Errorf("the configuration was touched: %v", statErr)
