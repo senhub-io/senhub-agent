@@ -388,6 +388,10 @@ func (s *Service) startLocked(ctx context.Context) error {
 				Msg("entity has no relation; dropped before emission (anti-orphan guard)")
 		}
 	})
+	det.OnMonitorsHoldError(func(err error) {
+		s.logger.Warn().Err(err).
+			Msg("cannot persist the monitors edges of silent targets; after a restart their edges may be retracted before the targets expire")
+	})
 
 	runCtx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
