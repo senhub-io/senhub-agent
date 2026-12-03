@@ -9,7 +9,8 @@
 # connection. When make check already passed on exactly the trees being
 # pushed (recorded by scripts/check-stamp.sh), it is not re-run here.
 #
-# 1. `make check` must pass, unless every pushed tree has a stamp.
+# 1. Unless every pushed tree has a stamp, the pushed commits must be the
+#    clean checked-out HEAD, and `make check` must pass on that tree.
 # 2. Then every executable in the optional directory of local checks runs,
 #    in name order, with the hook's arguments and standard input (the refs
 #    being pushed). Any failure stops the push. The directory is
@@ -44,6 +45,19 @@ if [ -n "$shas" ] && [ -x scripts/check-stamp.sh ] \
 	skip=1
 fi
 if [ "$skip" -eq 0 ]; then
+	if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
+		echo "pre-push: the commits being pushed are not the clean checked-out HEAD, so make check would not test them. Check out the commit, run make check, then push again (a passing make check is remembered for that tree)." >&2
+		exit 1
+	fi
+	head_sha=$(git rev-parse HEAD)
+	# shellcheck disable=SC2086 # one argument per pushed commit (hex only)
+	for sha in $shas; do
+		# An annotated tag is pushed as its tag object: compare the commit.
+		if [ "$(git rev-parse --verify --quiet "$sha^{commit}")" != "$head_sha" ]; then
+			echo "pre-push: the commits being pushed are not the clean checked-out HEAD, so make check would not test them. Check out the commit, run make check, then push again (a passing make check is remembered for that tree)." >&2
+			exit 1
+		fi
+	done
 	make check
 fi
 

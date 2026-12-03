@@ -95,7 +95,10 @@ its install command; no step is skipped. `golangci-lint` and its
 finding, existing ones included.
 
 `make hooks` installs the versioned `scripts/hooks/pre-push` hook (it
-sets `core.hooksPath`), which runs `make check` before every push.
+sets `core.hooksPath`), which runs `make check` before every push. When
+the checks have to run, the hook refuses a push whose commits are not
+the clean checked-out HEAD (untracked files included): the checks would
+not test what is pushed.
 Run `make check` before `git push`: git opens the connection before the
 hook runs, and a long wait for the race lock can let the server drop it.
 On success on a clean tree, `scripts/check-stamp.sh` records the tree

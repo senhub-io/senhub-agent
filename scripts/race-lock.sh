@@ -13,7 +13,9 @@
 #   a live holder           is never taken over, however long it runs
 #   a dead holder           (pid not running) is cleared, then retried
 #   no pid after 5 minutes  (killed between mkdir and the pid write) cleared
-#   EXIT INT TERM HUP       stop the suite, then release a lock this run holds
+#   EXIT INT TERM HUP       stop the suite, then release a lock this run holds;
+#                           INT sends TERM to the suite, because a background
+#                           command of a non-interactive shell ignores INT
 
 set -u
 LOCK="${SENHUB_RACE_LOCK:-}"
@@ -56,7 +58,7 @@ stop() {
 	exit "$1"
 }
 trap release EXIT
-trap 'stop 130 INT' INT
+trap 'stop 130 TERM' INT
 trap 'stop 143 TERM' TERM
 trap 'stop 129 HUP' HUP
 
