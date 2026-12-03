@@ -483,7 +483,7 @@ boot-smoke: ## Boot smoke tests against example configs
 # NEW: Test avec détection de race conditions
 test-race: ## Test avec détection de race conditions
 	@echo "$(GREEN)🏃‍♂️ Tests avec détection de race conditions...$(NC)"
-	@go test -race -v ./...
+	@GOMAXPROCS=4 scripts/race-lock.sh go test -race -p 2 ./...
 	@echo "$(GREEN)✅ Tests race terminés$(NC)"
 
 # NEW: Tests de performance
@@ -584,6 +584,51 @@ clean:
 	@rm -f coverage.html
 	@go clean -testcache
 
+QK_GOTOOLCHAIN := $(shell sh scripts/go-toolchain.sh)
+# A make assignment beats the environment on purpose: an ambient
+# GOTOOLCHAIN must not change what the checks compile with; a
+# command-line override still wins.
+# Exported too, so scripts/check-stamp.sh keys the stamp on the same toolchain.
+export QK_GOTOOLCHAIN
+ifneq ($(QK_GOTOOLCHAIN),)
+export GOTOOLCHAIN := $(QK_GOTOOLCHAIN)
+endif
+
+# check is the gate before every push (scripts/hooks/pre-push): vet, lint,
+# known vulnerabilities, gosec, then the tests under the race detector, one
+# race suite at a time on the machine (scripts/race-lock.sh). No step is
+# skipped: a missing tool fails the target with its install command.
+# Lint and gosec fail on findings new since CHECK_BASE; `make audit` lists
+# every existing gosec finding.
+CHECK_BASE ?= origin/master
+
+check: ## Contrôles obligatoires avant push (vet, lint, govulncheck, gosec, tests -race)
+	@echo '==> gofmt'
+	@test -z "$$(gofmt -l .)" || (gofmt -l . && exit 1)
+	@echo '==> go vet'
+	go vet ./...
+	@echo '==> golangci-lint'
+	@command -v golangci-lint >/dev/null 2>&1 || { echo 'golangci-lint is required: see https://golangci-lint.run/welcome/install/'; exit 1; }
+	golangci-lint run --timeout=10m --new-from-merge-base=$(CHECK_BASE)
+	@echo '==> govulncheck'
+	@command -v govulncheck >/dev/null 2>&1 || { echo 'govulncheck is required: go install golang.org/x/vuln/cmd/govulncheck@latest'; exit 1; }
+	govulncheck ./...
+	@echo '==> gosec'
+	golangci-lint run --timeout=10m --enable-only gosec --new-from-merge-base=$(CHECK_BASE)
+	@echo '==> go test -race'
+	GOMAXPROCS=4 scripts/race-lock.sh go test -race -p 2 ./...
+	@echo '==> check passed'
+	@scripts/check-stamp.sh record
+
+audit: ## Liste tous les constats gosec, existants compris
+	@command -v gosec >/dev/null 2>&1 || { echo 'gosec is required: go install github.com/securego/gosec/v2/cmd/gosec@latest'; exit 1; }
+	gosec -quiet ./...
+
+hooks: ## Installe le crochet pre-push versionné (scripts/hooks)
+	git config core.hooksPath scripts/hooks
+	chmod +x scripts/hooks/* scripts/race-lock.sh scripts/check-stamp.sh
+	@echo 'pre-push hook installed: make check runs before every push'
+
 # NEW: Aide avec tous les targets
 help: ## Affiche cette aide
 	@echo "$(GREEN)senhub-agent - Commandes disponibles:$(NC)"
@@ -600,4 +645,4 @@ help: ## Affiche cette aide
 	@echo "$(YELLOW)🛠️  Outils:$(NC)"
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | grep -E '(install-tools|help)' | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(YELLOW)%-15s$(NC) %s\n", $$1, $$2}'
 
-.PHONY: all build helm-lint build-windows verify-windows-version build-linux build-darwin package package-windows package-windows-msi package-linux packages package-darwin run test test-race benchmark coverage lint lint-fix security install-tools pre-commit quality-check release clean watch create-dist docs-params docs-metrics probesdk-api check-alerts test-oracle test-mysql test-postgresql test-database test-zabbix-import help package-version test-release-manifest check-version-pins set-version test-set-version
+.PHONY: check hooks audit all build helm-lint build-windows verify-windows-version build-linux build-darwin package package-windows package-windows-msi package-linux packages package-darwin run test test-race benchmark coverage lint lint-fix security install-tools pre-commit quality-check release clean watch create-dist docs-params docs-metrics probesdk-api check-alerts test-oracle test-mysql test-postgresql test-database test-zabbix-import help package-version test-release-manifest check-version-pins set-version test-set-version
