@@ -4,6 +4,7 @@ package netconn
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net/netip"
 	"syscall"
@@ -18,7 +19,7 @@ func DumpTCP() ([]Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer unix.Close(fd)
+	defer unix.Close(fd) //nolint:errcheck // a netlink socket holds no buffered data to lose on close
 
 	var all []Conn
 	for _, family := range []uint8{unix.AF_INET, unix.AF_INET6} {
@@ -40,7 +41,7 @@ func DumpTCP() ([]Conn, error) {
 			msgs, done, err := parseDiagMessages(buf[:n])
 			if err != nil {
 				// A kernel without IPv6 answers the AF_INET6 dump with an error.
-				if family == unix.AF_INET6 && (err == unix.EAFNOSUPPORT || err == unix.ENOENT || err == unix.EINVAL) {
+				if family == unix.AF_INET6 && (errors.Is(err, unix.EAFNOSUPPORT) || errors.Is(err, unix.ENOENT) || errors.Is(err, unix.EINVAL)) {
 					break
 				}
 				return nil, err

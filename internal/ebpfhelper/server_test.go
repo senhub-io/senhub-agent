@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -66,6 +67,9 @@ func TestServerHelloAndSnapshot(t *testing.T) {
 }
 
 func TestServerSocketMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("socket permission bits are POSIX; the helper runs on Linux")
+	}
 	path := startServer(t, NewTracker(0, 0), nil)
 	st, err := os.Stat(path)
 	if err != nil {

@@ -25,7 +25,8 @@ PRTG, Nagios, Zabbix, Prometheus or any OpenTelemetry backend.
   probe failure.
 - **Network devices** (free): SNMP v2c/v3 polling (MIB-II, IF-MIB, custom
   OIDs), SNMP trap receiver with your MIBs, and, with a `discovery` block,
-  the devices around the host mapped from their LLDP neighbours and routes.
+  the devices around the host mapped from their LLDP and Cisco CDP
+  neighbours and routes.
 - **Universal collection** (free): embedded OTLP receiver, Prometheus
   scraping, syslog receiver, and an exec probe that runs your Nagios
   plugins unchanged.

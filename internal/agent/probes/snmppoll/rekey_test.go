@@ -108,6 +108,8 @@ func newRekeyTestSource(t *testing.T) (*snmpEntitySource, *recordedDeletes) {
 	s := newEntitySource(&config{Target: "192.0.2.1", TopologyInterval: time.Minute}, testLogger(t))
 	s.registry = newPolledRegistry()
 	s.registry.warmupOverride = time.Nanosecond
+	// A coarse clock (Windows) can read the same instant twice.
+	s.registry.started = time.Now().Add(-time.Second)
 	s.publish = rec.publish
 	return s, rec
 }
