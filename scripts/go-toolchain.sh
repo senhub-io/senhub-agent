@@ -66,12 +66,14 @@ else
 	exit 0
 fi
 
-# A bare "go 1.26" directive means 1.26.0.
+# A bare "go 1.26" names no toolchain: CI's setup-go takes the latest
+# 1.26.x, which cannot be known here. Force nothing and say so.
 v=${ver#go}
 major=${v%%.*}
 rest=${v#*.}
 if [ "$v" != "$major" ] && [ -n "$major" ] && [ "$rest" = "${rest%%[!0-9]*}" ]; then
-	v=$major.$rest.0
+	echo "go-toolchain: $gofile says go $v without a patch; add a toolchain line to pin what make check uses" >&2
+	exit 0
 fi
 
 # is_version accepts goMAJOR.MINOR plus an optional .PATCH, rcN or betaN.
