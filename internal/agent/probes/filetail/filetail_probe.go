@@ -137,7 +137,7 @@ func (p *FileTailProbe) warnProtectedHomePaths() {
 		return
 	}
 	for _, configured := range p.config.Paths {
-		dir, hidden := HiddenByProtectHome(configured)
+		dir, hidden := hiddenFromAgent(configured, os.Stat, filepath.Glob)
 		if !hidden {
 			continue
 		}

@@ -209,8 +209,10 @@ On Linux, the systemd unit of the agent sets `ProtectHome=true`, which makes
 `/home`, `/root` and `/run/user` appear empty to the service. A path under
 one of them is never read, and `ReadOnlyPaths=` cannot bring it back: with
 `ProtectHome=true` the directories are inaccessible, not read-only. At
-construction the probe logs a warning that names the directory, and
-`agent config check` prints the same warning with the fix.
+construction the probe logs a warning that names the directory when the
+service cannot see the path; a path a drop-in exposes gives no warning.
+`agent config check` runs outside the service, so it cannot tell: it prints
+the warning with the fix for every such path.
 
 Override the setting with a drop-in, which survives package upgrades:
 
