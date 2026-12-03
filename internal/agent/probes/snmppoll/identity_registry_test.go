@@ -100,11 +100,11 @@ func TestEffectiveSweepCadenceIsTheCoarserInterval(t *testing.T) {
 // endpoint rides the id the neighbour's own poll assigned, not a mac: shadow.
 func TestBuildObservation_NeighborReconciledViaRegistry(t *testing.T) {
 	neighMAC := []byte{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}
-	resolve := func(n deviceIdentity) string {
+	resolve := func(n deviceIdentity, port string) (string, string, bool) {
 		if len(n.ChassisMAC) > 0 && macHex(n.ChassisMAC) == macHex(neighMAC) {
-			return "serial:9:NEIGH" // the canonical id the neighbour's own poll assigned
+			return "serial:9:NEIGH", port, true // the canonical id the neighbour's own poll assigned
 		}
-		return resolveDeviceID(n)
+		return exactLLDPResolver(n, port)
 	}
 
 	self := deviceIdentity{Serial: "FOC1", VendorPEN: "9", SysName: "core-sw"}

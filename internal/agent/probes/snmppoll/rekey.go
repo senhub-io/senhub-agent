@@ -2,7 +2,6 @@ package snmppoll
 
 import (
 	"encoding/hex"
-	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -138,7 +137,7 @@ func (s *snmpEntitySource) armRekey(res sweepResult, degraded bool, now time.Tim
 	if s.registry != nil && hadPrev && prev.deviceID != res.deviceID && ambiguousPrev {
 		target := net.JoinHostPort(s.cfg.Target, strconv.Itoa(int(s.cfg.Port)))
 		publishedBySelf, publishedByOther := false, false
-		for _, t := range s.registry.publishers(prev.deviceID) {
+		for _, t := range s.registry.publishers(prev.deviceID, now) {
 			if t == target {
 				publishedBySelf = true
 			} else {
@@ -147,7 +146,7 @@ func (s *snmpEntitySource) armRekey(res sweepResult, degraded bool, now time.Tim
 		}
 		switch {
 		case publishedBySelf && !publishedByOther:
-			if ann := s.armMigration(prev.deviceID, res.deviceID); ann != nil {
+			if ann := s.armMigration(prev.deviceID, res.deviceID, true); ann != nil {
 				if _, ok := ann.SameAs(); !ok {
 					break
 				}
@@ -188,7 +187,7 @@ func (s *snmpEntitySource) armRekey(res sweepResult, degraded bool, now time.Tim
 				continue
 			}
 		}
-		ann := s.armMigration(old, res.deviceID)
+		ann := s.armMigration(old, res.deviceID, false)
 		if ann == nil {
 			continue
 		}
@@ -211,9 +210,11 @@ func (s *snmpEntitySource) armRekey(res sweepResult, degraded bool, now time.Tim
 	}
 }
 
-// armMigration arms the announcer of one declared migration, once per old id
-// per target. It returns nil when that old id was already armed.
-func (s *snmpEntitySource) armMigration(oldID, newID string) *entity.RekeyAnnouncer {
+// armMigration arms the announcer of one migration, once per old id per
+// target. It returns nil when that old id was already armed. live marks an
+// observed identity change (the id really was emitted before), which is
+// exempt from the fresh-install decision.
+func (s *snmpEntitySource) armMigration(oldID, newID string, live bool) *entity.RekeyAnnouncer {
 	s.rekeyMu.Lock()
 	defer s.rekeyMu.Unlock()
 	if s.migrations == nil {
@@ -228,6 +229,9 @@ func (s *snmpEntitySource) armMigration(oldID, newID string) *entity.RekeyAnnoun
 		entity.TypeNetworkDevice,
 		map[string]any{idKeyNetworkDevice: newID},
 	)
+	if live {
+		ann.Live()
+	}
 	s.migrations[oldID] = ann
 	return ann
 }
@@ -240,28 +244,11 @@ func (s *snmpEntitySource) armMigration(oldID, newID string) *entity.RekeyAnnoun
 func (s *snmpEntitySource) announceMigrations(obs *entity.Observation) {
 	s.rekeyMu.Lock()
 	anns := make([]*entity.RekeyAnnouncer, 0, len(s.migrations))
-	oldIDs := make(map[string]struct{}, len(s.migrations))
-	for old, a := range s.migrations {
+	for _, a := range s.migrations {
 		anns = append(anns, a)
-		oldIDs[old] = struct{}{}
 	}
 	s.rekeyMu.Unlock()
 
-	// A rekey migration supersedes a chassis alias pointing at the old
-	// id: the consumer keeps only one relation per (type, from, to) so
-	// the alias would shadow the migration same_as, and the old device
-	// is being deleted anyway. Drop such aliases both while the
-	// announcement window is open and after it closes.
-	kept := obs.Relations[:0]
-	for _, rel := range obs.Relations {
-		if rel.Attributes["basis"] == "lldp_chassis" {
-			if _, ok := oldIDs[fmt.Sprint(rel.ToID[idKeyNetworkDevice])]; ok {
-				continue
-			}
-		}
-		kept = append(kept, rel)
-	}
-	obs.Relations = kept
 	for _, a := range anns {
 		if rel, ok := a.SameAs(); ok {
 			obs.Relations = append(obs.Relations, rel)

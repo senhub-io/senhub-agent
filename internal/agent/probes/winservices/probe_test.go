@@ -360,8 +360,8 @@ func TestEntitySource_AnnouncesTheRetiredIdentity(t *testing.T) {
 	if alias.ToID[idKeyServiceInstanceID] != legacyServiceInstanceID {
 		t.Errorf("alias points at %v, want %q", alias.ToID[idKeyServiceInstanceID], legacyServiceInstanceID)
 	}
-	if alias.Attributes["confidence"] != 1.0 {
-		t.Errorf("confidence = %v; without it the consumer treats the alias as inert", alias.Attributes["confidence"])
+	if alias.Attributes["toise.relationship.confidence"] != 1.0 {
+		t.Errorf("confidence = %v; without it the consumer treats the alias as inert", alias.Attributes["toise.relationship.confidence"])
 	}
 }
 

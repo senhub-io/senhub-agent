@@ -2393,7 +2393,7 @@ ended":
 |---|---|---|
 | `terminated` | the resource ended | the source answered and stopped listing the entity (an empty observation with `ok=true` is the legitimate way to say everything it watched is gone) |
 | `parent_removed` | the resource ended | the entity lost its anchoring relation and is no longer reachable in the graph |
-| `unmonitored` | **the observation ended — the resource may still be running** | the source was unregistered (its probe stopped, or was removed from the configuration), or it failed for longer than `lastGoodTTL`; also a device `snmp_poll` can no longer read (three topology intervals without an answer, or a table walk that failed) |
+| `unmonitored` | **the observation ended — the resource may still be running** | the source was unregistered (its probe stopped, or was removed from the configuration). A source that fails for longer than `lastGoodTTL`, or a device `snmp_poll` can no longer read, is a silent producer: its entities are not deleted, the agent stops re-asserting them and the consumer expires them (`liveness_expiry`) |
 | `aged_out` | **a cache forgot the entry — nobody saw it leave** | reserved for an entity read from a cache. A `network.neighbor` is no longer deleted by absence at all: it carries `RetireByExpiry`, announces a 24-hour `entity.report.interval`, and the consumer expires it (`liveness_expiry`) |
 
 `aged_out` is deliberately not `evicted`: the consumer's contract gives that
@@ -2420,6 +2420,19 @@ Relations live **inside** the `entity.state` event of their source entity; a
 relation the source stops listing is removed (removal-by-absence). There is
 therefore nothing to route beyond the entity
 events themselves.
+
+Removal-by-absence applies to the agent's own `monitors` edges too: they ride
+on its `service.instance`, which stays alive, so dropping the edge of a target
+that merely went silent would read as a removal. The detector therefore keeps
+listing a `monitors` edge of a silent target until `D` + one cycle, with `D` the
+last time a source that answered listed the edge plus the interval announced for
+the target. By then the consumer has expired the target and retired the edge by
+cascade, so the absence changes nothing. The records survive a restart
+(`monitors-hold.json` in the state directory, written only when an edge is added,
+dropped or starts being held, and at shutdown), so the first cycles after a start
+do not retract edges either. The edge is dropped at once when its source is
+unregistered, when the target has a departure reason other than silence, or when
+the target is still listed without the edge.
 
 ### The canonical otelcol filter
 

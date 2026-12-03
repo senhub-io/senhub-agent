@@ -18,7 +18,7 @@ import (
 func TestApplyGovernance_StampsSelfDevice(t *testing.T) {
 	self := deviceIdentity{Serial: "SN1", VendorPEN: "9", MgmtIP: "10.0.12.5", SysName: "sw-par-01"}
 	selfID := resolveDeviceID(self)
-	obs := buildObservation(self, lldpTopology{}, nil, nil, nil, resolveDeviceID)
+	obs := buildObservation(self, lldpTopology{}, nil, nil, nil, exactLLDPResolver)
 
 	rules, err := governance.ParseRules([]any{
 		map[string]any{
@@ -74,7 +74,7 @@ func TestBuildObservation_ConnectedTo(t *testing.T) {
 			SysName:          "neigh",
 		}},
 	}
-	obs := buildObservation(self, topo, nil, nil, nil, resolveDeviceID)
+	obs := buildObservation(self, topo, nil, nil, nil, exactLLDPResolver)
 
 	// Only the self device: the neighbour device and its port are referenced
 	// by the edge, not emitted here — the neighbour's own poll emits them.
@@ -117,7 +117,7 @@ func TestBuildObservation_ConnectedTo_Gating(t *testing.T) {
 			PortIdSubtype: portSubtypeIfName, PortId: []byte("Gi0/2"), SysName: "n2",
 		},
 	}}
-	obs := buildObservation(self, topo, nil, ifaces, nil, resolveDeviceID)
+	obs := buildObservation(self, topo, nil, ifaces, nil, exactLLDPResolver)
 
 	for _, r := range obs.Relations {
 		if r.Type == relConnectedTo {
@@ -138,14 +138,14 @@ func TestBuildObservation_ConnectedTo_Gating(t *testing.T) {
 }
 
 func TestBuildObservation_NoNeighbors(t *testing.T) {
-	obs := buildObservation(deviceIdentity{Serial: "X", VendorPEN: "9"}, lldpTopology{}, nil, nil, nil, resolveDeviceID)
+	obs := buildObservation(deviceIdentity{Serial: "X", VendorPEN: "9"}, lldpTopology{}, nil, nil, nil, exactLLDPResolver)
 	if len(obs.Entities) != 1 || len(obs.Relations) != 0 {
 		t.Errorf("self-only expected, got %+v", obs)
 	}
 }
 
 func TestBuildObservation_NoIdentity(t *testing.T) {
-	obs := buildObservation(deviceIdentity{}, lldpTopology{}, nil, nil, nil, resolveDeviceID)
+	obs := buildObservation(deviceIdentity{}, lldpTopology{}, nil, nil, nil, exactLLDPResolver)
 	if len(obs.Entities) != 0 || len(obs.Relations) != 0 {
 		t.Errorf("expected nothing when device unidentifiable, got %+v", obs)
 	}
@@ -161,7 +161,7 @@ func TestBuildObservation_SkipsSelfLoop(t *testing.T) {
 	topo := lldpTopology{Neighbors: []lldpNeighbor{
 		{ChassisIdSubtype: subtypeMacAddress, ChassisId: []byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55}},
 	}}
-	obs := buildObservation(self, topo, nil, nil, nil, resolveDeviceID)
+	obs := buildObservation(self, topo, nil, nil, nil, exactLLDPResolver)
 	if len(obs.Entities) != 1 {
 		t.Errorf("self only expected, got %+v", obs)
 	}
@@ -184,7 +184,7 @@ func TestBuildObservation_NetworkRoute(t *testing.T) {
 		{Destination: "10.50.0.0/16", NextHop: "10.0.0.9", Type: 3},                 // connected → next hop 0.0.0.0
 		{Destination: "", NextHop: "10.0.0.7", Type: routeTypeRemote},               // unparseable index → skip
 	}
-	obs := buildObservation(self, lldpTopology{}, routes, nil, nil, resolveDeviceID)
+	obs := buildObservation(self, lldpTopology{}, routes, nil, nil, exactLLDPResolver)
 
 	// self device + 4 routes (10.20.0.0/16 via .254 and via .2, 0.0.0.0/0,
 	// connected 10.50.0.0/16); private gateways get no address node
@@ -245,7 +245,7 @@ func TestBuildObservation_RouteNextHopVia(t *testing.T) {
 		{Destination: "10.12.0.0/16", NextHop: "172.20.0.1", Type: routeTypeRemote},
 		{Destination: "10.13.0.0/16", NextHop: "100.64.0.1", Type: routeTypeRemote},
 	}
-	obs := buildObservation(self, lldpTopology{}, routes, nil, nil, resolveDeviceID)
+	obs := buildObservation(self, lldpTopology{}, routes, nil, nil, exactLLDPResolver)
 
 	wantAddr := map[string]any{"network.address": "51.255.48.1"}
 	var via int
@@ -295,7 +295,7 @@ func TestBuildObservation_NoRetiredEdgeRelations(t *testing.T) {
 	}}}
 	routes := []routeRow{{Destination: "10.20.0.0/16", NextHop: "10.0.0.254", Type: routeTypeRemote, Metric: 5}}
 	addrs := []ipAddr{{IfIndex: "1", IP: "192.0.2.10"}}
-	obs := buildObservation(self, topo, routes, ifaces, addrs, resolveDeviceID)
+	obs := buildObservation(self, topo, routes, ifaces, addrs, exactLLDPResolver)
 
 	// The fixture exercises every relation family the source can emit.
 	want := map[string]bool{relHasInterface: false, relConnectedTo: false, relHasRoute: false, relBoundTo: false}
@@ -327,7 +327,7 @@ func TestBuildObservation_NetworkInterface(t *testing.T) {
 		{Index: "4", Name: "", OperStatus: ifOperUp},            // unnamed → skip
 		{Index: "5", Name: "Lo0", OperStatus: ifOperNotPresent}, // notPresent → skip
 	}
-	obs := buildObservation(self, lldpTopology{}, nil, ifaces, nil, resolveDeviceID)
+	obs := buildObservation(self, lldpTopology{}, nil, ifaces, nil, exactLLDPResolver)
 
 	// self device + 2 named present interfaces (Gi0/1, Gi0/2)
 	if len(obs.Entities) != 3 {
@@ -389,7 +389,7 @@ func TestBuildObservation_NetworkAddress(t *testing.T) {
 		{IP: "127.0.0.1", IfIndex: "2"},   // loopback (host-local) → skip
 		{IP: "172.18.0.1", IfIndex: "3"},  // Docker user bridge on br-<hex> → skip by iface name
 	}
-	obs := buildObservation(self, lldpTopology{}, nil, ifaces, addrs, resolveDeviceID)
+	obs := buildObservation(self, lldpTopology{}, nil, ifaces, addrs, exactLLDPResolver)
 
 	var addrEnts, boundTo int
 	for _, e := range obs.Entities {
@@ -495,7 +495,7 @@ func TestMaybeSweep_PopulatesAndRateLimits(t *testing.T) {
 	if !ok {
 		t.Fatal("after a successful sweep the observation must report ok")
 	}
-	if len(obs.Entities) != 1 || obs.Entities[0].Attributes["sys.name"] != "first" {
+	if len(obs.Entities) != 1 || obs.Entities[0].Attributes["toise.sys.name"] != "first" {
 		t.Fatalf("after first sweep: %+v", obs)
 	}
 	if obs.Entities[0].ID[idKeyNetworkDevice] != "name:first" {
@@ -504,13 +504,13 @@ func TestMaybeSweep_PopulatesAndRateLimits(t *testing.T) {
 
 	// Within the interval → no re-sweep; cache unchanged even with fresh data.
 	s.maybeSweep(mk("second"), t0.Add(1*time.Second))
-	if o, _ := s.Observe(); o.Entities[0].Attributes["sys.name"] != "first" {
+	if o, _ := s.Observe(); o.Entities[0].Attributes["toise.sys.name"] != "first" {
 		t.Errorf("should not re-sweep within interval")
 	}
 
 	// After the interval → re-sweep.
 	s.maybeSweep(mk("third"), t0.Add(11*time.Minute))
-	if o, _ := s.Observe(); o.Entities[0].Attributes["sys.name"] != "third" {
+	if o, _ := s.Observe(); o.Entities[0].Attributes["toise.sys.name"] != "third" {
 		t.Errorf("should re-sweep after interval")
 	}
 }
@@ -610,14 +610,14 @@ func TestSelfAttrs_Readable(t *testing.T) {
 		HwFirmware: "15.0(2)SE",
 	}
 	a := selfAttrs(self)
-	if a["sys.name"] != "core-sw-01" {
-		t.Errorf("sys.name = %v, want core-sw-01 (dotted key, not sys_name)", a["sys.name"])
+	if a["toise.sys.name"] != "core-sw-01" {
+		t.Errorf("sys.name = %v, want core-sw-01", a["toise.sys.name"])
 	}
 	if _, ok := a["mgmt.ip"]; ok {
 		t.Errorf("mgmt.ip is observer-dependent and must not be an attribute: %v", a)
 	}
-	if a["device.role"] != "router" {
-		t.Errorf("device.role = %v, want router (L2+L3)", a["device.role"])
+	if a["senhub.device.role"] != "router" {
+		t.Errorf("device.role = %v, want router (L2+L3)", a["senhub.device.role"])
 	}
 	if _, ok := a["vendor"]; ok {
 		t.Errorf("bare vendor key is forbidden by the toise contract: %v", a["vendor"])
@@ -672,7 +672,7 @@ func TestBuildObservation_InterfaceCarriesItsSubnet(t *testing.T) {
 	if addrs[0].Prefix != 24 {
 		t.Fatalf("prefix = %d, want 24", addrs[0].Prefix)
 	}
-	obs := buildObservation(self, lldpTopology{}, nil, ifaces, addrs, resolveDeviceID)
+	obs := buildObservation(self, lldpTopology{}, nil, ifaces, addrs, exactLLDPResolver)
 	for _, e := range obs.Entities {
 		if e.Type == entityTypeNetworkInterface {
 			if !reflect.DeepEqual(e.Attributes[entity.AttrInterfaceSubnets], []string{"10.0.0.0/24"}) || !reflect.DeepEqual(e.Attributes[entity.AttrInterfaceAddresses], []string{"10.0.0.1/24"}) {
@@ -693,7 +693,7 @@ func TestBuildObservation_TargetWithoutIfTableIsAnchoredByMonitors(t *testing.T)
 
 	self := deviceIdentity{Serial: "SN-BARE", VendorPEN: "9", MgmtIP: "10.0.12.5"}
 	selfID := resolveDeviceID(self)
-	obs := buildObservation(self, lldpTopology{}, nil, nil, nil, resolveDeviceID)
+	obs := buildObservation(self, lldpTopology{}, nil, nil, nil, exactLLDPResolver)
 
 	if len(obs.Entities) != 1 || obs.Entities[0].Type != entityTypeNetworkDevice {
 		t.Fatalf("entities = %+v, want only the polled device", obs.Entities)
@@ -711,7 +711,7 @@ func TestBuildObservation_TargetWithoutIfTableIsAnchoredByMonitors(t *testing.T)
 func TestBuildObservation_NoMonitorsWithoutAgentID(t *testing.T) {
 	agentstate.SetAgentInstanceID("")
 	self := deviceIdentity{Serial: "SN-BARE", VendorPEN: "9", MgmtIP: "10.0.12.5"}
-	obs := buildObservation(self, lldpTopology{}, nil, nil, nil, resolveDeviceID)
+	obs := buildObservation(self, lldpTopology{}, nil, nil, nil, exactLLDPResolver)
 	if len(obs.Relations) != 0 {
 		t.Errorf("relations = %+v, want none without an agent id", obs.Relations)
 	}
@@ -741,7 +741,7 @@ func TestBuildObservation_ConnectedToNeedsAnUpPort(t *testing.T) {
 	links := func(status int) int {
 		ifaces := []ifaceRow{{Index: "5", Name: "Gi1/0/5", OperStatus: status}}
 		n := 0
-		for _, r := range buildObservation(self, topo, nil, ifaces, nil, resolveDeviceID).Relations {
+		for _, r := range buildObservation(self, topo, nil, ifaces, nil, exactLLDPResolver).Relations {
 			if r.Type == relConnectedTo {
 				n++
 			}
