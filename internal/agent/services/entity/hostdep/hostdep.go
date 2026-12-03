@@ -37,6 +37,7 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"time"
 
 	gnet "github.com/shirou/gopsutil/v3/net"
 	"github.com/shirou/gopsutil/v3/process"
@@ -69,6 +70,9 @@ const (
 	// The configured value comes from entities.depends_on_debounce; this is the
 	// fallback when the caller passes a non-positive threshold.
 	defaultThreshold = 3
+
+	// DefaultThreshold is defaultThreshold for the observers of the same read.
+	DefaultThreshold = defaultThreshold
 )
 
 // peerKey aggregates per distinct (dependent service, peer endpoint): many
@@ -108,6 +112,9 @@ type dependant struct {
 	svcID, svcName string
 	addr, port     string
 	foundation     bool
+	// tuple is the socket this observation came from, the join key for the
+	// per-edge connection metrics.
+	tuple tupleKey
 }
 
 // nameEntry caches a pid's resolved executable name across scrapes, guarded by
@@ -122,17 +129,31 @@ type nameEntry struct {
 type Source struct {
 	hostID      func() string
 	connections func(string) ([]gnet.ConnectionStat, error) // nil → gnet.Connections
+	uidView     func() *uidView                             // nil → buildUIDView
 	procName    func(int32) string                          // nil → gopsutil process name
 	procCreated func(int32) (int64, bool)                   // nil → gopsutil CreateTime
 	agentID     func() string                               // nil → agentstate.GetAgentInstanceID
 	selfPID     func() int32                                // nil → os.Getpid
 	ephemeral   func() (uint32, uint32)                     // nil → the OS dynamic port range
+	now         func() time.Time                            // nil → time.Now
 	threshold   int
 	exclude     []*net.IPNet // peer endpoints in these ranges are dropped (privacy)
 	// onBlind is called once, the first time the source finds it cannot
 	// attribute any socket but its own. Nil-safe.
 	onBlind  func(observed, unattributable int)
 	blindOne sync.Once
+
+	// inbound receives the inbound rows of every successful socket read.
+	// noOutbound turns the dependency edges off, for an agent that wants
+	// only the inbound rows: the read is shared, the edges are not.
+	inbound    InboundSink
+	noOutbound bool
+
+	// ebpf is the optional helper view; ebpfView is its snapshot for the
+	// scrape in progress, set and read under mu.
+	ebpf        EBPFSource
+	onEBPFError func(error)
+	ebpfView    *ebpfView
 
 	mu     sync.Mutex
 	streak map[peerKey]streakState // debounce position per peer endpoint
@@ -142,6 +163,10 @@ type Source struct {
 	// once, not on every cycle. Keyed by (pid, createTime); pruned each scrape
 	// to the pids still present, so it cannot outgrow the live socket table.
 	nameLRU map[int32]nameEntry
+
+	// edges receives, after each successful scrape, the edges now emitted and
+	// the sockets attributed to them (see edgemetrics.go).
+	edges *edgeRegistry
 }
 
 // New builds the host-dependency source. hostID returns the host's stable id,
@@ -160,6 +185,7 @@ func New(hostID func() string, threshold int, exclude []*net.IPNet) *Source {
 		exclude:   exclude,
 		streak:    map[peerKey]streakState{},
 		nameLRU:   map[int32]nameEntry{},
+		edges:     sharedEdges,
 	}
 }
 
@@ -168,6 +194,60 @@ func New(hostID func() string, threshold int, exclude []*net.IPNet) *Source {
 // non-root daemon sees, since mapping a socket to its owner reads
 // /proc/<pid>/fd and that is owner-only. Nil-safe; call before Observe.
 func (s *Source) OnBlind(fn func(observed, unattributable int)) { s.onBlind = fn }
+
+// InboundRow is one established connection whose local port is one of this
+// host's listening ports: someone connected to a local listener.
+type InboundRow struct {
+	LocalPort  uint32
+	LocalIP    string
+	CallerIP   string
+	CallerPort uint32
+}
+
+// InboundSink receives the inbound rows of one successful socket read, with
+// the host id and the time of the read.
+type InboundSink func(hostID string, rows []InboundRow, now time.Time)
+
+// SetInboundSink registers the consumer of the inbound rows. They come from
+// the read Observe already does, so no second scan of the socket table is
+// made. Nil-safe; call before Observe.
+func (s *Source) SetInboundSink(sink InboundSink) { s.inbound = sink }
+
+// DisableOutbound keeps the socket read and the inbound sink but makes
+// Observe return no dependency edge. Call before Observe.
+func (s *Source) DisableOutbound() { s.noOutbound = true }
+
+// inboundRows applies the direction rule of scrape from the other side: an
+// ESTABLISHED row whose local port is in the LISTEN set is inbound.
+func inboundRows(conns []gnet.ConnectionStat) []InboundRow {
+	listenPorts := listenPortSet(conns)
+	var rows []InboundRow
+	for _, c := range conns {
+		if c.Status != statusEstablished || !listenPorts[c.Laddr.Port] {
+			continue
+		}
+		if c.Raddr.IP == "" || c.Raddr.Port == 0 {
+			continue
+		}
+		rows = append(rows, InboundRow{
+			LocalPort:  c.Laddr.Port,
+			LocalIP:    c.Laddr.IP,
+			CallerIP:   c.Raddr.IP,
+			CallerPort: c.Raddr.Port,
+		})
+	}
+	return rows
+}
+
+func listenPortSet(conns []gnet.ConnectionStat) map[uint32]bool {
+	ports := map[uint32]bool{}
+	for _, c := range conns {
+		if c.Status == statusListen {
+			ports[c.Laddr.Port] = true
+		}
+	}
+	return ports
+}
 
 // excluded reports whether a peer IP falls in any operator-excluded range.
 func (s *Source) excluded(ip string) bool {
@@ -205,10 +285,38 @@ func (s *Source) Observe() (entity.Observation, bool) {
 		return entity.Observation{}, false
 	}
 
+	if s.inbound != nil {
+		nowFn := s.now
+		if nowFn == nil {
+			nowFn = time.Now
+		}
+		s.inbound(hostID, inboundRows(conns), nowFn())
+	}
+	if s.noOutbound {
+		return entity.Observation{}.WithScope(entity.ScopeHostDep), true
+	}
+
+	// Owners by uid, read only when a socket's owner could not be read
+	// directly; outside the lock, as it walks /proc.
+	var view *uidView
+	for _, c := range conns {
+		if c.Status == statusEstablished && c.Pid == 0 {
+			viewFn := s.uidView
+			if viewFn == nil {
+				viewFn = buildUIDView
+			}
+			view = viewFn()
+			break
+		}
+	}
+
+	eb := s.fetchEBPF()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	deps, nextLRU, unattributable := s.scrape(conns, hostID, s.nameLRU)
+	s.ebpfView = eb
+	deps, nextLRU, unattributable := s.scrape(conns, hostID, s.nameLRU, view)
 	// Replace the LRU with only the pids named this scrape: a vanished pid drops
 	// out, keeping the cache bounded by the live socket table.
 	s.nameLRU = nextLRU
@@ -220,9 +328,9 @@ func (s *Source) Observe() (entity.Observation, bool) {
 	// consequences: the tracker would read the absence as "nothing depends on
 	// anything any more" and retire every dependency the consumer holds. Say the
 	// view failed instead, which is what it did. The detector then serves the
-	// last good one until its TTL, and what finally goes is marked unmonitored
-	// rather than terminated (#806) — we stopped being able to look, the
-	// dependencies did not end.
+	// last good one until its TTL, and past it stops re-asserting them without
+	// a delete (#806) — we stopped being able to look, the dependencies did not
+	// end. Only a complete, successful read that no longer lists one removes it.
 	if unattributable > 0 && !hasAttributableDependant(deps) {
 		s.blindOne.Do(func() {
 			if s.onBlind != nil {
@@ -259,6 +367,8 @@ func (s *Source) Observe() (entity.Observation, bool) {
 		next[k] = streakState{hits: hits, dep: d}
 	}
 	s.streak = next
+	s.edges.publish(emittedEdges(next, s.threshold, hostID), deps)
+	s.edges.setEBPFRetransmits(eb.retransmits())
 
 	return buildObservation(next, s.threshold, hostID).WithScope(entity.ScopeHostDep), true
 }
@@ -293,9 +403,14 @@ const earnWindow = 15
 // that really ends stays in the graph for the width of the window. A
 // sampler cannot tell "gone" from "not sampled" faster than the
 // phenomenon's own rhythm.
-func (s *Source) forgetAfter(streakState) int {
-	if s.threshold > earnWindow {
-		return s.threshold
+func (s *Source) forgetAfter(streakState) int { return ForgetAfter(s.threshold) }
+
+// ForgetAfter is the miss tolerance for a given debounce threshold. Other
+// observers of the same socket read use it so that "present", "absent" and
+// "gone" mean the same thing wherever the table is looked at.
+func ForgetAfter(threshold int) int {
+	if threshold > earnWindow {
+		return threshold
 	}
 	return earnWindow
 }
@@ -317,13 +432,8 @@ func hasAttributableDependant(deps []dependant) bool {
 // priorLRU is the previous scrape's pid→name cache; scrape returns the cache to
 // keep (only the pids it named this scrape), which the caller swaps in under the
 // lock.
-func (s *Source) scrape(conns []gnet.ConnectionStat, hostID string, priorLRU map[int32]nameEntry) (deps []dependant, lru map[int32]nameEntry, unattributable int) {
-	listenPorts := map[uint32]bool{}
-	for _, c := range conns {
-		if c.Status == statusListen {
-			listenPorts[c.Laddr.Port] = true
-		}
-	}
+func (s *Source) scrape(conns []gnet.ConnectionStat, hostID string, priorLRU map[int32]nameEntry, view *uidView) (deps []dependant, lru map[int32]nameEntry, unattributable int) {
+	listenPorts := listenPortSet(conns)
 	nameFn := s.procName
 	if nameFn == nil {
 		nameFn = processName
@@ -372,6 +482,10 @@ func (s *Source) scrape(conns []gnet.ConnectionStat, hostID string, priorLRU map
 		d := dependant{
 			addr: c.Raddr.IP,
 			port: strconv.FormatUint(uint64(c.Raddr.Port), 10),
+			tuple: tupleKey{
+				laddr: normalizeIP(c.Laddr.IP), lport: c.Laddr.Port,
+				raddr: normalizeIP(c.Raddr.IP), rport: c.Raddr.Port,
+			},
 		}
 		switch {
 		case c.Pid == self && agentID != "":
@@ -394,6 +508,30 @@ func (s *Source) scrape(conns []gnet.ConnectionStat, hostID string, priorLRU map
 				}
 			}
 		default:
+			// Owner unreadable without privilege: name it by its uid when
+			// every process of that uid shares one executable name.
+			if c.Pid == 0 {
+				if n, ok := view.nameFor(normalizeIP(c.Laddr.IP), c.Laddr.Port, normalizeIP(c.Raddr.IP), c.Raddr.Port); ok {
+					d.svcID = n + "@" + hostID
+					d.svcName = n
+					out = append(out, d)
+					continue
+				}
+				// Several users share the uid, or the owner is another user's:
+				// the helper saw which process connected this very socket.
+				if o, ok := s.ebpfView.owner(normalizeIP(c.Laddr.IP), c.Laddr.Port, normalizeIP(c.Raddr.IP), c.Raddr.Port); ok {
+					if n, ok := s.ebpfName(o, nameFn, createdFn, priorLRU, nextLRU); ok {
+						d.svcID = n + "@" + hostID
+						d.svcName = n
+						if id, ok := instanceid.ResolveForPID(o.pid, n, agentID); ok {
+							d.svcID = id
+							d.svcName = instanceid.ServiceName
+						}
+						out = append(out, d)
+						continue
+					}
+				}
+			}
 			// Cannot name the dependent: do not fabricate a service.instance.
 			// Counted, because the difference between "this host has no
 			// outbound dependencies" and "this agent is not allowed to see
@@ -466,25 +604,7 @@ func buildObservation(streak map[peerKey]streakState, threshold int, hostID stri
 				})
 			}
 		}
-		// The endpoint identity comes from the consumer's own SDK, so the
-		// agent cannot drift from the contract: a host-scoped address
-		// (loopback, link-local unicast) gets host.id as a fourth key,
-		// otherwise host A's 127.0.0.1 or the shared 169.254.169.254
-		// metadata endpoint would collapse onto host B's (ADR 0032); every
-		// other address stays 3-key. The SDK canonicalises the literal on
-		// the way (RFC 5952, lowercased zone, IPv4-mapped unmapped).
-		epID := map[string]any{
-			idKeyServerAddress:    d.addr,
-			idKeyServerPort:       d.port,
-			idKeyNetworkTransport: transportTCP,
-		}
-		if port, err := strconv.Atoi(d.port); err == nil {
-			rel := emit.DependsOnLocalEndpoint(d.addr, port, transportTCP, hostID)
-			epID = make(map[string]any, len(rel.TargetID))
-			for k, v := range rel.TargetID {
-				epID[k] = v
-			}
-		}
+		epID := endpointID(d.addr, d.port, hostID)
 		epDedup := fmt.Sprintf("%v|%v:%s/%s", epID[idKeyHost], epID[idKeyServerAddress], d.port, transportTCP)
 		if !epDone[epDedup] {
 			epDone[epDedup] = true
@@ -499,6 +619,29 @@ func buildObservation(streak map[peerKey]streakState, threshold int, hostID stri
 		})
 	}
 	return obs
+}
+
+// endpointID is the identity of the network.endpoint a dependency targets.
+// It comes from the consumer's own SDK, so the agent cannot drift from the
+// contract: a host-scoped address (loopback, link-local unicast) gets host.id
+// as a fourth key, otherwise host A's 127.0.0.1 or the shared 169.254.169.254
+// metadata endpoint would collapse onto host B's (ADR 0032); every other
+// address stays 3-key. The SDK canonicalises the literal on the way (RFC 5952,
+// lowercased zone, IPv4-mapped unmapped).
+func endpointID(addr, port, hostID string) map[string]any {
+	epID := map[string]any{
+		idKeyServerAddress:    addr,
+		idKeyServerPort:       port,
+		idKeyNetworkTransport: transportTCP,
+	}
+	if p, err := strconv.Atoi(port); err == nil {
+		rel := emit.DependsOnLocalEndpoint(addr, p, transportTCP, hostID)
+		epID = make(map[string]any, len(rel.TargetID))
+		for k, v := range rel.TargetID {
+			epID[k] = v
+		}
+	}
+	return epID
 }
 
 // processName resolves a pid to its executable name, best-effort ("" when the

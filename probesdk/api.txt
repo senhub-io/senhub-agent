@@ -9,6 +9,7 @@ func RegisterCommand(c senhub-agent.go/app.ExtraCommand)
 == senhub-agent.go/probesdk/cliargs (package cliArgs) ==
 alias ParsedArgs = senhub-agent.go/internal/agent/cliArgs.ParsedArgs
   field AuthenticationKey string
+  field AutoUpdate *bool
   field CertFile string
   field CommitHash string
   field ConfigPath string
@@ -128,9 +129,11 @@ func AgentInstanceID() string
 alias Entity = senhub-agent.go/internal/agent/services/entity.Entity
   field Attributes map[string]any
   field Cadence time.Duration
+  field ConfirmEvery time.Duration
   field ID map[string]any
   field ObservedAt time.Time
   field Relationships []senhub-agent.go/internal/agent/services/entity.Relationship
+  field RetireByExpiry bool
   field Scope string
   field Type string
 func HostID() string
@@ -208,6 +211,7 @@ alias EntitySwitches = senhub-agent.go/internal/agent/services/extension.EntityS
   field DependsOn bool
   field Enabled bool
   field Neighbors bool
+var ErrFleetSecretNotFound error
 alias Extension = senhub-agent.go/internal/agent/services/extension.Extension
   field Check func(block map[string]any, present bool) []senhub-agent.go/internal/agent/services/extension.CheckLine
   field ConfigBlock string
@@ -216,35 +220,55 @@ alias Extension = senhub-agent.go/internal/agent/services/extension.Extension
   field New func(senhub-agent.go/internal/agent/services/extension.Host) (senhub-agent.go/internal/agent/services/extension.Service, error)
   field Overlay func(senhub-agent.go/internal/agent/services/extension.OverlayTarget)
   field StopBudget time.Duration
+const FleetSecretPrefix untyped string = "fleet."
+alias FleetSecretStore = senhub-agent.go/internal/agent/services/extension.FleetSecretStore
+  imethod Delete(name string) error
+  imethod Get(name string) (string, error)
+  imethod List() ([]string, error)
+  imethod Set(name string, value string) error
 alias Health = senhub-agent.go/internal/agent/services/extension.Health
   field Healthy bool
   field Outputs []senhub-agent.go/internal/agent/services/extension.OutputHealth
   field Probes []senhub-agent.go/internal/agent/services/extension.ProbeHealth
   field StartTime time.Time
 alias Host = senhub-agent.go/internal/agent/services/extension.Host
+  imethod ApplyLicense(token string) error
+  imethod ApplyRevocations(token string) error
   imethod Authorized(feature string) bool
   imethod ConfigBlock(name string) (map[string]any, bool)
   imethod EffectiveConfig() ([]senhub-agent.go/internal/agent/services/extension.ConfigFile, error)
+  imethod FleetSecrets() (senhub-agent.go/internal/agent/services/extension.FleetSecretStore, error)
   imethod Health() senhub-agent.go/internal/agent/services/extension.Health
   imethod HostAttributes() (map[string]string, error)
   imethod Identity() senhub-agent.go/internal/agent/services/extension.Identity
   imethod Logger() *senhub-agent.go/internal/agent/services/logger.Logger
   imethod OnConfigChange(fn func())
+  imethod OnUpdateStatusChange(fn func())
   imethod ProbeCatalog() []senhub-agent.go/internal/agent/services/extension.CatalogProbe
   imethod PublishStatus(status map[string]any)
   imethod ReloadConfig() error
   imethod SetAutoUpdatePaused(paused bool)
   imethod SetLogLevel(level string) error
+  imethod SetUpdateDirective(d *senhub-agent.go/internal/agent/services/extension.UpdateDirective)
   imethod StateDir() string
+  imethod UpdateStatus() senhub-agent.go/internal/agent/services/extension.UpdateStatus
 alias Identity = senhub-agent.go/internal/agent/services/extension.Identity
   field Edition string
   field InstanceID string
   field LicenseExpiresAt time.Time
   field LicenseID string
+  field LicenseRevocationsVersion uint64
+  field LicenseState string
   field LicenseTier string
   field ReleaseChannel string
   field ReleaseRing string
   field Version string
+func IsTargetParam(key string) bool
+alias LicenseRefusal = senhub-agent.go/internal/agent/services/extension.LicenseRefusal
+  field Err error
+  field Reason string
+  method (*senhub-agent.go/internal/agent/services/extension.LicenseRefusal) Error() string
+  method (*senhub-agent.go/internal/agent/services/extension.LicenseRefusal) Unwrap() error
 alias ManagedProbe = senhub-agent.go/internal/agent/services/extension.ManagedProbe
   field Enabled bool
   field Interval int
@@ -259,11 +283,16 @@ alias OutputHealth = senhub-agent.go/internal/agent/services/extension.OutputHea
   field Name string
 alias OverlayProbe = senhub-agent.go/internal/agent/services/extension.OverlayProbe
   field DisabledLocally bool
+  field EnvDefined bool
   field Interval int
   field Name string
+  field Params map[string]any
+  field SecretParams []string
+  field TargetParams []string
   field Type string
 alias OverlayTarget = senhub-agent.go/internal/agent/services/extension.OverlayTarget
   imethod AddProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
+  imethod AdoptProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
   imethod Entities() senhub-agent.go/internal/agent/services/extension.EntitySwitches
   imethod Probes() []senhub-agent.go/internal/agent/services/extension.OverlayProbe
   imethod SetEntities(senhub-agent.go/internal/agent/services/extension.EntitySwitches)
@@ -277,11 +306,26 @@ alias ProbeHealth = senhub-agent.go/internal/agent/services/extension.ProbeHealt
   field Name string
   field Running bool
   field StartedAt time.Time
+  field TargetDown bool
+  field TargetError string
 func RedactSecrets(s string) string
 func Register(e senhub-agent.go/probesdk/extension.Extension)
 alias Service = senhub-agent.go/internal/agent/services/extension.Service
   imethod Shutdown(ctx context.Context) error
   imethod Start(ctx context.Context) error
+alias UpdateDirective = senhub-agent.go/internal/agent/services/extension.UpdateDirective
+  field AllowDowngrade bool
+  field Auto bool
+  field Retry bool
+  field Revision uint64
+  field TargetVersion string
+alias UpdateStatus = senhub-agent.go/internal/agent/services/extension.UpdateStatus
+  field InstallKind string
+  field Reason string
+  field SelfReplace bool
+  field State string
+  field Target string
+func ValidFleetSecretName(name string) bool
 == senhub-agent.go/probesdk/license (package license) ==
 func GetFreeTierProbes() []string
 func IsProbeAuthorizable(probeName string) bool
@@ -370,13 +414,16 @@ func Publish(rec senhub-agent.go/probesdk/logs.Record)
 alias Record = senhub-agent.go/internal/agent/services/agentstate.LogRecord
   field Attributes map[string]string
   field Body string
+  field EventName string
   field Fields map[string]any
+  field ObservedTimestamp time.Time
   field ProducerProbeName string
   field ProducerProbeType string
   field Severity senhub-agent.go/internal/agent/services/agentstate.LogSeverity
   field SeverityText string
   field TargetStrategies []string
   field Timestamp time.Time
+  field TypedAttributes map[string]any
 alias Severity = senhub-agent.go/internal/agent/services/agentstate.LogSeverity
   underlying uint8
 const SeverityDebug senhub-agent.go/internal/agent/services/agentstate.LogSeverity = 5
@@ -424,10 +471,13 @@ alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field Essential bool `json:"essential,omitempty"`
   field EssentialWhen []senhub-agent.go/internal/agent/probes/spec.Condition `json:"essential_when,omitempty"`
   field Example string `json:"example,omitempty"`
+  field Executable bool `json:"executable,omitempty"`
   field Fields []senhub-agent.go/internal/agent/probes/spec.ParamSpec `json:"fields,omitempty"`
+  field FileOnly bool `json:"file_only,omitempty"`
   field Group string `json:"group,omitempty"`
   field Key string `json:"key"`
   field Kind senhub-agent.go/internal/agent/probes/spec.ParamKind `json:"kind"`
+  field ReadableKeys []string `json:"readable_keys,omitempty"`
   field Required bool `json:"required,omitempty"`
   field ScalarMeans string `json:"scalar_means,omitempty"`
   field Secret bool `json:"secret,omitempty"`
@@ -443,15 +493,20 @@ alias Probe = senhub-agent.go/internal/agent/probes/spec.Probe
   field Type string `json:"type"`
   method CheckParams(params map[string]interface{}) []senhub-agent.go/internal/agent/probes/spec.SpecProblem
   method DeclaredKeys() map[string]struct{}
+  method ExecutablePaths() map[string]string
   method HasStartSet() bool
+  method ReadableKeysAt(path string) []string
   method RunsOn(goos string) bool
   method SecretPaths() []string
 func Register(p senhub-agent.go/probesdk/spec.Probe)
 func Registered() []senhub-agent.go/probesdk/spec.Probe
 == senhub-agent.go/probesdk/state (package state) ==
+func ClearConnectedElsewhere(dir string) error
 func Dir() string
 const EnvDir untyped string = "SENHUB_STATE_DIR"
+func HasConnectedElsewhere(dir string) (bool, error)
 func Path(name string) string
+func RecordConnectedElsewhere(dir string, at time.Time, detail string) error
 == senhub-agent.go/probesdk/tags (package tags) ==
 alias Tag = senhub-agent.go/internal/agent/tags.Tag
   field Key string `json:"key"`
@@ -526,7 +581,9 @@ type senhub-agent.go/internal/agent/probes/spec.Probe struct
   field Type string `json:"type"`
   method CheckParams(params map[string]interface{}) []senhub-agent.go/internal/agent/probes/spec.SpecProblem
   method DeclaredKeys() map[string]struct{}
+  method ExecutablePaths() map[string]string
   method HasStartSet() bool
+  method ReadableKeysAt(path string) []string
   method RunsOn(goos string) bool
   method SecretPaths() []string
 type senhub-agent.go/internal/agent/probes/spec.ProblemKind string
@@ -547,13 +604,16 @@ type senhub-agent.go/internal/agent/probes/types.Probe interface
 type senhub-agent.go/internal/agent/services/agentstate.LogRecord struct
   field Attributes map[string]string
   field Body string
+  field EventName string
   field Fields map[string]any
+  field ObservedTimestamp time.Time
   field ProducerProbeName string
   field ProducerProbeType string
   field Severity senhub-agent.go/internal/agent/services/agentstate.LogSeverity
   field SeverityText string
   field TargetStrategies []string
   field Timestamp time.Time
+  field TypedAttributes map[string]any
 type senhub-agent.go/internal/agent/services/agentstate.LogSeverity uint8
   underlying uint8
 type senhub-agent.go/internal/agent/services/configuration.AutoUpdateConfig struct
@@ -568,20 +628,32 @@ type senhub-agent.go/internal/agent/services/configuration.EntitiesAggregationCo
 type senhub-agent.go/internal/agent/services/configuration.EntitiesConfig struct
   field Aggregation *senhub-agent.go/internal/agent/services/configuration.EntitiesAggregationConfig `yaml:"aggregation,omitempty"`
   field DependsOn *senhub-agent.go/internal/agent/services/configuration.EntitiesDependsOnConfig `yaml:"depends_on,omitempty"`
+  field EBPF *senhub-agent.go/internal/agent/services/configuration.EntitiesEBPFConfig `yaml:"ebpf,omitempty"`
   field Enabled bool `yaml:"enabled"`
+  field InboundCallers *senhub-agent.go/internal/agent/services/configuration.EntitiesInboundCallersConfig `yaml:"inbound_callers,omitempty"`
   field Interval string `yaml:"interval,omitempty"`
   field Neighbors *senhub-agent.go/internal/agent/services/configuration.EntitiesNeighborsConfig `yaml:"neighbors,omitempty"`
+  field Software *senhub-agent.go/internal/agent/services/configuration.EntitiesSoftwareConfig `yaml:"software,omitempty"`
 type senhub-agent.go/internal/agent/services/configuration.EntitiesDependsOnConfig struct
   field Debounce int `yaml:"debounce,omitempty"`
   field Enabled bool `yaml:"enabled"`
   field ExcludeCIDRs []string `yaml:"exclude_cidrs,omitempty"`
+type senhub-agent.go/internal/agent/services/configuration.EntitiesEBPFConfig struct
+  field Enabled *bool `yaml:"enabled,omitempty"`
+type senhub-agent.go/internal/agent/services/configuration.EntitiesInboundCallersConfig struct
+  field Enabled bool `yaml:"enabled"`
+  field PublicAddresses string `yaml:"public_addresses,omitempty"`
 type senhub-agent.go/internal/agent/services/configuration.EntitiesNeighborsConfig struct
   field Enabled bool `yaml:"enabled"`
   field ResolvesTo bool `yaml:"resolves_to,omitempty"`
+type senhub-agent.go/internal/agent/services/configuration.EntitiesSoftwareConfig struct
+  field Enabled bool `yaml:"enabled"`
+  field Interval string `yaml:"interval,omitempty"`
 type senhub-agent.go/internal/agent/services/configuration.LocalAgentConfig struct
   field GlobalTags map[string]string `yaml:"global_tags,omitempty"`
   field Key string `yaml:"key"`
   field License string `yaml:"license,omitempty"`
+  field LicenseRevocations string `yaml:"-"`
 type senhub-agent.go/internal/agent/services/configuration.LocalConfigurationData struct
   field Agent senhub-agent.go/internal/agent/services/configuration.LocalAgentConfig `yaml:"agent"`
   field AutoUpdate *senhub-agent.go/internal/agent/services/configuration.AutoUpdateConfig `yaml:"auto_update,omitempty"`
@@ -643,25 +715,33 @@ type senhub-agent.go/internal/agent/services/exporthook.SeriesPoint struct
   field Name string
   field Probe string
 type senhub-agent.go/internal/agent/services/extension.Host interface
+  imethod ApplyLicense(token string) error
+  imethod ApplyRevocations(token string) error
   imethod Authorized(feature string) bool
   imethod ConfigBlock(name string) (map[string]any, bool)
   imethod EffectiveConfig() ([]senhub-agent.go/internal/agent/services/extension.ConfigFile, error)
+  imethod FleetSecrets() (senhub-agent.go/internal/agent/services/extension.FleetSecretStore, error)
   imethod Health() senhub-agent.go/internal/agent/services/extension.Health
   imethod HostAttributes() (map[string]string, error)
   imethod Identity() senhub-agent.go/internal/agent/services/extension.Identity
   imethod Logger() *senhub-agent.go/internal/agent/services/logger.Logger
   imethod OnConfigChange(fn func())
+  imethod OnUpdateStatusChange(fn func())
   imethod ProbeCatalog() []senhub-agent.go/internal/agent/services/extension.CatalogProbe
   imethod PublishStatus(status map[string]any)
   imethod ReloadConfig() error
   imethod SetAutoUpdatePaused(paused bool)
   imethod SetLogLevel(level string) error
+  imethod SetUpdateDirective(d *senhub-agent.go/internal/agent/services/extension.UpdateDirective)
   imethod StateDir() string
+  imethod UpdateStatus() senhub-agent.go/internal/agent/services/extension.UpdateStatus
 type senhub-agent.go/internal/agent/services/extension.Identity struct
   field Edition string
   field InstanceID string
   field LicenseExpiresAt time.Time
   field LicenseID string
+  field LicenseRevocationsVersion uint64
+  field LicenseState string
   field LicenseTier string
   field ReleaseChannel string
   field ReleaseRing string
@@ -674,6 +754,7 @@ type senhub-agent.go/internal/agent/services/extension.OutputHealth struct
   field Name string
 type senhub-agent.go/internal/agent/services/extension.OverlayTarget interface
   imethod AddProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
+  imethod AdoptProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
   imethod Entities() senhub-agent.go/internal/agent/services/extension.EntitySwitches
   imethod Probes() []senhub-agent.go/internal/agent/services/extension.OverlayProbe
   imethod SetEntities(senhub-agent.go/internal/agent/services/extension.EntitySwitches)
@@ -687,9 +768,23 @@ type senhub-agent.go/internal/agent/services/extension.ProbeHealth struct
   field Name string
   field Running bool
   field StartedAt time.Time
+  field TargetDown bool
+  field TargetError string
 type senhub-agent.go/internal/agent/services/extension.Service interface
   imethod Shutdown(ctx context.Context) error
   imethod Start(ctx context.Context) error
+type senhub-agent.go/internal/agent/services/extension.UpdateDirective struct
+  field AllowDowngrade bool
+  field Auto bool
+  field Retry bool
+  field Revision uint64
+  field TargetVersion string
+type senhub-agent.go/internal/agent/services/extension.UpdateStatus struct
+  field InstallKind string
+  field Reason string
+  field SelfReplace bool
+  field State string
+  field Target string
 type senhub-agent.go/internal/agent/services/governance.Governance struct
   field Criticality string
   field Datacenter string

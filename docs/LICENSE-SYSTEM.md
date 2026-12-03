@@ -128,9 +128,17 @@ Source of truth: the `paidProbes` map in `internal/agent/services/license/probe_
 - **ad_hybrid** - Active Directory hybrid-identity monitoring
 - **exchange_online** - Microsoft Exchange Online / Microsoft 365 mail monitoring
 - **azure_container_apps** - Azure Container Apps console log stream (stdout/stderr of every replica), read through ARM without touching the container
+- **azure_container_app_jobs** - Azure Container Apps jobs: state and console output of each execution, read once it has finished
+- **azure_monitor** - Azure resources found through Resource Graph, with their Azure Monitor metrics
+- **azure_log_query** - Log Analytics (KQL) queries published as metrics
+- **entra_id** - Microsoft Entra ID tenant monitoring
 - **ping_gateway** - Gateway connectivity monitoring
 - **ping_webapp** - Web application availability
 - **load_webapp** - Web application performance phase timing
+
+A licence that lists probes (no `"*"`) grants only what it names, and that
+includes the fleet connection: list `opamp` in `authorized_probes` for the
+agent to keep its OpAMP link to Fleet. A wildcard licence grants it already.
 
 ### Enterprise Tier (License Required)
 - **All probes** (wildcard `"*"` authorization in the JWT — also matches any probe added in future releases without requiring a JWT reissue)
@@ -167,10 +175,34 @@ Source of truth: the `paidProbes` map in `internal/agent/services/license/probe_
   "authorized_probes": ["redfish", "citrix", "netscaler"] or ["*"],
   "exp": 1794241033,  // Expiration timestamp (Unix epoch)
   "iat": 1762705033,  // Issued at timestamp (Unix epoch)
+  "nbf": 1762705033,  // Not valid before (Unix epoch)
   "iss": "SenHub",    // Issuer
+  "aud": "senhub-agent",
   "sub": "customer-id" // Subject (customer identifier)
 }
 ```
+
+What the agent checks on top of the RS256 signature:
+
+- **`tier`** must be `free`, `pro` or `enterprise`, in any case (the
+  generator writes `Pro`). A token with no tier or another value is
+  refused.
+- **`iss`, `aud`, `nbf`** are checked when present: `iss` must be
+  `SenHub` (or the signing platform for a delegated licence), `aud` must
+  include `senhub-agent`, and `nbf` must not be more than five minutes in
+  the future. A licence issued before 0.7.2 carries no `aud` and no `nbf`
+  and stays valid; the three claims become mandatory once every licence
+  in the field has been re-issued.
+- **`kid`** in the token header selects the root key. A token without a
+  `kid` is checked against the historical key embedded in the agent; a
+  `kid` the agent does not know is refused. This is what lets the signing
+  key rotate: agents first ship the new public key under its `kid`, then
+  licences signed by it are issued.
+- **`sub`**: empty means valid on any agent; a UUID binds the licence to
+  one agent, given as its agent key or, from 0.7.2, as its
+  `service.instance.id` (which keeps the agent key out of the licence);
+  anything else is a customer identifier, valid on that customer's whole
+  fleet.
 
 ### Example JWT Token
 
@@ -235,7 +267,7 @@ to install it:
 ./agent license activate eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...
 
 # Option B — drop-in: save the token file we send you next to agent.yaml
-cp license.jwt /etc/senhub-agent/license.jwt   # restart the agent
+cp license.jwt /etc/senhub-agent/license.jwt   # applied within seconds
 ```
 
 ```bash
@@ -255,7 +287,17 @@ takes precedence over the sidecar.
 
 ### 4. License Validation
 
-**Agent validates license on startup:**
+The sensor evaluates the licence in force at start and again at every
+configuration sync, from three inputs: the token (`license.jwt` or the inline
+`agent.license`), the agent key, and the signed revocation list
+(`license.revocations.jwt`). The result is one of `valid`, `grace`, `expired`,
+`revoked`, `invalid` or `none` (`license.Evaluate`); it is computed once per change
+and read by every other part of the agent (`license.Current`). A replaced licence
+takes effect without a restart, a paid probe that the licence in force no longer
+allows is stopped, and a timer runs a sync when a licence passes from valid to
+grace and from grace to expired.
+
+**Start-up check, as written in the sensor:**
 
 ```go
 // In sensor.go
@@ -272,8 +314,39 @@ if !validator.IsProbeAuthorized(validatedLicense, probeType) {
 **7-day grace period** after license expiration:
 - Allows time for license renewal
 - Probes continue to function during grace period
-- Warning messages logged
+- Warning messages logged, and `senhub.agent.license.expires_in` goes negative
 - After grace period: probes disabled, falls back to free tier
+
+A revoked licence gets no grace.
+
+## Revocation List
+
+A licence covers the paid period, so withdrawing one before its end needs a list
+pushed to the agents (ADR 0005 §6.4):
+
+- The list is an RS256 JWT signed by the licence key, chosen by `kid` like the
+  licences. Header `typ: senhub-revocations+jwt`, claims `typ: senhub-revocations`,
+  `ver` (a strictly increasing integer), `iat`, and `revoked` (the `jti` values).
+- It carries neither `tier` nor `authorized_probes`. The agent refuses a list
+  presented as a licence and a licence presented as a list, with or without the
+  header `typ`.
+- A list whose version is not newer than the one held is refused, so an old list
+  cannot lift a revocation.
+- It reaches the agent from the fleet server (`opamp.license_from_server: true`,
+  capability `io.senhub.license/v1`) or offline with
+  `senhub-agent license revocations import -`.
+- A licence whose `jti` is listed drops the agent to the Free tier at once, without
+  grace; `senhub.agent.license.invalid{reason="revoked"}` is 1.
+
+## Licence Delivered by the Fleet Server
+
+With `opamp.license_from_server: true` in `agent.yaml`, the fleet server is the only
+writer of the licence: `license activate` and `license remove` refuse.
+`Host.ApplyLicense` checks the pushed licence completely (signature, tier, binding,
+expiry beyond grace, held revocation list) before writing `license.jwt`, then
+reloads; `Host.ApplyRevocations` does the same for the list. The offline path
+stays available for agents with no outbound flow: the same files, written with
+`license activate` and `license revocations import`.
 
 ## Deployment Mode
 
@@ -340,6 +413,14 @@ Displays current license information:
 ```
 
 Removes license from config (falls back to free tier).
+
+### Import a Revocation List
+```bash
+./agent license revocations import - < revocations.jwt
+```
+
+Applies a signed revocation list offline. `activate`, `remove` and `revocations
+import` all refuse while `opamp.license_from_server` is `true`.
 
 ## Development Workflow
 

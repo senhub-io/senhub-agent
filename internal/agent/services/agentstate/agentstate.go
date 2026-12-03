@@ -112,6 +112,27 @@ var probeCycles = map[string]probeCycle{}
 // set, so a remote health report can say since when a probe has run.
 var probeStartedAt = map[string]time.Time{}
 
+// probeTargetState is the last check outcome a probe published, kept apart
+// from its health.
+type probeTargetState struct {
+	down   bool
+	reason string
+}
+
+// probeTarget holds the last check outcome each probe published.
+var probeTarget = map[string]probeTargetState{}
+
+// RecordProbeTarget records the last check outcome a probe published; a
+// passing check clears the reason.
+func RecordProbeTarget(probeID string, down bool, reason string) {
+	probeStateMu.Lock()
+	defer probeStateMu.Unlock()
+	if !down {
+		reason = ""
+	}
+	probeTarget[probeID] = probeTargetState{down: down, reason: reason}
+}
+
 // RecordProbeCycle notes that the probe handed points datapoints to the
 // outputs just now. Called by ProbePoller for each delivery.
 func RecordProbeCycle(probeID string, points int) {
@@ -128,6 +149,38 @@ func RecordProbeCycle(probeID string, points int) {
 // the console green. A probe that cannot start is absent, and absence is
 // the one state a monitoring agent must not report as silence.
 var probeStartFailed = map[string]string{}
+
+// probeStartFailedNames holds the configured names of the probes that
+// failed to start, because an HTTP reading arrives by probe name, not by
+// ID, and the wait for first data must not run for a probe that will
+// never produce anything.
+var probeStartFailedNames = map[string]struct{}{}
+
+// SetStartFailedProbeNames replaces the set of configured names of
+// probes that failed to start. Empty names are ignored, others are
+// lower-cased to match the case-insensitive lookups done by name.
+func SetStartFailedProbeNames(names []string) {
+	probeStateMu.Lock()
+	defer probeStateMu.Unlock()
+	next := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		next[strings.ToLower(name)] = struct{}{}
+	}
+	probeStartFailedNames = next
+}
+
+// ProbeStartFailedByName reports whether the configured probe with that
+// name failed to start. It reads by name because that is what the HTTP
+// strategy has.
+func ProbeStartFailedByName(name string) bool {
+	probeStateMu.RLock()
+	defer probeStateMu.RUnlock()
+	_, ok := probeStartFailedNames[strings.ToLower(name)]
+	return ok
+}
 
 // SetStartFailedProbes replaces the set of configured probes that failed
 // to start, keyed by probe ID, valued by the reason. Called by the Sensor
@@ -253,6 +306,11 @@ func SetActiveProbes(probeIDs []string) {
 			delete(probeCycles, id)
 		}
 	}
+	for id := range probeTarget {
+		if _, alive := newSet[id]; !alive {
+			delete(probeTarget, id)
+		}
+	}
 	pruneProbeKindLocked(newSet)
 }
 
@@ -310,6 +368,11 @@ type ProbeRunState struct {
 	// LastError is the message of the last failed cycle while Health is
 	// "failed"; empty otherwise.
 	LastError string
+	// TargetDown is true when the last check the probe published found
+	// its target failing, with TargetError holding the failure class;
+	// the probe itself still runs.
+	TargetDown  bool
+	TargetError string
 	// LastCycle is when the probe last handed datapoints to the outputs
 	// and LastPoints how many; zero until it has.
 	LastCycle  time.Time
@@ -335,6 +398,7 @@ func GetProbeRunState(probeID string) ProbeRunState {
 	}
 	_, eventDriven := probeEventDriven[probeID]
 	state := ProbeRunState{Running: true, EventDriven: eventDriven, LastCycle: probeCycles[probeID].at, LastPoints: probeCycles[probeID].points, StartedAt: probeStartedAt[probeID]}
+	state.TargetDown, state.TargetError = probeTarget[probeID].down, probeTarget[probeID].reason
 	switch probeHealth[probeID] {
 	case probeHealthOK:
 		state.Health = "ok"
@@ -382,4 +446,18 @@ func GetProbeCounts() (total, healthy int) {
 		}
 	}
 	return total, healthy
+}
+
+// GetProbeTargetDownCount returns how many running probes last published
+// a failing check: they run, and what they watch does not answer.
+func GetProbeTargetDownCount() int {
+	probeStateMu.RLock()
+	defer probeStateMu.RUnlock()
+	count := 0
+	for id := range activeProbeIDs {
+		if probeTarget[id].down {
+			count++
+		}
+	}
+	return count
 }

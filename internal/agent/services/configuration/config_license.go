@@ -20,6 +20,10 @@ import (
 // deliberately excluded from the ${secret:} seal.
 const licenseSidecarName = "license.jwt"
 
+// revocationsSidecarName holds the signed revocation list beside the
+// licence: it is not configuration either, and never goes into agent.yaml.
+const revocationsSidecarName = "license.revocations.jwt"
+
 // LicenseSidecarPath returns the absolute path of the license sidecar for a
 // given config path: license.jwt in the same directory as agent.yaml. The
 // directory is derived exactly like probes.d/ and strategies.d/ so the three
@@ -38,6 +42,11 @@ func LicenseSidecarPath(configPath string) string {
 // downgrading to the free tier, which would disable paid probes without a
 // trace.
 func applyLicenseSidecar(cfg *LocalConfigurationData, configPath string) error {
+	revocations, err := ReadRevocationsSidecar(configPath)
+	if err != nil {
+		return err
+	}
+	cfg.Agent.LicenseRevocations = revocations
 	if cfg.Agent.License != "" {
 		return nil
 	}
@@ -50,6 +59,39 @@ func applyLicenseSidecar(cfg *LocalConfigurationData, configPath string) error {
 		return fmt.Errorf("reading license sidecar %s: %w", path, err)
 	}
 	cfg.Agent.License = strings.TrimSpace(string(data))
+	return nil
+}
+
+// RevocationsSidecarPath returns license.revocations.jwt beside configPath.
+func RevocationsSidecarPath(configPath string) string {
+	return filepath.Join(filepath.Dir(configPath), revocationsSidecarName)
+}
+
+// ReadRevocationsSidecar returns the revocation list token, or "" when no
+// list was ever received. A present but unreadable file is an error.
+func ReadRevocationsSidecar(configPath string) (string, error) {
+	path := RevocationsSidecarPath(configPath)
+	data, err := os.ReadFile(path) // #nosec G304 - beside the agent's own configuration
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("reading revocation list %s: %w", path, err)
+	}
+	return strings.TrimSpace(string(data)), nil
+}
+
+// WriteRevocationsSidecar writes the revocation list with the owner and mode
+// of the licence sidecar. agent.yaml is not touched.
+func WriteRevocationsSidecar(configPath, token string) error {
+	path := RevocationsSidecarPath(configPath)
+	owner, mode, err := licenseSidecarOwner(configPath)
+	if err != nil {
+		return err
+	}
+	if err := atomicWriteFileOwned(path, []byte(token+"\n"), mode, owner); err != nil {
+		return fmt.Errorf("writing revocation list %s: %w", path, err)
+	}
 	return nil
 }
 
@@ -67,7 +109,7 @@ func WriteLicenseSidecar(configPath, jwt string) error {
 	if err := atomicWriteFileOwned(path, []byte(jwt+"\n"), mode, owner); err != nil {
 		return fmt.Errorf("writing license sidecar %s: %w", path, err)
 	}
-	if err := SetLicenseField(configPath, ""); err != nil {
+	if err := clearInlineLicense(configPath); err != nil {
 		return fmt.Errorf("clearing inline license in %s: %w", configPath, err)
 	}
 	return nil
@@ -80,10 +122,20 @@ func RemoveLicenseSidecar(configPath string) error {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("removing license sidecar %s: %w", path, err)
 	}
-	if err := SetLicenseField(configPath, ""); err != nil {
+	if err := clearInlineLicense(configPath); err != nil {
 		return fmt.Errorf("clearing inline license in %s: %w", configPath, err)
 	}
 	return nil
+}
+
+// clearInlineLicense empties agent.license only when it holds something:
+// rewriting agent.yaml for nothing races the running service on Windows,
+// where the rename fails with Access is denied while the file is open.
+func clearInlineLicense(configPath string) error {
+	if inline, err := readInlineLicense(configPath); err == nil && inline == "" {
+		return nil
+	}
+	return SetLicenseField(configPath, "")
 }
 
 // readInlineLicense returns the raw agent.license scalar from configPath
@@ -103,6 +155,24 @@ func readInlineLicense(configPath string) (string, error) {
 		return "", fmt.Errorf("parsing %s: %w", configPath, err)
 	}
 	return doc.Agent.License, nil
+}
+
+// LicenceFromServer reads opamp.license_from_server from the raw config: the
+// flag decides which side (Fleet or local CLI) is the single licence writer.
+func LicenceFromServer(configPath string) (bool, error) {
+	raw, err := os.ReadFile(configPath) // #nosec G304 - operator-provided config path
+	if err != nil {
+		return false, fmt.Errorf("reading %s: %w", configPath, err)
+	}
+	var doc struct {
+		Opamp struct {
+			LicenseFromServer bool `yaml:"license_from_server"`
+		} `yaml:"opamp"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return false, fmt.Errorf("parsing %s: %w", configPath, err)
+	}
+	return doc.Opamp.LicenseFromServer, nil
 }
 
 // MigrateLicenseToSidecar moves an inline plaintext license out of agent.yaml

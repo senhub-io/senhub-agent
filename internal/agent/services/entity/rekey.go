@@ -1,6 +1,7 @@
 package entity
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -29,6 +30,10 @@ import (
 //   - a same_as edge from the new identity to the old one, so both timelines
 //     stay joinable forever without anything being rewritten.
 //
+// The alias must leave one cycle BEFORE the delete: the consumer never
+// resolves a same_as whose target identity is already retired, so a delete
+// first would leave the histories unjoined forever.
+//
 // Unconditional includes a fresh install where the old entity never existed:
 // their engine resolves the identity first and returns without doing anything
 // when nothing matches, and an orphan alias parks in their reconciliation
@@ -40,12 +45,10 @@ type RekeyAnnouncer struct {
 	legacyID   map[string]any
 	newType    string
 	newID      map[string]any
-	// announced counts emissions. The delete repeats for the first few cycles
-	// rather than firing once at startup: PublishEvent is best-effort and drops
-	// under backpressure, and at process start the entity pump may not have
-	// subscribed yet, so a single shot can vanish in silence. Repetition is free
-	// because the consumer's delete is idempotent by contract — written that way
-	// for a producer that restarts.
+	// announced counts cycles. The delete starts at cycle 2 so the alias leaves
+	// one cycle ahead of it, then repeats because PublishEvent is best-effort
+	// and a single shot can vanish in silence; the consumer's delete is
+	// idempotent by contract.
 	announced atomic.Int32
 	// checked records that the marker of an earlier start was looked for; it
 	// only latches once a marker store is active, so a look made before
@@ -61,6 +64,76 @@ type RekeyAnnouncer struct {
 // the announcement at each start would retract the legacy node forever. One
 // small file per re-key lives in the state directory; a start that finds it
 // stays silent.
+// identityMigrationFile records, once per installation, whether declared
+// identity migrations may be announced.
+const identityMigrationFile = "identity-migration"
+
+// identityMigrations latches the decision for this process: 0 = never
+// decided, 1 = allowed, 2 = forbidden.
+var identityMigrations atomic.Int32
+
+// DecideIdentityMigrations decides, once per installation, whether declared
+// identity migrations may be announced, and latches it for this process.
+//
+// A declared migration (a same_as alias to the old spelling, then the
+// retirement of the old key, cf. armRekey in the SNMP probe) only makes
+// sense if this agent actually emitted the old key, i.e. it was already
+// running before this version. On a fresh install it would produce aliases
+// toward identities that never existed — noise on the consumer's alert
+// counter. The decision is taken once, at the first start under this
+// version, and kept: a fresh install that restarts must not migrate later.
+//
+// An empty dir decides nothing (allowed, no state change), which keeps
+// tests and tools stateless.
+func DecideIdentityMigrations(dir string, hadPriorState bool) (allowed bool, err error) {
+	if dir == "" {
+		return true, nil
+	}
+	path := filepath.Join(dir, identityMigrationFile)
+	if content, readErr := os.ReadFile(path); readErr == nil { // #nosec G304 -- the agent's own state directory
+		switch string(bytes.TrimSpace(content)) {
+		case "migrate":
+			identityMigrations.Store(1)
+			return true, nil
+		case "fresh":
+			identityMigrations.Store(2)
+			return false, nil
+		default:
+			// Unknown content: refuse rather than guess.
+			identityMigrations.Store(2)
+			return false, nil
+		}
+	}
+	allowed = hadPriorState
+	content := "fresh\n"
+	if allowed {
+		content = "migrate\n"
+	}
+	if err = os.MkdirAll(dir, 0o750); err == nil {
+		err = os.WriteFile(path, []byte(content), 0o600)
+	}
+	if allowed {
+		identityMigrations.Store(1)
+	} else {
+		identityMigrations.Store(2)
+	}
+	// A write failure still applies the computed decision for this process;
+	// the caller logs the error, and the next start decides again.
+	return allowed, err
+}
+
+// IdentityMigrationsAllowed reports whether declared identity migrations may
+// be announced. It is true while no decision was ever taken (tests, tools)
+// or once the decision was "migrate".
+func IdentityMigrationsAllowed() bool {
+	return identityMigrations.Load() == 0 || identityMigrations.Load() == 1
+}
+
+// ResetIdentityMigrations clears the latched decision. For tests and tools.
+func ResetIdentityMigrations() {
+	identityMigrations.Store(0)
+}
+
 type markerStore struct {
 	dir      string
 	warn     func(error)
@@ -68,6 +141,15 @@ type markerStore struct {
 }
 
 var markers atomic.Pointer[markerStore]
+
+// RekeyMarkerDir returns the directory of the active marker store, or ""
+// when markers are disabled (stateless mode, tests).
+func RekeyMarkerDir() string {
+	if ms := markers.Load(); ms != nil {
+		return ms.dir
+	}
+	return ""
+}
 
 // EnableRekeyMarkers makes announcers announce once per state directory
 // instead of at every process start. warn receives the first failure to
@@ -187,8 +269,10 @@ func NewRekeyAnnouncerWithIDs(legacyType string, legacyID map[string]any, newTyp
 	}
 }
 
-// Announce publishes the delete of the old identity. Call it once per
-// observation cycle; it stops on its own after RekeyAnnounceCycles.
+// Announce publishes the delete of the old identity, one cycle after the alias
+// started leaving, so the consumer can still resolve the same_as against a
+// live target. Call it once per observation cycle; it stops on its own after
+// the alias has run for RekeyAnnounceCycles+1 cycles.
 func (r *RekeyAnnouncer) Announce() {
 	if r == nil {
 		return
@@ -198,10 +282,10 @@ func (r *RekeyAnnouncer) Announce() {
 		return
 	}
 	n := r.announced.Add(1)
-	if n > RekeyAnnounceCycles {
+	if n > RekeyAnnounceCycles+1 || n == 1 {
 		return
 	}
-	if n == RekeyAnnounceCycles {
+	if n == RekeyAnnounceCycles+1 {
 		defer r.writeMarker()
 	}
 	PublishEvent(Event{
@@ -223,7 +307,7 @@ func (r *RekeyAnnouncer) SameAs() (Relation, bool) {
 		return Relation{}, false
 	}
 	r.checkMarker()
-	if r.suppressed.Load() || r.announced.Load() > RekeyAnnounceCycles {
+	if r.suppressed.Load() || r.announced.Load() > RekeyAnnounceCycles+1 {
 		return Relation{}, false
 	}
 	return Relation{

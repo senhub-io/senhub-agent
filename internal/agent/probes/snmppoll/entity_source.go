@@ -3,6 +3,7 @@ package snmppoll
 import (
 	"encoding/hex"
 	"fmt"
+	"net"
 	"net/netip"
 	"sort"
 	"strconv"
@@ -51,26 +52,26 @@ const (
 	// oper_state is a Toise state-key (closed set, underscore spelling): a change
 	// fires entity.state_changed. The old dotted "oper.state" was silently
 	// demoted to an ordinary attribute — see Toise #87 / the SNMP lot fix.
-	attrOperState         = "oper_state"
-	attrSpeed             = "speed"
-	attrMac               = "mac"
-	attrMtu               = "mtu"
-	attrIfType            = "interface.type"
-	attrDuplex            = "duplex"
-	relConnectedTo        = "connected_to"
-	relHasRoute           = "has_route"
-	relHasInterface       = "has_interface"
-	relBoundTo            = "bound_to"
-	relNextHopVia         = "next_hop_via"
-	relMonitors           = "monitors"
-	relRunsOn             = "runs_on"
-	relNeighborOf         = "neighbor_of"
-	relResolvesTo         = "resolves_to"
-	attrBasis             = "basis"
-	attrConfidence        = "confidence"
-	attrNeighborAddresses = "network.neighbor.addresses"
-	attrNeighborsOmitted  = "senhub.neighbors.omitted"
-	attrNeighborsLimit    = "senhub.neighbors.limit"
+	attrOperState          = "oper_state"
+	attrSpeed              = "speed"
+	attrMac                = "mac"
+	attrMtu                = "mtu"
+	attrIfType             = "interface.type"
+	attrDuplex             = "duplex"
+	relConnectedTo         = "connected_to"
+	relHasRoute            = "has_route"
+	relHasInterface        = "has_interface"
+	relBoundTo             = "bound_to"
+	relNextHopVia          = "next_hop_via"
+	relMonitors            = "monitors"
+	relRunsOn              = "runs_on"
+	relNeighborOf          = "neighbor_of"
+	relResolvesTo          = "resolves_to"
+	attrBasis              = "basis"
+	attrConfidence         = "confidence"
+	attrNeighborAddresses  = "network.neighbor.addresses"
+	attrNeighborsTruncated = "senhub.neighbors.truncated"
+	attrNeighborsLimit     = "senhub.neighbors.limit"
 
 	resolveConfidenceARPNDP = 0.9
 	resolveConfidenceFDB    = 0.7
@@ -89,6 +90,7 @@ const (
 	// Polled-device descriptive attribute keys (network.device nameplate).
 	attrSysDescr       = "sys.descr"
 	attrHwVendor       = "hw.vendor"
+	attrHwVendorSource = "senhub.hw.vendor.source"
 	attrHwModel        = "hw.model"
 	attrHwFirmwareVer  = "hw.firmware_version"
 	attrHwSerial       = "hw.serial_number"
@@ -105,6 +107,10 @@ const (
 	entPhysicalClassChassis   = 3
 	oidSnmpEngineIDBase       = "1.3.6.1.6.3.10.2.1.1"
 	oidSnmpEngineID           = "1.3.6.1.6.3.10.2.1.1.0" // SNMP-FRAMEWORK-MIB
+	// dot1dBaseBridgeAddress (BRIDGE-MIB) is the bridge's own MAC: the identity
+	// MAC of a polled device, read over SNMP and never taken from LLDP.
+	oidDot1dBaseBridgeBase    = "1.3.6.1.2.1.17.1.1"
+	oidDot1dBaseBridgeAddress = "1.3.6.1.2.1.17.1.1.0"
 	oidSysNameBase            = "1.3.6.1.2.1.1.5"
 	oidSysName                = "1.3.6.1.2.1.1.5.0"
 	oidSysDescrBase           = "1.3.6.1.2.1.1.1"
@@ -162,6 +168,14 @@ type snmpEntitySource struct {
 	// neighborCapWarned is, per device, the number of neighbours the
 	// max_neighbors bound cut at the last announcement.
 	neighborCapWarned map[string]int
+	// neighborKept remembers, per device, the MACs kept at the last cut, so
+	// a neighbour already kept stays ahead of the others of its class
+	// (resolved, addressed, neither) while it is observed, and the cut does
+	// not move with every arrival.
+	// Its own lock is held from reading the previous cut to recording the
+	// new one, so two reads of the same device never interleave there.
+	neighborKeptMu sync.Mutex
+	neighborKept   map[string]map[string]bool
 	// discL2 holds, per discovered device, the last FDB and ARP rows read
 	// successfully, reused when a walk fails. Discovery workers run
 	// concurrently, hence discL2Mu.
@@ -215,6 +229,20 @@ type snmpEntitySource struct {
 	// identityCollisions counts sweeps whose device id another target of
 	// this agent already holds for a visibly different device.
 	identityCollisions atomic.Uint64
+	// macHoldLogged keeps the warm-up hold of a mac:-identified device to
+	// one log per source.
+	macHoldLogged atomic.Bool
+	// persistWarnLogged keeps the ambiguous-id persistence failure to one
+	// warning per source.
+	persistWarnLogged atomic.Bool
+	// cdpUnresolved is how many CDP neighbours the last sweep left unlinked.
+	cdpUnresolved atomic.Int64
+	// walkFailures counts failed topology walks per table.
+	walkFailures walkFailures
+
+	// ifaceHoldUsed is set once a sweep was held for an interface table
+	// that collapsed; the next sweep that reads the same accepts it.
+	ifaceHoldUsed bool
 	// holdReleaseLogged keeps the end-of-hold warning to one per outage; a
 	// successful sweep clears it.
 	holdReleaseLogged atomic.Bool
@@ -231,7 +259,12 @@ type snmpEntitySource struct {
 	rekeyBase     sweepResult
 	rekeyHaveBase bool
 	rekeyBatches  []rekeyBatch
-	legacyRetired map[string]bool
+	// migrations holds the declared identity migrations armed for this
+	// target (the 0.7.2 and legacy id spellings), keyed by the old id.
+	migrations map[string]*entity.RekeyAnnouncer
+	// identityMACWarned holds the last kept identity-MAC change logged, so a
+	// module swap that persists logs once.
+	identityMACWarned atomic.Value // string
 	// previousRoutesRetired records the devices whose pre-filter routes
 	// this process has retired (retirePreviousVersionRoutes).
 	previousRoutesRetired map[string]bool
@@ -281,7 +314,10 @@ type sweepResult struct {
 	self deviceIdentity
 	// identityHeld marks a sweep refused because an incomplete identity
 	// resolved an id other than the established one.
-	identityHeld  bool
+	identityHeld bool
+
+	// ifaceHeld marks a sweep refused because its interface table collapsed.
+	ifaceHeld     bool
 	topo          lldpTopology
 	routes        []routeRow
 	routesOmitted int
@@ -329,7 +365,7 @@ func (s *snmpEntitySource) Observe() (entity.Observation, bool) {
 	discEmpty := len(disc.Entities) == 0 && len(disc.Relations) == 0
 	if s.silent() {
 		// The device is reported through Unobserved; an empty single view
-		// now removes it as unmonitored rather than holding it.
+		// now stops re-asserting it, without a delete, rather than holding it.
 		singleOK = true
 	}
 	if !singleOK && discEmpty && !discRan {
@@ -364,17 +400,36 @@ func (s *snmpEntitySource) observeSingle() (entity.Observation, bool) {
 		return entity.Observation{}, false
 	}
 	now := s.now()
+	// During warm-up a device whose id is a bare MAC may be one of two
+	// distinct devices sharing that value; hold it until every target has
+	// been swept once so the ambiguous id is settled before publishing.
+	if s.registry != nil && s.registry.warming(now) {
+		s.mu.Lock()
+		id := s.deviceID
+		s.mu.Unlock()
+		if strings.HasPrefix(id, "mac:") {
+			if s.macHoldLogged.CompareAndSwap(false, true) {
+				s.moduleLogger.Info().Str("target", s.cfg.Target).
+					Msg("identity resolved to a MAC; holding the device until every target has been swept once")
+			}
+			return entity.Observation{}, false
+		}
+	}
 	obs, unresolved := s.build(res, now)
 	if unresolved > 0 && s.registry != nil && s.registry.warming(now) {
 		s.logHold(unresolved, s.registry.warmupRemaining(now))
 		return entity.Observation{}, false
 	}
 	obs = s.appendResolvesNeighbors(obs, res)
+	s.announceMigrations(&obs)
 	s.announceRekey()
 	if replaying && !lastSweep.IsZero() {
 		// The cache came from an earlier successful sweep. A consumer must
 		// not see a fresh event_time on facts we have not re-read.
 		stampObservedAt(&obs, lastSweep)
+	}
+	if s.registry != nil && res.deviceID != "" {
+		s.registry.recordPublished(res.deviceID, net.JoinHostPort(s.cfg.Target, strconv.Itoa(int(s.cfg.Port))))
 	}
 	return obs, true
 }
@@ -404,7 +459,7 @@ const silentAfterSweeps = 3
 
 // silent reports whether the polled device has failed long enough to stop
 // being replayed. The first time it is, its last view is queued as
-// unobserved so the detector removes it as unmonitored.
+// unobserved: the agent stops re-asserting it and the consumer expires it.
 func (s *snmpEntitySource) silent() bool {
 	now := s.now()
 	s.mu.Lock()
@@ -473,6 +528,8 @@ func (s *snmpEntitySource) build(res sweepResult, now time.Time) (entity.Observa
 		return resolveDeviceID(n)
 	}
 	obs := buildObservationAs(res.deviceID, res.self, res.topo, res.routes, res.ifaces, res.addrs, resolveNeighbor)
+	s.appendCDP(&obs, res.deviceID, res.topo.CDP, res.ifaces, now)
+	s.dropOwnInterfaceAddressBindings(&obs, res)
 	dropLinksToDownPorts(&obs, s.registry, now)
 	maxRoutes := s.cfg.MaxRoutes
 	if maxRoutes <= 0 {
@@ -570,11 +627,20 @@ func (s *snmpEntitySource) InterfaceNames() map[string]string {
 	return s.ifNames
 }
 
+// sweepSlack is how much earlier than topologyInterval a poll cycle may start
+// and still sweep. The cycle that falls one interval after a sweep starts a
+// few milliseconds before or after that instant; without the slack it was
+// skipped about half the time, the sweep period doubled, and an interface
+// absent for one interval could fall between two sweeps and never be deleted.
+func (s *snmpEntitySource) sweepSlack() time.Duration {
+	return s.cfg.Interval / 10
+}
+
 // maybeSweep refreshes the cached snapshot when topologyInterval has elapsed,
 // reusing the probe's already-connected client. Called from Collect.
 func (s *snmpEntitySource) maybeSweep(client snmpClient, now time.Time) {
 	s.mu.Lock()
-	due := (s.lastSweep.IsZero() || now.Sub(s.lastSweep) >= s.interval) && !now.Before(s.retryAt)
+	due := (s.lastSweep.IsZero() || now.Sub(s.lastSweep) >= s.interval-s.sweepSlack()) && !now.Before(s.retryAt)
 	s.mu.Unlock()
 	if !due {
 		return
@@ -602,8 +668,16 @@ func (s *snmpEntitySource) maybeSweep(client snmpClient, now time.Time) {
 		// Half a cycle early: the cycle that falls on retryAt starts a
 		// little before or after it.
 		s.retryAt = now.Add(delay - s.cfg.Interval/2)
+		// The back-off must not carry a short outage past the silence
+		// threshold: one attempt always lands a cycle before it.
+		if last := s.failingSince.Add(silentAfterSweeps*s.interval - s.cfg.Interval); last.After(now) && s.retryAt.After(last) {
+			s.retryAt = last
+		}
 		known := s.deviceID
 		s.mu.Unlock()
+		if res.ifaceHeld {
+			return
+		}
 		if res.identityHeld {
 			s.moduleLogger.Warn().Str("target", s.cfg.Target).Str("device_id", known).
 				Str("incomplete_id", res.deviceID).Dur("retry_in", delay).
@@ -635,9 +709,14 @@ func (s *snmpEntitySource) maybeSweep(client snmpClient, now time.Time) {
 	s.deviceID = res.deviceID
 	s.ifNames = res.ifNames
 	s.selectedIfaces = keepSelectionIfStale(s.selectedIfaces, res)
+	sinceLast := now.Sub(s.lastSweep)
 	s.lastSweep = now
 	s.swept = true
 	s.mu.Unlock()
+
+	s.moduleLogger.Debug().Str("target", s.cfg.Target).Str("device_id", res.deviceID).
+		Int("interfaces", len(res.ifaces)).Bool("partial", res.partial).Dur("since_previous_sweep", sinceLast).
+		Msg("topology sweep stored")
 
 	if !res.partial {
 		s.recordExcludedRoutes(res.deviceID, res.routesFiltered)
@@ -656,28 +735,40 @@ func (s *snmpEntitySource) maybeSweep(client snmpClient, now time.Time) {
 // ifIndex→ifName map for the metric collector's correlation tags.
 func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult, bool) {
 	partial := false
-	topo, err := collectLLDP(client)
-	if err != nil {
-		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
-			Msg("LLDP walk failed; emitting device without neighbours")
-		partial = true
-		topo = lldpTopology{}
-	}
-	routes, err := collectRoutes(client)
-	if err != nil {
-		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
-			Msg("routing walk failed; emitting device without routes")
-		partial = true
-		routes = nil
-	}
+	// A small read first: the sweep client takes a device whose first read
+	// times out for silent, and the interface table, now read first, is
+	// the read most likely to time out on a large device.
+	_, _ = client.WalkRaw(oidSysNameBase)
 	ifaces, skippedWalks, err := collectInterfaces(client)
 	if len(skippedWalks) > 0 {
 		s.moduleLogger.Debug().Str("target", s.cfg.Target).Strs("skipped_walks", skippedWalks).
 			Msg("optional ifTable walks failed")
 	}
+	s.mu.Lock()
+	prevIfaces, holdUsed := len(s.cache.ifaces), s.ifaceHoldUsed
+	s.mu.Unlock()
+	if ifTableCollapsed(prevIfaces, len(ifaces), err) {
+		// A truncated read is counted here; a failed walk is counted here
+		// when the sweep is held, and below otherwise.
+		if err == nil || !holdUsed {
+			s.walkFailures.add("ifmib")
+		}
+		if !holdUsed {
+			s.mu.Lock()
+			s.ifaceHoldUsed = true
+			s.mu.Unlock()
+			s.moduleLogger.Warn().Str("target", s.cfg.Target).Int("previous", prevIfaces).Int("read", len(ifaces)).
+				Msg("interface table read far fewer rows than the last sweep; keeping the previous snapshot for one sweep")
+			return sweepResult{ifaceHeld: true}, false
+		}
+	}
+	s.mu.Lock()
+	s.ifaceHoldUsed = false
+	s.mu.Unlock()
 	if err != nil {
 		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
 			Msg("ifTable walk failed; emitting device without interfaces")
+		s.walkFailures.add("ifmib")
 		partial = true
 		ifaces = nil
 	}
@@ -685,21 +776,57 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 	if err != nil {
 		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
 			Msg("ipAddrTable walk failed; emitting device without addresses")
+		s.walkFailures.add("ipaddr")
 		partial = true
 		addrs = nil
 	}
+	// The inventory above is read first: the walks below can be large (a
+	// full routing table), and a sweep that spends its budget on them must
+	// not leave the device without its interfaces.
+	topo, err := collectLLDP(client)
+	if err != nil {
+		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
+			Msg("LLDP walk failed; emitting device without neighbours")
+		s.walkFailures.add("lldp")
+		partial = true
+		topo = lldpTopology{}
+	}
+	// A failed CDP walk asserts nothing: replaying the previous rows would
+	// report links this sweep did not see.
+	if cdp, err := collectCDP(client); err != nil {
+		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
+			Msg("CDP walk failed; emitting device without CDP links")
+		s.walkFailures.add("cdp")
+		partial = true
+	} else {
+		topo.CDP = cdp
+	}
+	routes, err := collectRoutes(client)
+	if err != nil {
+		s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
+			Msg("routing walk failed; emitting device without routes")
+		s.walkFailures.add("routes")
+		partial = true
+		routes = nil
+	}
 	self := readSelfIdentity(client, s.cfg.Target, topo.Local)
 
-	deviceID := resolveDeviceID(self)
+	deviceID := selfDeviceID(self)
+	if s.registry != nil {
+		// Skip identity values the registry recorded as shared by two
+		// distinct devices.
+		deviceID = selfDeviceIDAvoiding(self, s.registry.isAmbiguous)
+	}
 	// An identity walk that failed can resolve a lower rung: never let it
 	// replace an id already established. The sweep is held like a failed
 	// one; a first sweep still publishes, or a device whose ENTITY-MIB an
 	// ACL refuses would never appear.
 	s.mu.Lock()
 	established := s.deviceID
+	prevSelf := s.cache.self
 	hadChassisSerials := len(s.cache.self.ChassisSerials) > 0
 	// A hold that outlasts the silence threshold ends: the target has gone
-	// silent, its entities have left as unmonitored, and the next sweep
+	// silent, its entities are no longer re-asserted, and the next sweep
 	// starts over as a first sweep. Without an end, a device that lost its
 	// ENTITY-MIB for good would be held, and absent, until the agent restarts.
 	holdExpired := !s.failingSince.IsZero() && now.Sub(s.failingSince) >= silentAfterSweeps*s.interval
@@ -722,7 +849,24 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 	if !self.identityComplete && established != "" && deviceID != established {
 		return sweepResult{self: self, deviceID: deviceID, identityHeld: true}, false
 	}
-	s.claimDeviceID(deviceID, self, now)
+	// A MAC change on the same device — a replaced module whose lowest
+	// ethernet interface got a new MAC — must not re-key it: when the
+	// engine id or the sysName read is unchanged and non-empty, the
+	// established mac: id is kept and the change logged once.
+	if established != "" && deviceID != established &&
+		strings.HasPrefix(established, "mac:") && strings.HasPrefix(deviceID, "mac:") &&
+		sameAnchorIdentity(prevSelf, self) &&
+		!(s.registry != nil && s.registry.isAmbiguous(established)) {
+		key := established + ">" + deviceID
+		if cur, _ := s.identityMACWarned.Load().(string); cur != key {
+			s.identityMACWarned.Store(key)
+			s.moduleLogger.Info().Str("target", s.cfg.Target).
+				Str("device_id", established).Str("new_mac_id", deviceID).
+				Msg("identity MAC changed for the same device; keeping the established id")
+		}
+		deviceID = established
+	}
+	deviceID = s.claimDeviceID(deviceID, self, now)
 	s.checkEngineIDMAC(self)
 	var ifNames map[string]string
 	if len(ifaces) > 0 {
@@ -767,6 +911,7 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 			s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
 				Int("kept_rows", len(prevFDB)).
 				Msg("bridge FDB walk failed; keeping the previous rows")
+			s.walkFailures.add("fdb")
 			fdbs = prevFDB
 		}
 		arps, err = collectARP(client)
@@ -774,6 +919,7 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 			s.moduleLogger.Debug().Err(err).Str("target", s.cfg.Target).
 				Int("kept_rows", len(prevARP)).
 				Msg("ARP walk failed; keeping the previous rows")
+			s.walkFailures.add("arp")
 			arps = prevARP
 		}
 	}
@@ -952,10 +1098,124 @@ func readSelfIdentity(client snmpClient, mgmtIP string, loc lldpLocal) deviceIde
 	if di.SysName == "" {
 		di.SysName = loc.SysName
 	}
+	// Identity MAC, over SNMP only. The bridge scalar first; without a
+	// usable bridge address, the ifType / ifPhysAddress columns. A failed
+	// read marks the identity incomplete; an absent table does not (a
+	// device without BRIDGE-MIB has a complete identity).
+	var bridge []byte
+	if binds, err := readScalarRaw(client, oidDot1dBaseBridgeBase, oidDot1dBaseBridgeAddress); err != nil {
+		di.identityComplete = false
+	} else {
+		for _, b := range binds {
+			if b.OID == oidDot1dBaseBridgeAddress {
+				bridge = snmpcore.AsBytes(b.Value)
+			}
+		}
+	}
+	var ifTypes, ifPhysAddrs []snmpRawBind
+	types, terr := client.WalkRaw(ifType)
+	macs, merr := client.WalkRaw(ifPhysAddr)
+	if terr != nil || merr != nil {
+		di.identityComplete = false
+	}
+	ifTypes, ifPhysAddrs = types, macs
+	// PortMAC doubles as the second identity-MAC candidate, so the columns
+	// are read even when a bridge address exists.
+	di.PortMAC = identityMACFrom(nil, ifTypes, ifPhysAddrs)
+	if usableIdentityMAC(bridge) {
+		di.IdentityMACs = append(di.IdentityMACs, bridge)
+	}
+	if di.PortMAC != nil && macHex(di.PortMAC) != macHex(bridge) {
+		di.IdentityMACs = append(di.IdentityMACs, di.PortMAC)
+	}
+	if len(di.IdentityMACs) > 0 {
+		di.IdentityMAC = di.IdentityMACs[0]
+	}
 	if loc.ChassisIdSubtype == subtypeMacAddress {
 		di.ChassisMAC = loc.ChassisId
 	}
 	return di
+}
+
+// identityMACFrom picks the device's identity MAC from raw reads: the bridge
+// address when it is a usable factory unicast MAC, else the ifPhysAddress of
+// the lowest-numbered ethernet (ifType 6) interface carrying a usable one.
+// Pure, so the selection is unit-testable without a client.
+func identityMACFrom(bridge []byte, types, macs []snmpRawBind) []byte {
+	if usableIdentityMAC(bridge) {
+		return bridge
+	}
+	ethernet := map[string]bool{}
+	for _, b := range types {
+		idx, ok := strings.CutPrefix(b.OID, ifType+".")
+		if !ok {
+			continue
+		}
+		if v, ok := snmpcore.AsInt(b.Value); ok && v == 6 { // ethernetCsmacd
+			ethernet[idx] = true
+		}
+	}
+	lowest := ""
+	var mac []byte
+	for _, b := range macs {
+		idx, ok := strings.CutPrefix(b.OID, ifPhysAddr+".")
+		if !ok || !ethernet[idx] {
+			continue
+		}
+		v := snmpcore.AsBytes(b.Value)
+		if !usableIdentityMAC(v) {
+			continue
+		}
+		if lowest == "" || ifIndexLess(idx, lowest) {
+			lowest, mac = idx, v
+		}
+	}
+	return mac
+}
+
+// ifIndexLess compares two ifIndex suffixes numerically (10 sorts after 2),
+// falling back to the byte order when a suffix is not a plain number.
+func ifIndexLess(a, b string) bool {
+	an, aok := parseIfIndex(a)
+	bn, bok := parseIfIndex(b)
+	if aok && bok {
+		return an < bn
+	}
+	return a < b
+}
+
+// parseIfIndex parses a single numeric sub-id.
+func parseIfIndex(s string) (int, bool) {
+	if s == "" {
+		return 0, false
+	}
+	n := 0
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n, true
+}
+
+// sameAnchorIdentity reports whether two reads of one target carry the same
+// non-empty engine id: the device is the same, only its identity MAC moved
+// (a replaced module). The sysName is no evidence: a replacement device
+// usually takes the name of the one it replaces.
+func sameAnchorIdentity(a, b deviceIdentity) bool {
+	if len(a.EngineID) > 0 && len(a.EngineID) == len(b.EngineID) {
+		same := true
+		for i := range a.EngineID {
+			if a.EngineID[i] != b.EngineID[i] {
+				same = false
+			}
+		}
+		if same {
+			return true
+		}
+	}
+	return false
 }
 
 // chassisHardware reads the manufacturer / model / firmware nameplate of the
@@ -1090,7 +1350,7 @@ func asString(v any) string {
 //
 // Returns empty when the device cannot be identified (no usable id rung).
 func buildObservation(self deviceIdentity, topo lldpTopology, routes []routeRow, ifaces []ifaceRow, addrs []ipAddr, resolveNeighbor func(deviceIdentity) string) entity.Observation {
-	return buildObservationAs(resolveDeviceID(self), self, topo, routes, ifaces, addrs, resolveNeighbor)
+	return buildObservationAs(selfDeviceID(self), self, topo, routes, ifaces, addrs, resolveNeighbor)
 }
 
 // buildObservationAs is buildObservation with the device's own id given, so
@@ -1217,9 +1477,12 @@ func buildObservationAs(selfID string, self deviceIdentity, topo lldpTopology, r
 	// key. The link is skipped when either port cannot be named by exact
 	// identity (no phantom port — point 7): an unnamed local port, an
 	// unresolvable neighbour, or a MAC-only remote port.
+	// The device seen through its own LLDP table resolves by its LLDP chassis
+	// MAC, which may differ from the SNMP identity MAC it is keyed by.
+	selfLLDPID := resolveDeviceID(deviceIdentity{ChassisMAC: self.ChassisMAC})
 	for _, n := range topo.Neighbors {
 		nID := resolveNeighbor(neighborIdentity(n))
-		if nID == "" || nID == selfID {
+		if nID == "" || nID == selfID || (selfLLDPID != "" && nID == selfLLDPID) {
 			continue
 		}
 
@@ -1419,6 +1682,13 @@ func (s *snmpEntitySource) appendResolvesNeighbors(obs entity.Observation, res s
 		}
 	}
 
+	s.neighborKeptMu.Lock()
+	defer s.neighborKeptMu.Unlock()
+	kept := s.neighborKept[res.deviceID]
+	if kept == nil {
+		kept = map[string]bool{}
+	}
+
 	type candidate struct {
 		mac          string
 		hasResolves  bool
@@ -1442,6 +1712,11 @@ func (s *snmpEntitySource) appendResolvesNeighbors(obs entity.Observation, res s
 		if candidates[i].hasAddresses != candidates[j].hasAddresses {
 			return candidates[i].hasAddresses
 		}
+		// Stickiness only breaks ties inside a class: a flood of unknown
+		// MACs must not hold places against a neighbour resolved later.
+		if iKept, jKept := kept[candidates[i].mac], kept[candidates[j].mac]; iKept != jKept {
+			return iKept
+		}
 		return candidates[i].mac < candidates[j].mac
 	})
 
@@ -1462,6 +1737,16 @@ func (s *snmpEntitySource) appendResolvesNeighbors(obs entity.Observation, res s
 	if omitted > 0 {
 		candidates = candidates[:n]
 	}
+
+	newKept := make(map[string]bool, len(candidates))
+	for _, cand := range candidates {
+		newKept[cand.mac] = true
+	}
+	if s.neighborKept == nil {
+		s.neighborKept = map[string]map[string]bool{}
+	}
+	s.neighborKept[res.deviceID] = newKept
+
 	applyNeighborCounters(&obs, res.deviceID, omitted, n)
 
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].mac < candidates[j].mac })
@@ -1483,10 +1768,12 @@ func (s *snmpEntitySource) appendResolvesNeighbors(obs entity.Observation, res s
 		}
 
 		obs.Entities = append(obs.Entities, entity.Entity{
-			Type:       entityTypeNetworkNeighbor,
-			ID:         id,
-			Scope:      scope,
-			Attributes: attrs,
+			Type:           entityTypeNetworkNeighbor,
+			ID:             id,
+			Scope:          scope,
+			Attributes:     attrs,
+			Cadence:        entity.NeighborLiveness,
+			RetireByExpiry: true,
 		})
 
 		for _, port := range ports {
@@ -1560,7 +1847,7 @@ func (s *snmpEntitySource) discoveredL2Rows(deviceID string, client snmpClient) 
 }
 
 // forgetDiscoveredL2 drops what is kept for a discovered device that left:
-// its rows and its announced neighbour cut.
+// its rows, its announced neighbour cut, and its sticky neighbour set.
 func (s *snmpEntitySource) forgetDiscoveredL2(deviceID string) {
 	s.discL2Mu.Lock()
 	delete(s.discL2, deviceID)
@@ -1568,6 +1855,9 @@ func (s *snmpEntitySource) forgetDiscoveredL2(deviceID string) {
 	s.mu.Lock()
 	delete(s.neighborCapWarned, deviceID)
 	s.mu.Unlock()
+	s.neighborKeptMu.Lock()
+	delete(s.neighborKept, deviceID)
+	s.neighborKeptMu.Unlock()
 }
 
 // neighborCapChanged records how many neighbours of a device the bound cut
@@ -1599,7 +1889,7 @@ func applyNeighborCounters(obs *entity.Observation, deviceID string, omitted, li
 			if obs.Entities[i].Attributes == nil {
 				obs.Entities[i].Attributes = map[string]any{}
 			}
-			obs.Entities[i].Attributes[attrNeighborsOmitted] = int64(omitted)
+			obs.Entities[i].Attributes[attrNeighborsTruncated] = omitted > 0
 			obs.Entities[i].Attributes[attrNeighborsLimit] = int64(limit)
 			return
 		}
@@ -1761,6 +2051,48 @@ func interfacePortKey(deviceID, ifName string) map[string]any {
 	return map[string]any{idKeyNetworkDevice: deviceID, idKeyInterfaceName: ifName}
 }
 
+func (s *snmpEntitySource) dropOwnInterfaceAddressBindings(obs *entity.Observation, res sweepResult) {
+	if s.hostInterfaceMACs == nil {
+		return
+	}
+	hostMACs, err := s.hostInterfaceMACs()
+	if err != nil {
+		s.moduleLogger.Debug().
+			Err(err).
+			Str("target", s.cfg.Target).
+			Msg("host interface MAC scan failed; address bindings kept")
+		return
+	}
+	if len(hostMACs) == 0 {
+		return
+	}
+	// The host probe binds the same addresses to the host's own interfaces; both
+	// edges would retract each other every cycle, so only the host's is kept.
+	ownNames := make(map[string]bool)
+	for _, ifc := range res.ifaces {
+		if ifc.Mac != "" {
+			if _, ok := hostMACs[ifc.Mac]; ok {
+				ownNames[ifc.Name] = true
+			}
+		}
+	}
+	if len(ownNames) == 0 {
+		return
+	}
+	kept := obs.Relations[:0]
+	for _, rel := range obs.Relations {
+		if rel.Type == relBoundTo && rel.ToType == entityTypeNetworkInterface {
+			if dev, ok := rel.ToID[idKeyNetworkDevice].(string); ok && dev == res.deviceID {
+				if name, ok := rel.ToID[idKeyInterfaceName].(string); ok && ownNames[name] {
+					continue
+				}
+			}
+		}
+		kept = append(kept, rel)
+	}
+	obs.Relations = kept
+}
+
 // selfAttrs carries only observer-independent descriptive
 // attributes (ENTITY-DETECTION.md §6b): the same device seen by two agents
 // must not flap on last-writer-wins. The address this agent polled is not
@@ -1777,8 +2109,18 @@ func selfAttrs(self deviceIdentity) map[string]any {
 	add("sys.name", self.SysName)
 	add(attrSysDescr, self.SysDescr)
 	add("device.role", deviceRole(self.Services))
-	add("vendor", vendorName(self.VendorPEN))
-	add(attrHwVendor, self.HwVendor)
+	// hw.vendor is the short IANA enterprise name; the ENTITY-MIB
+	// manufacturer string is only a fallback (toise contract, ent#798).
+	// Some numbers name the SNMP agent software, not who built the
+	// hardware: the ENTITY-MIB manufacturer says more, and with none the
+	// vendor is left out rather than misnamed.
+	if v := vendorName(self.VendorPEN); v != "" && !agentSoftwarePENs[self.VendorPEN] {
+		attrs[attrHwVendor] = v
+		attrs[attrHwVendorSource] = "iana_pen"
+	} else if v := strings.TrimSpace(self.HwVendor); v != "" {
+		attrs[attrHwVendor] = v
+		attrs[attrHwVendorSource] = "entity_mib"
+	}
 	add(attrHwModel, self.HwModel)
 	add(attrHwFirmwareVer, self.HwFirmware)
 	// The raw identity parts, whichever rung the id took, so the rung a
@@ -1795,6 +2137,11 @@ func selfAttrs(self deviceIdentity) map[string]any {
 	}
 	return attrs
 }
+
+// agentSoftwarePENs are enterprise numbers of SNMP agent software (net-snmp,
+// its UCD-SNMP ancestor, the Windows SNMP service) rather than of a hardware
+// maker.
+var agentSoftwarePENs = map[string]bool{"8072": true, "2021": true, "311": true}
 
 // deviceRole infers a readable role from the IF-MIB-adjacent sysServices
 // bitmask (sum of 2^(layer-1) over the OSI layers the device offers): a device
@@ -1838,6 +2185,8 @@ func vendorName(pen string) string {
 		return "mikrotik"
 	case "8072":
 		return "net-snmp"
+	case "12356":
+		return "fortinet"
 	default:
 		return ""
 	}
@@ -1860,7 +2209,7 @@ func stampObservedAt(obs *entity.Observation, at time.Time) {
 
 // droppedEntities returns the entities of before that after no longer holds.
 // After a partial sweep these are what the failed walk could not read, so
-// they leave as unmonitored rather than as seen gone.
+// they stop being re-asserted, without a delete, rather than seen gone.
 func droppedEntities(before, after entity.Observation) []entity.Entity {
 	kept := make(map[string]bool, len(after.Entities))
 	for _, e := range after.Entities {
@@ -1978,28 +2327,46 @@ func (s *snmpEntitySource) IdentityCollisions() uint64 {
 	return s.identityCollisions.Load()
 }
 
-// claimDeviceID records the resolved device id for s.cfg.Target and, on a
-// collision with a different target, increments the collision counter and logs
-// once per colliding pair. Call this immediately after resolveDeviceID(self) in
+// claimDeviceID records the resolved device id for s.cfg.Target and port and, on a
+// collision with a different target, increments the collision counter, logs
+// once per colliding pair, and falls back to the next identity rung (the
+// registry has marked the colliding id ambiguous). It returns the id the
+// sweep must use. Call this immediately after resolving the device id in
 // sweep.
-func (s *snmpEntitySource) claimDeviceID(id string, self deviceIdentity, now time.Time) {
+func (s *snmpEntitySource) claimDeviceID(id string, self deviceIdentity, now time.Time) string {
 	if s.registry == nil || id == "" {
-		return
+		return id
 	}
-	other, collided, firstWarn := s.registry.claimID(id, s.cfg.Target, self, now)
-	if !collided {
-		return
+	claimTarget := net.JoinHostPort(s.cfg.Target, strconv.Itoa(int(s.cfg.Port)))
+	// Bounded by the number of identity candidates: each collision marks
+	// the id ambiguous, so the next resolution moves one rung down.
+	for range deviceIDCandidates(self) {
+		other, collided, firstWarn := s.registry.claimID(id, claimTarget, self, now)
+		if err := s.registry.persistErrOnce(); err != nil && s.persistWarnLogged.CompareAndSwap(false, true) {
+			s.moduleLogger.Warn().Err(err).Str("target", s.cfg.Target).
+				Msg("could not persist the ambiguous device id file")
+		}
+		if !collided {
+			return id
+		}
+		s.identityCollisions.Add(1)
+		next := selfDeviceIDAvoiding(self, s.registry.isAmbiguous)
+		if firstWarn {
+			s.moduleLogger.Warn().
+				Str("target", s.cfg.Target).
+				Str("other_target", other.target).
+				Str("device_id", id).
+				Str("next_device_id", next).
+				Str("sys_name", self.SysName).
+				Str("other_sys_name", other.sysName).
+				Msg("identity value shared by two devices; using the next identity rung")
+		}
+		if next == "" || next == id {
+			return id
+		}
+		id = next
 	}
-	s.identityCollisions.Add(1)
-	if firstWarn {
-		s.moduleLogger.Warn().
-			Str("target", s.cfg.Target).
-			Str("other_target", other.target).
-			Str("device_id", id).
-			Str("sys_name", self.SysName).
-			Str("other_sys_name", other.sysName).
-			Msg("two SNMP targets resolve to the same device id")
-	}
+	return id
 }
 
 // checkEngineIDMAC compares the MAC an engine id embeds with the device's
@@ -2065,10 +2432,34 @@ func engineIDMAC(e []byte) ([]byte, bool) {
 // when that differs from the id it is keyed by here; "" when the device is
 // already keyed by its chassis MAC or advertises no usable one.
 func chassisMACAlias(selfID string, self deviceIdentity) string {
-	if strings.HasPrefix(selfID, "mac:") || !usableChassisMAC(self.ChassisMAC) {
+	if !usableChassisMAC(self.ChassisMAC) {
 		return ""
 	}
 	// Built by the same function the neighbour side uses, so the two keys
-	// cannot drift apart.
-	return resolveDeviceID(deviceIdentity{ChassisMAC: self.ChassisMAC})
+	// cannot drift apart. The SNMP identity MAC usually equals the LLDP
+	// chassis MAC; when it does not, the neighbours' key is the alias.
+	alias := resolveDeviceID(deviceIdentity{ChassisMAC: self.ChassisMAC})
+	if alias == selfID {
+		return ""
+	}
+	return alias
+}
+
+// appendCDP draws the links the CDP cache gives and records how many
+// neighbours it could not resolve.
+func (s *snmpEntitySource) appendCDP(obs *entity.Observation, selfID string, cdp []cdpNeighbor, ifaces []ifaceRow, now time.Time) {
+	unresolved := appendCDPLinks(obs, selfID, cdp, ifaces, func(n cdpNeighbor) (string, string, bool) {
+		return s.registry.resolveCDP(n, now)
+	})
+	s.cdpUnresolved.Store(int64(unresolved))
+}
+
+// CDPUnresolved is how many CDP neighbours the last sweep left unlinked.
+func (s *snmpEntitySource) CDPUnresolved() int64 {
+	return s.cdpUnresolved.Load()
+}
+
+// WalkFailures returns the failed topology walks per table since the start.
+func (s *snmpEntitySource) WalkFailures() map[string]uint64 {
+	return s.walkFailures.snapshot()
 }

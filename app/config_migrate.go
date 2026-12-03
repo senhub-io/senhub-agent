@@ -12,6 +12,7 @@ package app
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -22,45 +23,54 @@ import (
 	"senhub-agent.go/internal/cliexit"
 )
 
-// migrateConfig is the CLI wrapper around
-// configuration.MigrateToMultiFile. It prints human-readable progress
-// to stdout and exits non-zero on any error.
+// migrateConfig is the CLI wrapper around runMigrateConfig: it prints
+// to the process streams and exits non-zero on any error.
 func migrateConfig(configPath string) {
+	if code := runMigrateConfig(configPath, os.Stdout, os.Stderr); code != 0 {
+		os.Exit(code)
+	}
+}
+
+// runMigrateConfig drives configuration.MigrateToMultiFile, prints
+// human-readable progress to stdout and diagnostics to stderr, and
+// returns the exit code (0 on success, cliexit.Failure otherwise).
+func runMigrateConfig(configPath string, stdout, stderr io.Writer) int {
 	if configPath == "" {
-		fmt.Fprintln(os.Stderr, "config migrate: no config path provided")
-		os.Exit(cliexit.Failure)
+		fmt.Fprintln(stderr, "config migrate: no config path provided")
+		return cliexit.Failure
 	}
 
 	if abs, err := filepath.Abs(configPath); err == nil {
 		configPath = abs
 	}
-	fmt.Printf("Migrating configuration: %s\n", configPath)
+	fmt.Fprintf(stdout, "Migrating configuration: %s\n", configPath)
 
 	result, err := configuration.MigrateToMultiFile(configPath, newCheckLogger("configuration.migrate"))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "config migrate: %v\n", err)
-		os.Exit(cliexit.Failure)
+		fmt.Fprintf(stderr, "config migrate: %v\n", err)
+		return cliexit.Failure
 	}
 
 	if result.AlreadyMultiFile {
-		fmt.Println("  [OK] file already in multi-file layout — nothing to do")
-		return
+		fmt.Fprintln(stdout, "  [OK] file already in multi-file layout — nothing to do")
+		return 0
 	}
 
-	fmt.Printf("  [OK] backup written: %s\n", result.BackupPath)
-	fmt.Printf("  [OK] agent.yaml written (globals only)\n")
+	fmt.Fprintf(stdout, "  [OK] backup written: %s\n", result.BackupPath)
+	fmt.Fprintln(stdout, "  [OK] agent.yaml written (globals only)")
 	if result.WroteProbes {
-		fmt.Printf("  [OK] %d probe file(s) written under probes.d/\n", result.ProbeCount)
+		fmt.Fprintf(stdout, "  [OK] %d probe file(s) written under probes.d/\n", result.ProbeCount)
 	}
 	if result.StrategyCount > 0 {
-		fmt.Printf("  [OK] %d strategy file(s) written under strategies.d/\n", result.StrategyCount)
+		fmt.Fprintf(stdout, "  [OK] %d strategy file(s) written under strategies.d/\n", result.StrategyCount)
 	}
 
-	fmt.Println()
-	fmt.Println("Migration complete. The agent will read the same configuration as before.")
-	fmt.Printf("Backup of the monolithic source: %s\n", result.BackupPath)
-	fmt.Println("Comments from the source file were NOT carried into the fragments —")
-	fmt.Println("edit them back into the new files if you want them inline.")
+	fmt.Fprintln(stdout)
+	fmt.Fprintln(stdout, "Migration complete. The agent will read the same configuration as before.")
+	fmt.Fprintf(stdout, "Backup of the monolithic source: %s\n", result.BackupPath)
+	fmt.Fprintln(stdout, "Comments from the source file were NOT carried into the fragments —")
+	fmt.Fprintln(stdout, "edit them back into the new files if you want them inline.")
+	return 0
 }
 
 // newCheckLogger builds the WARN-level module logger used by the

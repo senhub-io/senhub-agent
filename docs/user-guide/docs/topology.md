@@ -39,7 +39,10 @@ otlp:
 |---|---|---|
 | `enabled` | `false` | Runs entity detection. Off means nothing is produced and nothing is polled |
 | `interval` | `5m` | Heartbeat. Every entity is described again at this cadence, and the value travels with the event as the consumer's staleness hint |
-| `depends_on.enabled` | `false` | Maps the outbound connections of the host. Runs as root, or as the service user when the unit grants `CAP_SYS_PTRACE` and `CAP_DAC_READ_SEARCH`; see [OTLP](otlp.md#signalsentities) |
+| `depends_on.enabled` | `false` | Maps the outbound connections of the host. Runs as root, or as the service user when the unit grants `CAP_SYS_PTRACE` and `CAP_DAC_READ_SEARCH`; see [OTLP](otlp.md#signalsentities). `senhub-agent doctor` warns when they are missing |
+| `inbound_callers.enabled` | `false` | Reports who connects to the host's listeners as log records and a metric, not as topology |
+| `inbound_callers.public_addresses` | `clear` | Public caller addresses: `clear`, `truncated` (/24, /48) or `count` (counted only) |
+| `ebpf.enabled` | `true` | Lets the dependency scan ask the optional [eBPF helper](ebpf.md) which process owns a socket it cannot read. Nothing happens unless the helper runs |
 | `neighbors.enabled` | `false` | Reports ARP and NDP neighbours |
 | `neighbors.resolves_to` | `false` | Links a neighbour to the interface that owns its MAC address |
 | `aggregation.enabled` | `false` | Links the members of an Ethernet aggregate to it |
@@ -110,9 +113,22 @@ and follows them. Discovered devices give topology only, no metrics.
 | `interval` | `topology_interval` (`1m`) | Crawl cadence |
 | `profile` | required | SNMP version (v2c only) and community of the crawled devices |
 
-The agent reads LLDP. It does not read CDP. Only neighbours that
+The agent reads LLDP and CDP. Only neighbours that
 advertise a named port are linked, and a link is not reported while
-either of its ports reads down. See [SNMP Poll](probes/snmp-poll.md#discovery)
+either of its ports reads down.
+
+A CDP neighbour carries no chassis MAC, so it is linked only once the
+agent also polls that device. The device is matched by serial number,
+`sysName` or management address, and the port by name. A match must be
+unique: a name or an address that several polled devices share links
+nothing. Until then the neighbour's management address seeds the
+crawl, the local interface carries `senhub.link.peer_state = unread`,
+and `senhub.snmp.cdp.unresolved` counts these neighbours. A link that
+LLDP already reports is not reported twice.
+
+When a sweep cannot read a device's LLDP or CDP table, it reports none of
+the links that table gave: it does not repeat the previous read as if it
+were new. Those links are then missing until the next successful read. See [SNMP Poll](probes/snmp-poll.md#discovery)
 for the rest, including governance rules by match.
 
 The crawl reports itself with the `senhub.snmp.discovery.*` metrics.
@@ -129,7 +145,7 @@ anything about the resource.
 | `parent_removed` | It lost the relation that anchored it | Follows its parent |
 | `unmonitored` | The agent stopped observing: the probe was removed or stopped, or the source failed for too long | Nothing. It may still be running |
 | `rekeyed` | The resource is the same, the agent now identifies it differently, as when `systemd` units moved from `service.instance` to `host.service`, or when an SNMP device's id changes while it stays the same device (a stack whose chassis MAC follows a new master) | Nothing happened |
-| `aged_out` | A cache the source reads forgot the entry, such as an ARP entry | Nothing was seen leaving |
+| `aged_out` | A cache the source reads forgot the entry. Not sent for `network.neighbor` any more: a neighbour is retired by its 24-hour liveness interval instead | Nothing was seen leaving |
 | `excluded_by_config` | The agent's configuration stops reporting it, as when `snmp_poll` leaves system routes out | Nothing happened |
 
 The consumer adds its own account of who decided the deletion. The two

@@ -48,8 +48,16 @@ func ReportInterval() time.Duration {
 // good observation once Observe starts reporting failures (ok=false). A
 // transient sweep failure must not delete a device tree in the consumer
 // (audit D3); a source failing for longer than this is treated as truly
-// gone and its entities expire through the normal delete path.
+// silent — its entities are forgotten without a delete and the consumer
+// expires them at the announced interval.
 const lastGoodTTL = 15 * time.Minute
+
+// At startup the agent's service.instance waits at most startupHoldTicks ticks
+// for a source that has not answered yet: its relation set is the union of
+// what every source claims, so a partial first report makes the consumer drop
+// the late source's relations. Two ticks stay far below the announced
+// liveness window (livenessSlackFactor ticks).
+const startupHoldTicks = 2
 
 // HostIdentityFunc resolves the current host identity. It may fail (e.g. the
 // OS host info is briefly unavailable); the detector skips that cycle.
@@ -87,6 +95,9 @@ type Detector struct {
 	// observation reported with ok=true, so a transient failure serves
 	// stale-but-real topology instead of an empty set (audit D3).
 	lastGood map[uint64]cachedObservation
+	// startedAt anchors the startup hold: the instant of the first
+	// reconcile cycle.
+	startedAt time.Time
 }
 
 type cachedObservation struct {
@@ -181,7 +192,7 @@ func (d *Detector) Run(ctx context.Context) {
 }
 
 // withSourceCadence stamps the source's actual read cadence onto a copy of
-// each entity it asserted. The source may cache and reuse the observation
+// each entity it asserted, unless the entity already carries a longer one. The source may cache and reuse the observation
 // slice, so the entities are never mutated in place.
 func withSourceCadence(o Observation, src Source) Observation {
 	cadence := time.Duration(0)
@@ -194,7 +205,11 @@ func withSourceCadence(o Observation, src Source) Observation {
 	entities := make([]Entity, len(o.Entities))
 	copy(entities, o.Entities)
 	for i := range entities {
-		entities[i].Cadence = cadence
+		// The source cadence only raises an entity's: one that announces a
+		// longer life of its own, a neighbour read from a cache, keeps it.
+		if entities[i].Cadence < cadence {
+			entities[i].Cadence = cadence
+		}
 	}
 	o.Entities = entities
 	return o
@@ -213,6 +228,9 @@ func (d *Detector) reconcile(t *Tracker, ts time.Time) {
 	if a.InstanceID == "" {
 		return
 	}
+	if d.startedAt.IsZero() {
+		d.startedAt = ts
+	}
 	// Tick at d.interval; emit a slacked Interval (livenessSlackOverReEmit× the
 	// effective re-emission cadence, = livenessSlackFactor× the tick) so a late
 	// heartbeat does not expire a live entity on the consumer (#454).
@@ -228,14 +246,22 @@ func (d *Detector) reconcile(t *Tracker, ts time.Time) {
 	}
 	// reasons collects why an entity is about to disappear, for the cases the
 	// detector can explain. The tracker sees only absence and would otherwise
-	// call every one of them a termination — including the two below, where
-	// nothing is known about the resource at all (#806).
+	// call every one of them a termination — including the ones below where
+	// nothing is known about the resource at all (#806). A silent producer's
+	// entities carry the internal reasonForget: no delete is emitted for them,
+	// the consumer expires them at the announced interval.
 	reasons := map[string]string{}
 	regs := registeredSources()
 	live := make(map[uint64]bool, len(regs))
+	var pending bool
 	for _, r := range regs {
 		live[r.id] = true
 		o, ok := r.src.Observe()
+		if !ok {
+			if _, answered := d.lastGood[r.id]; !answered {
+				pending = true
+			}
+		}
 		if dep, isD := sourceAs[DepartureSource](r.src); isD {
 			for _, e := range d.lastGood[r.id].obs.Entities {
 				if reason := dep.DepartureReason(e); reason != "" {
@@ -244,7 +270,12 @@ func (d *Detector) reconcile(t *Tracker, ts time.Time) {
 			}
 		}
 		if u, isU := sourceAs[UnobservedSource](r.src); isU {
-			markUnmonitored(reasons, u.Unobserved())
+			// A source that can no longer read part of its view says those
+			// entities are unobserved, not gone — the snmp_poll case of a
+			// device that went silent after three sweeps. Mark them forget:
+			// the agent stops re-asserting them and the consumer expires
+			// them at the announced interval; no delete is emitted.
+			markForget(reasons, u.Unobserved())
 		}
 		switch {
 		case ok:
@@ -268,11 +299,12 @@ func (d *Detector) reconcile(t *Tracker, ts time.Time) {
 				}
 				o.Entities = replayed
 			} else {
-				// Failing beyond the TTL (or never succeeded): the
-				// empty set flows through and absence-deletes fire. We
-				// stopped seeing this slice of the graph; we did not
-				// learn that it went away.
-				markUnmonitored(reasons, cached.obs.Entities)
+				// Failing beyond the TTL (or never succeeded): the empty
+				// set flows through and the entities vanish from this
+				// cycle's snapshot — but silently. We stopped hearing from
+				// this slice of the graph; the consumer expires it at the
+				// announced interval (silent producer), no delete.
+				markForget(reasons, cached.obs.Entities)
 				o = Observation{}
 			}
 		}
@@ -281,8 +313,10 @@ func (d *Detector) reconcile(t *Tracker, ts time.Time) {
 		obs = obs.merge(o)
 	}
 	// Drop caches of unregistered sources so a stopped probe's topology
-	// expires instead of being served forever (audit D4). The probe stopped or
-	// was removed from the configuration: its targets are unobserved, not gone.
+	// expires instead of being served forever (audit D4). This is the one
+	// case that still deletes: the source itself was unregistered — its
+	// probe stopped or was removed from the configuration — so THIS PRODUCER
+	// really stopped observing, and the entities retire as unmonitored.
 	for id, cached := range d.lastGood {
 		if !live[id] {
 			markUnmonitored(reasons, cached.obs.Entities)
@@ -307,16 +341,38 @@ func (d *Detector) reconcile(t *Tracker, ts time.Time) {
 	for i := range unanchored {
 		reasons[entityKey(unanchored[i].Type, unanchored[i].ID)] = ReasonParentRemoved
 	}
+	// A source that has never answered yet would leave its relations out of
+	// the agent's service.instance, the entity every source attaches to, and
+	// have the consumer retract them: hold that entity only. Every other
+	// entity keeps its heartbeat, so a hold after an outage cannot push them
+	// past their liveness window.
+	if pending && ts.Sub(d.startedAt) < startupHoldTicks*d.interval {
+		kept = withoutAgentInstance(kept, a.InstanceID)
+	}
 	t.Reconcile(stateEvents(kept, ts, interval), ts, reasons)
 }
 
 // markUnmonitored records that every entity a source used to report is about
-// to vanish because the agent stopped observing it, not because it went away.
-// An entity another source still reports this cycle is not deleted at all, so
-// a stale mark for it is inert.
+// to vanish because the agent stopped observing it — the source was
+// unregistered (its probe stopped, or was removed from the configuration) —
+// and the delete must not read as the resource going away. An entity another
+// source still reports this cycle is not deleted at all, so a stale mark for
+// it is inert.
 func markUnmonitored(reasons map[string]string, entities []Entity) {
 	for i := range entities {
 		reasons[entityKey(entities[i].Type, entities[i].ID)] = ReasonUnmonitored
+	}
+}
+
+// markForget records that every entity a silent source used to report is
+// about to vanish without a delete: the agent stops re-asserting it and the
+// consumer expires it at the announced interval (silent-producer cause). The
+// tracker sees reasonForget and forgets the key without publishing. An entity
+// another source still reports this cycle is not absent at all, so a stale
+// mark for it is inert.
+func markForget(reasons map[string]string, entities []Entity) {
+	for i := range entities {
+		reasons[entityKey(entities[i].Type, entities[i].ID)] = reasonForget
 	}
 }
 
@@ -339,4 +395,17 @@ func (d *Detector) reportSlowCadence(id uint64, src Source) {
 	}
 	d.warnedCadence[id] = c
 	d.onSlowCadence(c)
+}
+
+// withoutAgentInstance returns entities without the agent's own
+// service.instance.
+func withoutAgentInstance(entities []Entity, instanceID string) []Entity {
+	out := make([]Entity, 0, len(entities))
+	for _, e := range entities {
+		if e.Type == TypeServiceInstance && e.ID["service.instance.id"] == instanceID {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }

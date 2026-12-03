@@ -69,6 +69,39 @@ type EntitiesConfig struct {
 	// (aggregated_into). Off by default: a Toise older than the relation
 	// rejects it.
 	Aggregation *EntitiesAggregationConfig `yaml:"aggregation,omitempty"`
+	// InboundCallers reports who connects to this host's listeners as OTLP
+	// log records and one metric, never as entities. Off by default: which
+	// clients reach a host can be sensitive.
+	InboundCallers *EntitiesInboundCallersConfig `yaml:"inbound_callers,omitempty"`
+	// EBPF lets the dependency scanner ask the optional senhub-ebpf helper
+	// which process owns a socket it cannot read. On by default: it does
+	// nothing unless the helper's socket exists.
+	EBPF *EntitiesEBPFConfig `yaml:"ebpf,omitempty"`
+	// Software reports the host's installed software (dpkg, rpm, the
+	// Windows Uninstall keys) as host.software entities. Off by default:
+	// a Toise older than the type rejects them.
+	Software *EntitiesSoftwareConfig `yaml:"software,omitempty"`
+}
+
+// EntitiesSoftwareConfig is the installed-software inventory.
+type EntitiesSoftwareConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Interval is how often the package databases are read; "" means 1h.
+	Interval string `yaml:"interval,omitempty"`
+}
+
+// EntitiesEBPFConfig is the switch of the eBPF helper client.
+type EntitiesEBPFConfig struct {
+	Enabled *bool `yaml:"enabled,omitempty"`
+}
+
+// EntitiesInboundCallersConfig is the inbound-callers log report.
+type EntitiesInboundCallersConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// PublicAddresses is what leaves the host about a caller whose address is
+	// public: "clear" (default), "truncated" (the /24 or /48 only) or "count"
+	// (counted, never reported).
+	PublicAddresses string `yaml:"public_addresses,omitempty"`
 }
 
 type EntitiesAggregationConfig struct {
@@ -93,6 +126,9 @@ type EntitiesNeighborsConfig struct {
 type LocalAgentConfig struct {
 	Key     string `yaml:"key"`
 	License string `yaml:"license,omitempty"` // JWT license token or JSON for testing
+	// LicenseRevocations is the signed revocation list read from
+	// license.revocations.jwt; never part of the YAML.
+	LicenseRevocations string `yaml:"-"`
 	// GlobalTags are applied to every datapoint of every probe (multi-site /
 	// multi-tenant labelling). A probe's own custom_tags override a global_tag
 	// with the same key. Keep small (< ~10 keys) to bound backend cardinality.
@@ -346,14 +382,6 @@ func (lc *LocalConfiguration) GetConfiguration() ConfigurationData {
 	// Get auto-update configuration
 	autoUpdate := lc.GetAutoUpdateConfig()
 
-	// Convert auto-update interval based on enabled status
-	var updateInterval int
-	if autoUpdate.Enabled {
-		updateInterval = 3600 // 1 hour in seconds
-	} else {
-		updateInterval = 0 // Disabled
-	}
-
 	// The active updater compares against this target; an empty string makes it
 	// conclude "no update required" forever (#567), so an enabled agent with no
 	// explicit pin tracks the newest stable ("latest").
@@ -367,13 +395,14 @@ func (lc *LocalConfiguration) GetConfiguration() ConfigurationData {
 		StorageConfig: lc.snapshot().Storage,
 		Probes:        lc.snapshot().Probes,
 		Agent: AgentConfig{
-			RegistryUrl:         autoUpdate.URL,
-			Version:             updateVersion,
-			UpdateCheckInterval: updateInterval,
-			IncludeBeta:         autoUpdate.IncludeBeta,
-			License:             lc.snapshot().Agent.License,
-			AuthenticationKey:   lc.snapshot().Agent.Key,
-			GlobalTags:          lc.snapshot().Agent.GlobalTags,
+			RegistryUrl:        autoUpdate.URL,
+			Version:            updateVersion,
+			UpdateEnabled:      autoUpdate.Enabled,
+			IncludeBeta:        autoUpdate.IncludeBeta,
+			License:            lc.snapshot().Agent.License,
+			LicenseRevocations: lc.snapshot().Agent.LicenseRevocations,
+			AuthenticationKey:  lc.snapshot().Agent.Key,
+			GlobalTags:         lc.snapshot().Agent.GlobalTags,
 		},
 	}
 }
@@ -459,9 +488,13 @@ func (lc *LocalConfiguration) Start(ctx context.Context) error {
 	}
 
 	// Initialize file watcher. We watch:
-	//   - the top-level config file (configPath / agent.yaml) — for
-	//     monolithic configs this is the whole story; for multi-file
-	//     it carries the global blocks.
+	//   - the directory containing the top-level config file
+	//     (configPath / agent.yaml), filtered to agent.yaml and the
+	//     two license sidecars — for monolithic configs this is the
+	//     whole story; for multi-file it carries the global blocks.
+	//     Watching the directory survives an editor that deletes and
+	//     recreates the file, and lets a license dropped beside the
+	//     config apply to a running agent.
 	//   - the probes.d/ and strategies.d/ sibling directories when
 	//     they exist. fsnotify on a directory emits events for every
 	//     entry inside, so add/remove/edit of a fragment file
@@ -484,15 +517,15 @@ func (lc *LocalConfiguration) Start(ctx context.Context) error {
 		return nil
 	}
 
-	if err := lc.watcher.Add(lc.configPath); err != nil {
+	baseDir := filepath.Dir(lc.configPath)
+	if err := lc.watcher.Add(baseDir); err != nil {
 		_ = lc.watcher.Close()
 		lc.watcher = nil
 		lc.degradeToUnwatched(agentstate.ConfigWatchNotWatched, err)
 		return nil
 	}
-	lc.logger.Info().Str("config_path", lc.configPath).Msg("Started watching configuration file")
+	lc.logger.Info().Str("dir", baseDir).Msg("Started watching configuration directory")
 
-	baseDir := filepath.Dir(lc.configPath)
 	for _, sub := range []string{"probes.d", "strategies.d"} {
 		dir := filepath.Join(baseDir, sub)
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() {

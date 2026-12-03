@@ -10,12 +10,17 @@ plus the agent's own delivery pipeline.
 | `vmalert/host.rules.yml` | CPU, memory, disk capacity and growth, interface errors |
 | `vmalert/active-checks.rules.yml` | icmp_check, http_check (incl. TLS expiry under 30/7 days), tcp_dial, dns_latency |
 | `vmalert/snmp.rules.yml` | snmp_poll device/interface health, snmp_trap receiver self-metrics |
-| `vmalert/agent-health.rules.yml` | probe health, collection errors, OTLP drops and buffer growth |
+| `vmalert/agent-health.rules.yml` | probe health, collection errors, OTLP drops and buffer growth, disk queues near their cap or not draining, backend throttling |
 | `grafana/contact-points.example.yaml` | Grafana contact-point + notification-policy provisioning example |
 
-Metric names are the Prometheus exposition names; both ingestion
-paths (Prometheus scrape of the agent, OTLP push through an OTel
-collector) produce them. The full name catalog is in the user guide's
+Metric names come in two flavors. Scraping the agent's Prometheus
+exposition yields `senhub_`-prefixed names. Pushing OTLP to
+VictoriaMetrics with `-opentelemetry.usePrometheusNaming=true`
+converts OpenTelemetry names to Prometheus names too, but metrics
+whose OpenTelemetry name does not start with `senhub.` arrive
+without the prefix. When a metric's name differs between the two
+paths, the rules query both names with `or`, so they fire on either
+ingestion path. The full name catalog is in the user guide's
 metrics reference.
 
 ## vmalert

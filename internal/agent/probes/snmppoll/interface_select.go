@@ -11,9 +11,9 @@ import (
 	"senhub-agent.go/internal/agent/services/snmpcore"
 )
 
-// Optional ifTable columns read only when an interface selection is
-// configured: ifDescr is matched next to ifName, ifAdminStatus feeds
-// admin_up_only.
+// Optional ifTable columns. ifDescr is read by the inventory walk (it feeds
+// the CDP port matching next to ifName); ifAdminStatus is read only when a
+// selection with admin_up_only is configured.
 const (
 	ifDescr       = "1.3.6.1.2.1.2.2.1.2"
 	ifAdminStatus = "1.3.6.1.2.1.2.2.1.7"
@@ -224,27 +224,16 @@ func (s *ifaceSelect) selectIndexes(rows []ifaceRow) (map[string]bool, int) {
 }
 
 // collectSelectionFields fills the columns the selection needs beyond the
-// inventory walk. Both are best-effort: a column that cannot be read leaves
-// its criterion failing closed (a port of unknown state is not "up"), and
-// the names of the walks that failed are returned for the caller to log.
+// inventory walk: ifDescr is already part of the inventory, so only
+// ifAdminStatus is fetched here, for admin_up_only. The walk is best-effort:
+// a column that cannot be read leaves its criterion failing closed (a port
+// of unknown state is not "up"), and the name of the failed walk is returned
+// for the caller to log.
 func collectSelectionFields(client snmpClient, rows []ifaceRow, sel *ifaceSelect) []string {
 	var skipped []string
 	byIndex := make(map[string]*ifaceRow, len(rows))
 	for i := range rows {
 		byIndex[rows[i].Index] = &rows[i]
-	}
-	if len(sel.include) > 0 || len(sel.exclude) > 0 {
-		binds, err := client.WalkRaw(ifDescr)
-		if err != nil {
-			skipped = append(skipped, fmt.Sprintf("ifDescr: %v", err))
-		}
-		for _, b := range binds {
-			if idx, ok := strings.CutPrefix(b.OID, ifDescr+"."); ok {
-				if r := byIndex[idx]; r != nil {
-					r.Descr = snmpcore.OctetText(snmpcore.AsBytes(b.Value))
-				}
-			}
-		}
 	}
 	if sel.adminUpOnly {
 		binds, err := client.WalkRaw(ifAdminStatus)

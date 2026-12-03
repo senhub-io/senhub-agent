@@ -16,6 +16,10 @@ const DefaultInterval = 5 * time.Minute
 
 const defaultDependsOnDebounce = 3
 
+// defaultSoftwareInterval is how often the package databases are read
+// when entities.software names no interval.
+const defaultSoftwareInterval = time.Hour
+
 // Resolve decides whether entity detection runs and how.
 //
 // Two sources, in order:
@@ -36,6 +40,8 @@ func Resolve(global *configuration.EntitiesConfig, storage []configuration.Stora
 		AgentInstanceID:   agentInstanceID,
 		AgentService:      "senhub-agent",
 		AgentVersion:      cliArgs.Version,
+		EBPFEnabled:       true,
+		SoftwareInterval:  defaultSoftwareInterval,
 	}
 
 	if e := global; e != nil {
@@ -54,8 +60,24 @@ func Resolve(global *configuration.EntitiesConfig, storage []configuration.Stora
 			cfg.NeighborsEnabled = n.Enabled
 			cfg.NeighborsResolvesTo = n.ResolvesTo
 		}
+		if b := e.EBPF; b != nil && b.Enabled != nil {
+			cfg.EBPFEnabled = *b.Enabled
+		}
 		if a := e.Aggregation; a != nil {
 			cfg.AggregationEnabled = a.Enabled
+		}
+		if sw := e.Software; sw != nil {
+			cfg.SoftwareEnabled = sw.Enabled
+			if d, err := time.ParseDuration(sw.Interval); err == nil && d > 0 {
+				cfg.SoftwareInterval = d
+			}
+		}
+		if c := e.InboundCallers; c != nil {
+			// The records ride the OTLP log signal: without an OTLP output
+			// that sends logs there is nobody to read them, and the socket
+			// table is not worth reading for it.
+			cfg.InboundCallersEnabled = c.Enabled && otlpLogsOn(storage)
+			cfg.InboundPublicAddresses = c.PublicAddresses
 		}
 		return cfg
 	}
@@ -110,6 +132,23 @@ func applyOTLPFallback(cfg *Config, storage []configuration.StorageConfig) {
 		}
 		return
 	}
+}
+
+// otlpLogsOn reports whether an OTLP output sends logs: the logs signal is on
+// unless the output turns it off.
+func otlpLogsOn(storage []configuration.StorageConfig) bool {
+	for _, s := range storage {
+		if s.Name != "otlp" {
+			continue
+		}
+		signals, _ := s.Params["signals"].(map[string]interface{})
+		logs, _ := signals["logs"].(map[string]interface{})
+		if enabled, ok := logs["enabled"].(bool); ok && !enabled {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 // parseCIDRs drops what does not parse rather than refusing the whole

@@ -3,6 +3,8 @@
 !!! warning
     **License: Pro** - Requires a Pro or Enterprise license.
 
+    Shipped in the `senhub-agent` edition only (package or MSI); the `senhub-agent-oss` edition does not contain this probe, nor `senhub-agent check azure`, which answers `unknown command or flag "check"` there.
+
 # Overview
 
 The Azure Container Apps probe reads the console log stream of an application hosted on Azure Container Apps: the standard output and standard error of every container of every replica, as they are written. It is the same stream `az containerapp logs show --follow` reads, obtained through Azure Resource Manager with an Entra ID app registration. Nothing changes in the container: no volume, no sidecar, no logging library.
@@ -117,6 +119,8 @@ SENHUB_PROBE_CA_BOOKMARK_PATH=/var/lib/senhub-agent/ca.bookmark
 ```
 
 Each instance keeps its own `bookmark_path`, under the agent's state directory, which should be a volume.
+
+A collector that also feeds Zabbix sets `SENHUB_ZABBIX_HOSTNAME` to a fixed name, such as `aca-collector`. Container Apps gives each replica a new host name on every revision, and without a fixed name each revision registers as a new Zabbix host. Keep that collector to one replica; see [the container variables](../container.md).
 
 The jobs of the same subscription are then followed too, by an added `jobs` probe on the same identity and resource groups; `SENHUB_PROBE_JOBS_TYPE=none` turns it off. See [Azure Container App Jobs](azure_container_app_jobs.md#followed-by-default-with-a-discovery-of-the-applications).
 
@@ -295,7 +299,7 @@ probes:
 
 ## Checking the setup
 
-`senhub-agent check azure` verifies, without changing anything, that the credentials of the configured Azure probes (`azure_container_apps` and `azure_container_app_jobs`) can do what the probes need. It prints one verdict per line and never prints a secret.
+`senhub-agent check azure` (in the `senhub-agent` edition only, like the Azure probes) verifies, without changing anything, that the credentials of the configured Azure probes (`azure_container_apps` and `azure_container_app_jobs`) can do what the probes need. It prints one verdict per line and never prints a secret. It reads the installed configuration and the sealed secrets it references, so run it with `sudo` (or as the agent's service account) on Linux, and from an administrator prompt on Windows.
 
 ```bash
 senhub-agent check azure               # every enabled Azure probe in the installed configuration

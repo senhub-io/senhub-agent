@@ -161,17 +161,17 @@ func TestClaimID(t *testing.T) {
 		}
 	})
 
-	t.Run("different MAC but one sysName empty collides", func(t *testing.T) {
+	t.Run("different port MAC with empty sysName collides", func(t *testing.T) {
 		r := newPolledRegistry()
-		self1 := deviceIdentity{SysName: "", ChassisMAC: usableMAC}
-		self2 := deviceIdentity{SysName: "", ChassisMAC: otherMAC}
+		self1 := deviceIdentity{SysName: "", PortMAC: usableMAC}
+		self2 := deviceIdentity{SysName: "", PortMAC: otherMAC}
 		_, coll, _ := r.claimID("id", "a", self1, fresh)
 		if coll {
 			t.Fatal("first claim should not collide")
 		}
 		_, coll, _ = r.claimID("id", "b", self2, fresh)
 		if !coll {
-			t.Fatal("different chassis MACs should collide even with empty sysName")
+			t.Fatal("different port MACs should collide even with empty sysName")
 		}
 	})
 
@@ -214,6 +214,9 @@ func TestSweep_SharedEngineIDTwoDevices(t *testing.T) {
 			oidSysNameBase:      {{OID: oidSysName, Value: []byte(sysName)}},
 		}
 		if chassisMAC != nil {
+			// A switch's bridge address is, in practice, the chassis MAC its
+			// LLDP announces; the id comes from the bridge address.
+			walks[oidDot1dBaseBridgeBase] = []snmpRawBind{{OID: oidDot1dBaseBridgeAddress, Type: gosnmp.OctetString, Value: chassisMAC}}
 			walks[lldpLocBase] = []snmpRawBind{
 				{OID: lldpLocChassisIdSubtype, Type: gosnmp.Integer, Value: subtypeMacAddress},
 				{OID: lldpLocChassisId, Type: gosnmp.OctetString, Value: chassisMAC},
@@ -243,9 +246,13 @@ func TestSweep_SharedEngineIDTwoDevices(t *testing.T) {
 		t.Errorf("collisions = %d with distinct ids, want 0", n)
 	}
 
+	// Without a MAC both resolve to the shared engine id: it is ambiguous,
+	// so both move one rung down, to their names; the first claimer at its
+	// next sweep.
 	a, b = sweepBoth(nil, nil)
-	if a.DeviceID() != b.DeviceID() {
-		t.Fatalf("without LLDP both should fall to the shared engine id, got %q and %q", a.DeviceID(), b.DeviceID())
+	a.maybeSweep(mk("access-sw", nil), time.Now().Add(time.Hour))
+	if a.DeviceID() != "name:access-sw" || b.DeviceID() != "name:core-sw" {
+		t.Fatalf("ids = %q, %q, want name:access-sw and name:core-sw", a.DeviceID(), b.DeviceID())
 	}
 	if n := a.IdentityCollisions(); n != 0 {
 		t.Errorf("first claimer counted %d collisions, want 0", n)
@@ -317,5 +324,64 @@ func TestSelfAttrs_RawIdentityParts(t *testing.T) {
 	}
 	if _, ok := selfAttrs(deviceIdentity{ChassisMAC: []byte{0, 0, 0, 0, 0, 0}})[attrChassisMAC]; ok {
 		t.Error("an unusable chassis MAC must not be published")
+	}
+}
+
+func claimTestSource(t *testing.T, reg *polledRegistry, port uint16) *snmpEntitySource {
+	t.Helper()
+	s := newEntitySource(&config{Target: "192.0.2.30", Port: port}, testLogger(t))
+	s.registry = reg
+	return s
+}
+
+func TestClaimDeviceID_SameHostTwoPortsAreTwoTargets(t *testing.T) {
+	now := time.Now()
+	reg := newPolledRegistry()
+	a := claimTestSource(t, reg, 161)
+	b := claimTestSource(t, reg, 1161)
+	id := "engine:800102"
+	a.claimDeviceID(id, deviceIdentity{SysName: "agent-a"}, now)
+	b.claimDeviceID(id, deviceIdentity{SysName: "agent-b"}, now)
+	if got := b.IdentityCollisions(); got != 1 {
+		t.Fatalf("two devices behind one address on two ports resolving to one id must collide, got %d", got)
+	}
+}
+
+func TestClaimDeviceID_SameHostTwoPortsDistinctIDsDoNotCollide(t *testing.T) {
+	now := time.Now()
+	reg := newPolledRegistry()
+	a := claimTestSource(t, reg, 161)
+	b := claimTestSource(t, reg, 1161)
+	a.claimDeviceID("engine:800102", deviceIdentity{SysName: "agent-a"}, now)
+	b.claimDeviceID("engine:800103", deviceIdentity{SysName: "agent-b"}, now)
+	if got := a.IdentityCollisions() + b.IdentityCollisions(); got != 0 {
+		t.Fatalf("distinct ids must not collide, got %d", got)
+	}
+}
+
+func TestClaimDeviceID_SameHostSamePortIsOneClaimer(t *testing.T) {
+	now := time.Now()
+	reg := newPolledRegistry()
+	a := claimTestSource(t, reg, 161)
+	b := claimTestSource(t, reg, 161)
+	id := "engine:800102"
+	a.claimDeviceID(id, deviceIdentity{SysName: "agent-a"}, now)
+	b.claimDeviceID(id, deviceIdentity{SysName: "agent-b"}, now)
+	if got := b.IdentityCollisions(); got != 0 {
+		t.Fatalf("one target re-claiming its own id is not a collision, got %d", got)
+	}
+}
+
+func TestClaimDeviceID_DifferentHostSamePortStillCollides(t *testing.T) {
+	now := time.Now()
+	reg := newPolledRegistry()
+	a := claimTestSource(t, reg, 161)
+	b := newEntitySource(&config{Target: "192.0.2.31", Port: 161}, testLogger(t))
+	b.registry = reg
+	id := "engine:800102"
+	a.claimDeviceID(id, deviceIdentity{SysName: "agent-a"}, now)
+	b.claimDeviceID(id, deviceIdentity{SysName: "agent-b"}, now)
+	if got := b.IdentityCollisions(); got != 1 {
+		t.Fatalf("different hosts resolving to one id must collide, got %d", got)
 	}
 }

@@ -4,10 +4,13 @@ package extensionhost
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"senhub-agent.go/internal/agent/lifecycle"
@@ -124,13 +127,32 @@ func (h *host) Identity() extension.Identity {
 	}
 	id.InstanceID = configuration.AgentInstanceID(h.deps.Config.GetAuthenticationKey())
 	d := h.deps.Config.GetConfiguration()
-	tier, lic := LicenseInForce(d.Agent.License, d.Agent.AuthenticationKey, func() (license.Validator, error) {
-		return license.GetDefaultValidator(7)
-	})
-	id.LicenseTier = tier
-	if lic != nil {
-		id.LicenseID = lic.ID
-		id.LicenseExpiresAt = lic.ExpiresAt
+	if f, ok := license.Current(); ok {
+		// The sensor already validated on change (ent#699); identity must
+		// not revalidate on every call.
+		id.LicenseTier = string(f.Tier())
+		if f.License != nil {
+			id.LicenseID = f.License.ID
+			id.LicenseExpiresAt = f.License.ExpiresAt
+		}
+		id.LicenseState = string(f.State)
+		if f.Revocations != nil {
+			id.LicenseRevocationsVersion = f.Revocations.Version
+		}
+	} else {
+		tier, lic := LicenseInForce(d.Agent.License, d.Agent.AuthenticationKey, func() (license.Validator, error) {
+			return license.GetDefaultValidator(7)
+		})
+		id.LicenseTier = tier
+		if lic != nil {
+			id.LicenseID = lic.ID
+			id.LicenseExpiresAt = lic.ExpiresAt
+		}
+		if tier == string(license.TierFree) {
+			id.LicenseState = "none"
+		} else {
+			id.LicenseState = "valid"
+		}
 	}
 	id.ReleaseChannel = releaseChannel(d.Agent.IncludeBeta)
 	id.ReleaseRing = releaseRing(d.Agent.RegistryUrl)
@@ -206,6 +228,33 @@ func (h *host) SetAutoUpdatePaused(paused bool) {
 	}
 }
 
+func (h *host) SetUpdateDirective(d *extension.UpdateDirective) {
+	if d == nil {
+		auto_update.SetDirective(nil)
+		return
+	}
+	auto_update.SetDirective(&auto_update.Directive{
+		Auto:           d.Auto,
+		TargetVersion:  d.TargetVersion,
+		AllowDowngrade: d.AllowDowngrade,
+		Retry:          d.Retry,
+		Revision:       d.Revision,
+	})
+}
+
+func (h *host) UpdateStatus() extension.UpdateStatus {
+	st := auto_update.CurrentStatus()
+	return extension.UpdateStatus{
+		State:       st.State,
+		Target:      st.Target,
+		Reason:      st.Reason,
+		InstallKind: auto_update.InstallKind(),
+		SelfReplace: auto_update.CanReplaceSelf(),
+	}
+}
+
+func (h *host) OnUpdateStatusChange(fn func()) { auto_update.OnStatusChange(fn) }
+
 func (h *host) ProbeCatalog() []extension.CatalogProbe {
 	specs := probes.RegisteredProbeSpecs()
 	out := make([]extension.CatalogProbe, 0, len(specs))
@@ -257,13 +306,15 @@ func CollectHealth(cfg configuration.ConfigurationData, start time.Time) extensi
 	for _, p := range cfg.Probes {
 		rs := agentstate.GetProbeRunState(p.ID())
 		ph := extension.ProbeHealth{
-			Name:      p.Name,
-			Enabled:   p.IsEnabled(),
-			Running:   rs.Running,
-			Health:    rs.Health,
-			LastError: rs.LastError,
-			StartedAt: rs.StartedAt,
-			LastCycle: rs.LastCycle,
+			Name:        p.Name,
+			Enabled:     p.IsEnabled(),
+			Running:     rs.Running,
+			Health:      rs.Health,
+			LastError:   rs.LastError,
+			TargetDown:  rs.TargetDown,
+			TargetError: rs.TargetError,
+			StartedAt:   rs.StartedAt,
+			LastCycle:   rs.LastCycle,
 		}
 		if ph.Enabled && ph.Health == "failed" {
 			health.Healthy = false
@@ -347,4 +398,119 @@ func LicenseInForce(token, agentKey string, newValidator func() (license.Validat
 		return string(license.TierFree), nil
 	}
 	return string(lic.Tier), lic
+}
+
+// newLicenseValidator is a seam: production uses the embedded key, tests
+// swap it for a generated one so they can sign tokens.
+var newLicenseValidator = func() (license.Validator, error) {
+	return license.GetDefaultValidator(7)
+}
+
+// heldRevocationList reads the sidecar; an unreadable or invalid list
+// counts as absent rather than blocking a licence push.
+func heldRevocationList(path string, v *license.JWTValidator) (string, *license.RevocationList) {
+	raw, err := configuration.ReadRevocationsSidecar(path)
+	if err != nil || raw == "" {
+		return "", nil
+	}
+	list, err := v.ValidateRevocationList(raw)
+	if err != nil {
+		return raw, nil
+	}
+	return raw, list
+}
+
+// applyMu serialises ApplyLicense and ApplyRevocations: each reads what is
+// held, checks against it and writes, and two at once could put an older
+// revocation list back over a newer one.
+var applyMu sync.Mutex
+
+func (h *host) ApplyLicense(token string) error {
+	applyMu.Lock()
+	defer applyMu.Unlock()
+	if h.deps.Config == nil {
+		return errors.New("no configuration")
+	}
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return &extension.LicenseRefusal{Reason: "schema"}
+	}
+	validator, err := newLicenseValidator()
+	if err != nil {
+		return err
+	}
+	jwtValidator, _ := validator.(*license.JWTValidator)
+	path := h.deps.Config.GetConfigPath()
+	var held *license.RevocationList
+	if jwtValidator != nil {
+		_, held = heldRevocationList(path, jwtValidator)
+	}
+	cfg := h.deps.Config.GetConfiguration()
+	f := license.Evaluate(validator, token, cfg.Agent.AuthenticationKey, held)
+	switch f.State {
+	case license.StateInvalid:
+		reason := license.RefusalReason(f.Err)
+		if f.Reason == license.ReasonBindingMismatch {
+			reason = "binding"
+		}
+		return &extension.LicenseRefusal{Reason: reason, Err: f.Err}
+	case license.StateExpired:
+		return &extension.LicenseRefusal{Reason: "expired"}
+	case license.StateRevoked:
+		return &extension.LicenseRefusal{Reason: "revoked"}
+	}
+	if token == cfg.Agent.License {
+		// A server resends the licence on every reconnection; the one in
+		// force is neither rewritten nor reloaded.
+		return nil
+	}
+	if err := configuration.WriteLicenseSidecar(path, token); err != nil {
+		return fmt.Errorf("write license sidecar: %w", err)
+	}
+	if err := h.deps.Config.Reload(); err != nil {
+		return fmt.Errorf("reload configuration: %w", err)
+	}
+	return nil
+}
+
+func (h *host) ApplyRevocations(token string) error {
+	applyMu.Lock()
+	defer applyMu.Unlock()
+	if h.deps.Config == nil {
+		return errors.New("no configuration")
+	}
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return &extension.LicenseRefusal{Reason: "schema"}
+	}
+	validator, err := newLicenseValidator()
+	if err != nil {
+		return err
+	}
+	jwtValidator, ok := validator.(*license.JWTValidator)
+	if !ok {
+		return errors.New("license validator does not support revocation lists")
+	}
+	next, err := jwtValidator.ValidateRevocationList(token)
+	if err != nil {
+		return &extension.LicenseRefusal{Reason: license.RefusalReason(err), Err: err}
+	}
+	path := h.deps.Config.GetConfigPath()
+	heldToken, held := heldRevocationList(path, jwtValidator)
+	if held != nil {
+		if next.Version == held.Version && token == heldToken {
+			// Same list replayed: nothing to write or reload.
+			return nil
+		}
+		if err := license.CheckNewer(next, held); err != nil {
+			return &extension.LicenseRefusal{Reason: "stale", Err: err}
+		}
+	}
+	if err := configuration.WriteRevocationsSidecar(path, token); err != nil {
+		return fmt.Errorf("write revocations sidecar: %w", err)
+	}
+	if err := h.deps.Config.Reload(); err != nil {
+		return fmt.Errorf("reload configuration: %w", err)
+	}
+	return nil
 }

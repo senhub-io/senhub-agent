@@ -91,6 +91,14 @@ const (
 	// 0 disables staleness eviction.
 	DefaultStalenessTTL = 10 * time.Minute
 
+	// DefaultKeepaliveInterval is how long a gauge its probe still
+	// vouches for may go without an exported point before its current
+	// value is exported again. It stays under the five-minute lookback
+	// Prometheus and VictoriaMetrics apply by default, so a probe that
+	// runs less often stays visible between two runs. 0 exports each
+	// measurement once.
+	DefaultKeepaliveInterval = 4 * time.Minute
+
 	// Memory-limiter defaults. Soft and hard limits are measured
 	// against runtime.MemStats.HeapAlloc (Go heap currently allocated,
 	// not RSS — see memory_limiter.go for the rationale). The
@@ -109,8 +117,12 @@ const (
 	DefaultPersistenceInterval = 30 * time.Second
 
 	// DefaultLogsQueueMaxAge is how long a failed log batch waits on disk
-	// before the sweep drops it.
-	DefaultLogsQueueMaxAge = 24 * time.Hour
+	// before the sweep drops it. The metrics and traces queues keep their
+	// requests as long for the same reason: a day is what an outage the
+	// operator has not yet noticed can last over a weekend night.
+	DefaultLogsQueueMaxAge    = 24 * time.Hour
+	DefaultMetricsQueueMaxAge = 24 * time.Hour
+	DefaultTracesQueueMaxAge  = 24 * time.Hour
 
 	// defaultLogsQueueSubdir is the directory, under the state directory,
 	// that holds the queue when persistence.path is not set.
@@ -391,6 +403,10 @@ type Config struct {
 	// StalenessTTL evicts series that received no datapoint for this
 	// long (see DefaultStalenessTTL). 0 disables eviction.
 	StalenessTTL time.Duration
+	// KeepaliveInterval re-exports a vouched gauge whose last exported
+	// point is older than this (see DefaultKeepaliveInterval). 0
+	// disables it.
+	KeepaliveInterval time.Duration
 	// MemoryLimit defines the circuit-breaker thresholds for the OTLP
 	// strategy's metric store. A background poller reads Go heap
 	// pressure every CheckInterval; when soft is hit, new series are
@@ -436,6 +452,24 @@ type PersistenceConfig struct {
 	// signal (#217). 0 = built-in default (128 MiB). Beyond it the oldest
 	// batches are evicted (reason="logs_queue_full").
 	LogsQueueMaxBytes int64
+
+	// MetricsQueueEnabled and TracesQueueEnabled switch one signal's queue
+	// off while the others stay on (SENHUB_METRIC_QUEUE, SENHUB_TRACE_QUEUE).
+	// Default true; Enabled above is the master switch.
+	MetricsQueueEnabled bool
+	TracesQueueEnabled  bool
+	// MetricsQueueMaxBytes caps the metrics request queue; 0 = built-in
+	// default (256 MiB). Beyond it the oldest requests are evicted
+	// (reason="metrics_queue_full").
+	MetricsQueueMaxBytes int64
+	// MetricsQueueMaxAge drops queued requests older than this; 0 = no age
+	// limit (reason="metrics_dropped_by_age").
+	MetricsQueueMaxAge time.Duration
+	// TracesQueueMaxBytes caps the traces request queue; 0 = built-in
+	// default (64 MiB), reason="traces_queue_full".
+	TracesQueueMaxBytes int64
+	// TracesQueueMaxAge is the traces counterpart, reason="traces_dropped_by_age".
+	TracesQueueMaxAge time.Duration
 }
 
 // MemoryLimitConfig configures the OTLP strategy's heap pressure
@@ -570,16 +604,21 @@ func defaultConfig() Config {
 		MaxStoreSize:            DefaultMaxStoreSize,
 		MaxActiveSeriesPerProbe: DefaultMaxActiveSeriesPerProbe,
 		StalenessTTL:            DefaultStalenessTTL,
+		KeepaliveInterval:       DefaultKeepaliveInterval,
 		MemoryLimit: MemoryLimitConfig{
 			SoftMiB:       DefaultMemoryLimitSoftMiB,
 			HardMiB:       DefaultMemoryLimitHardMiB,
 			CheckInterval: DefaultMemoryLimitCheckPeriod,
 		},
 		Persistence: PersistenceConfig{
-			Enabled:         true,
-			Path:            "",
-			Interval:        DefaultPersistenceInterval,
-			LogsQueueMaxAge: DefaultLogsQueueMaxAge,
+			Enabled:             true,
+			Path:                "",
+			Interval:            DefaultPersistenceInterval,
+			LogsQueueMaxAge:     DefaultLogsQueueMaxAge,
+			MetricsQueueEnabled: true,
+			TracesQueueEnabled:  true,
+			MetricsQueueMaxAge:  DefaultMetricsQueueMaxAge,
+			TracesQueueMaxAge:   DefaultTracesQueueMaxAge,
 		},
 		MaxConcurrentExports: DefaultMaxConcurrentExports,
 	}
@@ -712,6 +751,21 @@ func ParseConfig(params configuration.StorageConfigParams) (Config, error) {
 			return cfg, fmt.Errorf("staleness_ttl must be >= 0 (0 disables eviction), got %s", d)
 		}
 		cfg.StalenessTTL = d
+	}
+
+	if raw, ok := params["keepalive_interval"]; ok {
+		str, isStr := raw.(string)
+		if !isStr {
+			return cfg, fmt.Errorf("keepalive_interval must be a duration string (e.g. \"4m\"), got %T", raw)
+		}
+		d, err := time.ParseDuration(str)
+		if err != nil {
+			return cfg, fmt.Errorf("keepalive_interval: %w", err)
+		}
+		if d < 0 {
+			return cfg, fmt.Errorf("keepalive_interval must be >= 0 (0 disables the keepalive), got %s", d)
+		}
+		cfg.KeepaliveInterval = d
 	}
 
 	if err := parseMemoryLimit(params["memory_limit"], &cfg.MemoryLimit); err != nil {
@@ -965,6 +1019,11 @@ func parsePersistence(raw interface{}, out *PersistenceConfig) error {
 	// path even if set, enabled:true requires a path to be meaningful.
 	if v, ok := m["enabled"].(bool); ok {
 		out.Enabled = v
+		if !v {
+			// The file's master switch: every queue off. The environment
+			// can still switch one signal back on.
+			out.MetricsQueueEnabled, out.TracesQueueEnabled = false, false
+		}
 	}
 	if v, ok := m["path"].(string); ok {
 		out.Path = v
@@ -995,6 +1054,31 @@ func parsePersistence(raw interface{}, out *PersistenceConfig) error {
 		}
 		out.LogsQueueMaxAge = d
 	}
+	for _, q := range []struct {
+		signal string
+		bytes  *int64
+		age    *time.Duration
+	}{
+		{"metrics", &out.MetricsQueueMaxBytes, &out.MetricsQueueMaxAge},
+		{"traces", &out.TracesQueueMaxBytes, &out.TracesQueueMaxAge},
+	} {
+		if v, ok := readInt(m[q.signal+"_queue_max_bytes"]); ok {
+			if v < 0 {
+				return fmt.Errorf("%s_queue_max_bytes must be >= 0, got %d", q.signal, v)
+			}
+			*q.bytes = int64(v)
+		}
+		if v, ok := m[q.signal+"_queue_max_age"].(string); ok && v != "" {
+			d, err := time.ParseDuration(v)
+			if err != nil {
+				return fmt.Errorf("%s_queue_max_age: %w", q.signal, err)
+			}
+			if d < 0 {
+				return fmt.Errorf("%s_queue_max_age must be >= 0 (0 = no age limit), got %v", q.signal, d)
+			}
+			*q.age = d
+		}
+	}
 	return nil
 }
 
@@ -1021,6 +1105,43 @@ func applyLogQueueEnv(out *PersistenceConfig) error {
 			return fmt.Errorf("SENHUB_LOG_QUEUE_MAX_BYTES: %w", err)
 		}
 		out.LogsQueueMaxBytes = n
+	}
+	return applyWireQueueEnv(out)
+}
+
+// applyWireQueueEnv reads SENHUB_METRIC_QUEUE* and SENHUB_TRACE_QUEUE*, the
+// metrics and traces counterparts of the SENHUB_LOG_QUEUE* variables.
+func applyWireQueueEnv(out *PersistenceConfig) error {
+	for _, q := range []struct {
+		prefix  string
+		enabled *bool
+		bytes   *int64
+		age     *time.Duration
+	}{
+		{"SENHUB_METRIC_QUEUE", &out.MetricsQueueEnabled, &out.MetricsQueueMaxBytes, &out.MetricsQueueMaxAge},
+		{"SENHUB_TRACE_QUEUE", &out.TracesQueueEnabled, &out.TracesQueueMaxBytes, &out.TracesQueueMaxAge},
+	} {
+		if v := strings.TrimSpace(os.Getenv(q.prefix)); v != "" {
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				return fmt.Errorf("%s must be true or false, got %q", q.prefix, v)
+			}
+			*q.enabled = b
+		}
+		if v := strings.TrimSpace(os.Getenv(q.prefix + "_RETENTION")); v != "" {
+			d, err := time.ParseDuration(v)
+			if err != nil || d < 0 {
+				return fmt.Errorf("%s_RETENTION must be a duration such as 24h, got %q", q.prefix, v)
+			}
+			*q.age = d
+		}
+		if v := strings.TrimSpace(os.Getenv(q.prefix + "_MAX_BYTES")); v != "" {
+			n, err := parseByteSize(v)
+			if err != nil {
+				return fmt.Errorf("%s_MAX_BYTES: %w", q.prefix, err)
+			}
+			*q.bytes = n
+		}
 	}
 	return nil
 }
@@ -1054,10 +1175,36 @@ func (p PersistenceConfig) logsQueuePath() string {
 	if !p.Enabled {
 		return ""
 	}
+	return p.queueBase()
+}
+
+// queueBase is the directory the queues live under. Each signal keeps its files in its own subdirectory.
+func (p PersistenceConfig) queueBase() string {
 	if p.Path != "" {
 		return p.Path
 	}
 	return filepath.Join(instanceid.OwnStateDir(), defaultLogsQueueSubdir)
+}
+
+// anyQueue reports whether at least one queue is switched on.
+func (p PersistenceConfig) anyQueue() bool {
+	return p.logsQueuePath() != "" || p.metricsQueuePath() != "" || p.tracesQueuePath() != ""
+}
+
+// metricsQueuePath is where the metrics request queue lives; empty means off.
+func (p PersistenceConfig) metricsQueuePath() string {
+	if !p.MetricsQueueEnabled {
+		return ""
+	}
+	return p.queueBase()
+}
+
+// tracesQueuePath is where the traces request queue lives; empty means off.
+func (p PersistenceConfig) tracesQueuePath() string {
+	if !p.TracesQueueEnabled {
+		return ""
+	}
+	return p.queueBase()
 }
 
 func parseMemoryLimit(raw interface{}, out *MemoryLimitConfig) error {
@@ -1531,9 +1678,9 @@ func resolveRelayEnrichment(relay RelayConfig, traces TracesSignal) bool {
 // configuration turns series eviction off.
 //
 // It is a supported setting, but it has one failure mode an operator
-// cannot see: a series whose producer disappears keeps being exported
-// at its last value with fresh timestamps, indefinitely, and a restart
-// restores it from the checkpoint rather than clearing it. `agent config
+// cannot see: a series whose producer disappears stays in the store and
+// the checkpoint indefinitely, and every restart exports its last value
+// again. `agent config
 // check` reports it so the choice is visible before it becomes a red
 // alert on a target that no longer exists (#812).
 func StalenessEvictionDisabled(params map[string]interface{}) bool {
@@ -1542,4 +1689,16 @@ func StalenessEvictionDisabled(params map[string]interface{}) bool {
 		return false // a config that does not parse is reported elsewhere
 	}
 	return cfg.StalenessTTL <= 0
+}
+
+// KeepaliveOutlastsStaleness reports whether a parsed otlp strategy
+// configuration sets keepalive_interval at or above a non-zero
+// staleness_ttl: a series is then evicted before its keepalive is due,
+// so the keepalive never acts. `agent config check` warns about it.
+func KeepaliveOutlastsStaleness(params map[string]interface{}) bool {
+	cfg, err := ParseConfig(params)
+	if err != nil {
+		return false // a config that does not parse is reported elsewhere
+	}
+	return cfg.KeepaliveInterval > 0 && cfg.StalenessTTL > 0 && cfg.KeepaliveInterval >= cfg.StalenessTTL
 }

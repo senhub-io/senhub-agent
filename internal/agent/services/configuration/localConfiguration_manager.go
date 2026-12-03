@@ -87,7 +87,7 @@ func (lc *LocalConfiguration) loadConfiguration() error {
 
 	// Fix YAML interface conversion issues
 	config = lc.fixYAMLTypes(config)
-	applyOverlays(&config)
+	applyOverlays(&config, lc.configPath)
 
 	// Validate configuration
 	if err := ValidateConfiguration(&config); err != nil {
@@ -275,20 +275,10 @@ func (lc *LocalConfiguration) generateHTTPStrategyFragment(adminKey string) stri
 
 // generateAgentKey creates a unique agent key
 func (lc *LocalConfiguration) generateAgentKey() (string, error) {
-	// Generate a UUID v4
-	uuid := make([]byte, 16)
-	if _, err := rand.Read(uuid); err != nil {
-		return "", fmt.Errorf("failed to generate random bytes for UUID: %w", err)
+	key, err := NewAgentKey()
+	if err != nil {
+		return "", err
 	}
-
-	// Set version (4) and variant bits
-	uuid[6] = (uuid[6] & 0x0f) | 0x40 // Version 4
-	uuid[8] = (uuid[8] & 0x3f) | 0x80 // Variant bits
-
-	// Format as UUID string
-	key := fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
-		uuid[0:4], uuid[4:6], uuid[6:8], uuid[8:10], uuid[10:16])
-
 	lc.logger.Info().Msg("Generated agent key (UUID)")
 	return key, nil
 }
@@ -375,8 +365,12 @@ func (lc *LocalConfiguration) createDefaultProbesConfig() []ProbeConfig {
 
 // createDefaultAutoUpdateConfig creates default auto-update configuration
 func (lc *LocalConfiguration) createDefaultAutoUpdateConfig() *AutoUpdateConfig {
+	enabled := false
+	if lc.args != nil && lc.args.AutoUpdate != nil {
+		enabled = *lc.args.AutoUpdate
+	}
 	return &AutoUpdateConfig{
-		Enabled:     false,
+		Enabled:     enabled,
 		IncludeBeta: false,
 		URL:         "https://eu-west-1.intake.senhub.io",
 	}

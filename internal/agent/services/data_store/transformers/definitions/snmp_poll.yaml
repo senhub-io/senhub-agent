@@ -127,6 +127,34 @@ metrics:
     tag_to_attribute:
       instance: snmp.target
 
+  - name: "snmp_poll_cdp_unresolved"
+    channel: "snmp_cdp_unresolved"
+    display_name: "SNMP {instance} CDP Neighbours Unresolved"
+    unit: "#"
+    category: "status"
+    description: "CDP neighbours the last topology sweep could not match to a polled device and port, so drew no link for; their local interface carries senhub.link.peer_state=unread"
+    otel:
+      name: senhub.snmp.cdp.unresolved
+      unit: "{neighbor}"
+      type: gauge
+    tag_to_attribute:
+      instance: snmp.target
+
+  - name: "snmp_poll_topology_walk_failures"
+    channel: "snmp_topology_walk_failures_{table}"
+    display_name: "SNMP {instance} Topology Walk Failures {table}"
+    unit: "#"
+    category: "status"
+    multi_instance_labels: ["table"]
+    description: "Topology walks of this table that failed since the agent started (lldp, cdp, routes, ifmib, ipaddr, fdb, arp); a failed LLDP or CDP walk leaves the device without those links until the next read"
+    otel:
+      name: senhub.snmp.topology.walk_failures
+      unit: "{walk}"
+      type: counter
+    tag_to_attribute:
+      instance: snmp.target
+      table: snmp.table
+
   - name: "snmp_poll_engine_id_mac_mismatch"
     channel: "snmp_engine_id_mac_mismatch"
     display_name: "SNMP {instance} Engine ID MAC Mismatch"

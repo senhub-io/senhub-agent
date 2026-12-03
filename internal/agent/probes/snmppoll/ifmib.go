@@ -39,17 +39,17 @@ type ifaceRow struct {
 	Mtu        int64  // ifMtu (octets); 0 when unread
 	IfType     int    // IANAifType; 0 when unread
 	Duplex     int    // dot3StatsDuplexStatus (1=unknown,2=half,3=full); 0 when unread
+	Descr      string // ifDescr; "" when unread
 
 	// Read only when an interface selection is configured.
-	Descr       string // ifDescr
-	AdminStatus int    // ifAdminStatus raw enum; 0 when unread
+	AdminStatus int // ifAdminStatus raw enum; 0 when unread
 }
 
 // collectInterfaces walks the interface name/status/speed columns. ifName is
-// the only required walk (it carries the identity); status and speed are
-// best-effort so a device that omits ifXTable speed still yields named ports.
-// The second result names the optional walks that failed, for the caller to
-// log.
+// the only required walk (it carries the identity); status, speed, ifDescr and
+// the descriptive columns are best-effort so a device that omits ifXTable
+// speed still yields named ports. The second result names the optional walks
+// that failed, for the caller to log.
 func collectInterfaces(client snmpClient) ([]ifaceRow, []string, error) {
 	nameBinds, err := client.WalkRaw(ifName)
 	if err != nil {
@@ -70,10 +70,11 @@ func collectInterfaces(client snmpClient) ([]ifaceRow, []string, error) {
 	mtuBinds := optional("ifMtu", ifMtu)
 	macBinds := optional("ifPhysAddress", ifPhysAddr)
 	duplexBinds := optional("dot3StatsDuplexStatus", dot3Duplex)
-	return parseInterfaces(nameBinds, speedBinds, operBinds, typeBinds, mtuBinds, macBinds, duplexBinds), skipped, nil
+	descrBinds := optional("ifDescr", ifDescr)
+	return parseInterfaces(nameBinds, speedBinds, operBinds, typeBinds, mtuBinds, macBinds, duplexBinds, descrBinds), skipped, nil
 }
 
-func parseInterfaces(nameBinds, speedBinds, operBinds, typeBinds, mtuBinds, macBinds, duplexBinds []snmpRawBind) []ifaceRow {
+func parseInterfaces(nameBinds, speedBinds, operBinds, typeBinds, mtuBinds, macBinds, duplexBinds, descrBinds []snmpRawBind) []ifaceRow {
 	rows := map[string]*ifaceRow{}
 	var order []string
 
@@ -93,6 +94,13 @@ func parseInterfaces(nameBinds, speedBinds, operBinds, typeBinds, mtuBinds, macB
 			order = append(order, idx)
 		}
 		r.Name = name
+	}
+	for _, b := range descrBinds {
+		if idx, ok := strings.CutPrefix(b.OID, ifDescr+"."); ok {
+			if r := rows[idx]; r != nil {
+				r.Descr = snmpcore.OctetText(snmpcore.AsBytes(b.Value))
+			}
+		}
 	}
 	for _, b := range speedBinds {
 		if idx, ok := strings.CutPrefix(b.OID, ifHighSpeed+"."); ok {

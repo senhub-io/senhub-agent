@@ -52,6 +52,11 @@ const (
 	metricEngineIDMACMismatch = "snmp_poll_engine_id_mac_mismatch"
 	// metricPollDuration is the wall-clock seconds the poll cycle took.
 	metricPollDuration = "senhub.snmp.poll.duration"
+	// metricCDPUnresolved is how many CDP neighbours the last sweep could not
+	// resolve to a polled device and port, so drew no link for.
+	metricCDPUnresolved = "snmp_poll_cdp_unresolved"
+	// metricWalkFailures counts failed topology walks per table.
+	metricWalkFailures = "snmp_poll_topology_walk_failures"
 )
 
 // customMapping is an operator-supplied OID→metric mapping from the YAML

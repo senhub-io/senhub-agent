@@ -84,6 +84,9 @@ type lldpNeighbor struct {
 type lldpTopology struct {
 	Local     lldpLocal
 	Neighbors []lldpNeighbor
+	// CDP is the CDP cache, read beside LLDP. A failed walk leaves it
+	// empty and marks the sweep partial: rows not read are not replayed.
+	CDP []cdpNeighbor
 }
 
 // collectLLDP walks the LLDP local scalars and the remote-neighbour table and
@@ -244,8 +247,9 @@ func localPortOf(rowKey string) string {
 
 // deviceIdentity carries the raw identifiers read for a device. Empty fields
 // are skipped; resolveDeviceID applies the frozen precedence. Identity does
-// NOT anchor on LLDP: the polled device's id comes from its serial / engine
-// id read over SNMP, so it is stable even when LLDP is disabled.
+// NOT anchor on LLDP: the polled device's id comes from its serial, its
+// identity MAC and its engine id read over SNMP, so it is stable even when
+// LLDP is disabled. The LLDP chassis MAC stays a descriptive proof.
 type deviceIdentity struct {
 	Serial string // entPhysicalSerialNum of the *single* chassis (empty for a stack)
 	// ChassisSerials is every chassis row's serial (one per stack member),
@@ -255,11 +259,28 @@ type deviceIdentity struct {
 	// answered: a sweep missing one may have resolved a lower rung.
 	identityComplete bool
 	VendorPEN        string // IANA enterprise number from sysObjectID — namespaces Serial
-	EngineID         []byte // snmpEngineID — configurable (and seen copied), so it ranks after the chassis MAC
-	ChassisMAC       []byte // LLDP lldpLocChassisId / remote chassis-id, only when its subtype is MAC
-	SysName          string // sysName / lldpRemSysName
-	MgmtIP           string // the polled target address (mutable — last resort)
-	Services         int    // sysServices bitmask — descriptive device.role (router/switch)
+	EngineID         []byte // snmpEngineID — configurable (and seen copied), so it ranks after the identity MAC
+	// IdentityMAC is a polled device's own MAC read over SNMP: the bridge
+	// address (dot1dBaseBridgeAddress), else the lowest-numbered ethernet
+	// interface's ifPhysAddress. selfDeviceID keys the device on it, never
+	// on its LLDP chassis MAC. It is the first of IdentityMACs.
+	IdentityMAC []byte
+	// IdentityMACs are the usable identity-MAC candidates in precedence
+	// order: the bridge address, then the lowest-numbered ethernet
+	// interface's ifPhysAddress when it differs. readSelfIdentity fills it;
+	// callers that only set IdentityMAC keep working (it is used alone).
+	IdentityMACs [][]byte
+	// PortMAC is the ifPhysAddress of the lowest-numbered ethernet
+	// (ifType 6) interface, when it is a usable identity MAC; nil otherwise.
+	// The second MAC rung and a distinct-device proof.
+	PortMAC []byte
+	// ChassisMAC is the LLDP lldpLocChassisId / remote chassis-id, only
+	// when its subtype is MAC. A proof for the polled device
+	// (senhub.lldp.chassis_mac); the identity MAC of an LLDP neighbour.
+	ChassisMAC []byte
+	SysName    string // sysName / lldpRemSysName
+	MgmtIP     string // the polled target address (mutable — last resort)
+	Services   int    // sysServices bitmask — descriptive device.role (router/switch)
 
 	// Descriptive-only (never identity): hardware nameplate of the single
 	// chassis (ENTITY-MIB) and the device's sysDescr line.
@@ -270,13 +291,14 @@ type deviceIdentity struct {
 }
 
 // resolveDeviceID produces the single network.device.id with the precedence
-// serial (with PEN) > chassis MAC > engine > name > mgmt. The chassis MAC is
-// factory-assigned and survives configuration copies; the engine id is
-// configurable and has been seen duplicated on distinct devices. A chassis-id
-// that is not a usable unicast MAC (all zero, broadcast, multicast, not six
-// bytes) is never an id: two neighbours announcing 00:00:00:00:00:00 would
-// merge. A stack with no single chassis
-// serial uses its stack chassis MAC when LLDP exposes it, else the engine id.
+// serial (with PEN) > MAC > engine > name > mgmt, from the identifiers a
+// caller sets. For an LLDP neighbour the MAC is its advertised chassis MAC;
+// for a polled device selfDeviceID puts its SNMP identity MAC there instead,
+// never its LLDP chassis MAC. The MAC is factory-assigned and survives
+// configuration copies; the engine id is configurable and has been seen
+// duplicated on distinct devices. A MAC that is not a usable unicast MAC (all
+// zero, broadcast, multicast, not six bytes) is never an id: two neighbours
+// announcing 00:00:00:00:00:00 would merge.
 // The chosen value is canonicalized so two observers of the same device derive
 // byte-identical ids. Everything not chosen (raw chassis-id, sysName, mgmt IP,
 // serial, vendor) belongs in descriptive attributes, never as a second identity key.
@@ -285,7 +307,7 @@ func resolveDeviceID(id deviceIdentity) string {
 	// Serial is vendor-scoped (unique per vendor, not globally), so it is a
 	// usable identity ONLY when namespaced by the vendor's IANA enterprise
 	// number (from sysObjectID). Without a PEN — or for a stack, where the
-	// reader leaves Serial empty — fall through to the chassis MAC.
+	// reader leaves Serial empty — fall through to the MAC.
 	case strings.TrimSpace(id.Serial) != "" && strings.TrimSpace(id.VendorPEN) != "":
 		return "serial:" + strings.TrimSpace(id.VendorPEN) + ":" + strings.TrimSpace(id.Serial)
 	case usableChassisMAC(id.ChassisMAC):
@@ -321,6 +343,80 @@ func usableChassisMAC(b []byte) bool {
 		return false
 	}
 	return b[0]&1 == 0
+}
+
+// selfDeviceID is the network.device.id of a polled device: the first of
+// its identity candidates, with its SNMP identity MAC(s) on the MAC rung in
+// place of its LLDP chassis MAC, so turning LLDP on or off never changes
+// the id.
+func selfDeviceID(self deviceIdentity) string {
+	return selfDeviceIDAvoiding(self, nil)
+}
+
+// selfDeviceIDAvoiding resolves a polled device's id like selfDeviceID but
+// skips candidates the ambiguous predicate rejects (values two distinct
+// devices resolved to). When every candidate is ambiguous, the last one is
+// kept: some id must still be emitted.
+func selfDeviceIDAvoiding(self deviceIdentity, ambiguous func(string) bool) string {
+	candidates := deviceIDCandidates(self)
+	for _, c := range candidates {
+		if ambiguous == nil || !ambiguous(c) {
+			return c
+		}
+	}
+	if len(candidates) == 0 {
+		return ""
+	}
+	return candidates[len(candidates)-1]
+}
+
+// deviceIDCandidates lists the identity values of a polled device in
+// precedence order: serial (vendor-scoped), each usable identity MAC (the
+// bridge address first, then the port MAC), the engine id, the sysName,
+// then the management address. Older callers that only fill IdentityMAC get
+// it as their single MAC candidate.
+func deviceIDCandidates(id deviceIdentity) []string {
+	var out []string
+	if s := strings.TrimSpace(id.Serial); s != "" && strings.TrimSpace(id.VendorPEN) != "" {
+		out = append(out, "serial:"+strings.TrimSpace(id.VendorPEN)+":"+s)
+	}
+	macs := id.IdentityMACs
+	if len(macs) == 0 && usableIdentityMAC(id.IdentityMAC) {
+		macs = [][]byte{id.IdentityMAC}
+	}
+	seenMAC := map[string]bool{}
+	for _, m := range macs {
+		if !usableIdentityMAC(m) {
+			continue
+		}
+		h := macHex(m)
+		if h == "" || seenMAC[h] {
+			continue
+		}
+		seenMAC[h] = true
+		out = append(out, "mac:"+h)
+	}
+	if len(id.EngineID) > 0 {
+		out = append(out, "engine:"+hex.EncodeToString(id.EngineID))
+	}
+	if n := strings.TrimSpace(id.SysName); n != "" {
+		out = append(out, "name:"+n)
+	}
+	if ip := strings.TrimSpace(id.MgmtIP); ip != "" {
+		out = append(out, "mgmt:"+canonIP(ip))
+	}
+	return out
+}
+
+// usableIdentityMAC reports whether b is a usable identity MAC read over
+// SNMP: everything usableChassisMAC requires, plus NOT locally administered
+// (the second bit of the first byte set). A locally administered MAC is
+// reassignable at will, so it can move between devices and merge them.
+func usableIdentityMAC(b []byte) bool {
+	if !usableChassisMAC(b) {
+		return false
+	}
+	return b[0]&0x02 == 0
 }
 
 // neighborIdentity maps an LLDP-discovered neighbour (LLDP data only — the

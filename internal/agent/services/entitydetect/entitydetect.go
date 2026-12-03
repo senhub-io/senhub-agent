@@ -20,16 +20,20 @@ import (
 	"net"
 	"os"
 	"reflect"
+	"runtime"
 	"sync"
 	"time"
 
 	"senhub-agent.go/internal/agent/services/agentstate"
 	"senhub-agent.go/internal/agent/services/common"
+	"senhub-agent.go/internal/agent/services/ebpfclient"
 	"senhub-agent.go/internal/agent/services/entity"
+	"senhub-agent.go/internal/agent/services/entity/hostcaller"
 	"senhub-agent.go/internal/agent/services/entity/hostdep"
 	"senhub-agent.go/internal/agent/services/entity/hostiface"
 	"senhub-agent.go/internal/agent/services/entity/hostnet"
 	"senhub-agent.go/internal/agent/services/entity/hostsvc"
+	"senhub-agent.go/internal/agent/services/entity/hostsw"
 	"senhub-agent.go/internal/agent/services/entity/macindex"
 	"senhub-agent.go/internal/agent/services/governance"
 	"senhub-agent.go/internal/agent/services/logger"
@@ -68,6 +72,17 @@ type Config struct {
 	DependsOnDebounce     int
 	DependsOnExcludeCIDRs []*net.IPNet
 
+	// InboundCallersEnabled reports the callers of the host's listeners as
+	// log records and a metric. Off by default; needs the detector, whose
+	// cycle is the clock of the socket read, and an OTLP logs signal.
+	InboundCallersEnabled bool
+	// InboundPublicAddresses is clear, truncated or count; empty is clear.
+	InboundPublicAddresses string
+
+	// EBPFEnabled lets the dependency source consult the senhub-ebpf helper
+	// when its socket exists. On by default; harmless without the helper.
+	EBPFEnabled bool
+
 	// NeighborsEnabled gates the ARP/NDP neighbour source. Off by
 	// default: network.neighbor consumers are not deployed everywhere.
 	NeighborsEnabled bool
@@ -81,6 +96,12 @@ type Config struct {
 	// aggregate (aggregated_into) and describe the membership. Off by
 	// default: the consumer must first register the relation.
 	AggregationEnabled bool
+
+	// SoftwareEnabled gates the installed-software inventory, read every
+	// SoftwareInterval. Off by default: the consumer must first register
+	// the host.software type.
+	SoftwareEnabled  bool
+	SoftwareInterval time.Duration
 }
 
 // Service is the lifecycle wrapper around the detector.
@@ -242,14 +263,39 @@ func (s *Service) startLocked(ctx context.Context) error {
 		entity.RegisterSource(hostsvc.New(hostIDFn)),
 		entity.RegisterSource(hostiface.New(hostIDFn)))
 
+	if cfg.SoftwareEnabled && (runtime.GOOS == "linux" || runtime.GOOS == "windows") {
+		warn := func(err error) {
+			s.logger.Warn().Err(err).Msg("installed software unreadable; keeping the last inventory read")
+		}
+		s.unregisters = append(s.unregisters, entity.RegisterSource(hostsw.New(hostIDFn, cfg.SoftwareInterval, warn)))
+	}
+
 	macindex.SetEnabled(cfg.NeighborsResolvesTo)
 	entity.SetAggregationEnabled(cfg.AggregationEnabled)
 	if cfg.NeighborsEnabled {
 		s.unregisters = append(s.unregisters, entity.RegisterSource(hostnet.NewNeighborSource(hostIDFn)))
 	}
 
-	if cfg.DependsOnEnabled {
+	if cfg.DependsOnEnabled || cfg.InboundCallersEnabled {
 		dep := hostdep.New(hostIDFn, cfg.DependsOnDebounce, cfg.DependsOnExcludeCIDRs)
+		if cfg.InboundCallersEnabled {
+			threshold := cfg.DependsOnDebounce
+			if threshold < 1 {
+				threshold = hostdep.DefaultThreshold
+			}
+			tracker := hostcaller.New(hostcaller.Config{
+				Threshold: threshold,
+				OnInterfaceError: func(err error) {
+					s.logger.Warn().Err(err).Msg("host interface list unreadable; inbound callers are classified by address alone, so callers behind a container bridge may be reported")
+				},
+				Public: hostcaller.ParsePublicMode(cfg.InboundPublicAddresses),
+			})
+			dep.SetInboundSink(tracker.Observe)
+			s.unregisters = append(s.unregisters, hostcaller.Install(tracker))
+		}
+		if !cfg.DependsOnEnabled {
+			dep.DisableOutbound()
+		}
 		// Mapping a socket to its owning process reads /proc/<pid>/fd,
 		// which is owner-only: a non-root daemon sees every other
 		// service's connections with no owner and can emit nothing for
@@ -261,6 +307,22 @@ func (s *Service) startLocked(ctx context.Context) error {
 				Int("unattributable", unattributable).
 				Msg("outbound dependencies could not be attributed to a process; the agent may lack the privilege to read them")
 		})
+		if cfg.EBPFEnabled {
+			var lastMu sync.Mutex
+			lastErr := ""
+			dep.SetEBPF(ebpfclient.New(""), func(err error) {
+				if ebpfclient.IsAbsent(err) {
+					return
+				}
+				lastMu.Lock()
+				repeat := lastErr == err.Error()
+				lastErr = err.Error()
+				lastMu.Unlock()
+				if !repeat {
+					s.logger.Warn().Err(err).Msg("the senhub-ebpf helper socket exists but does not answer; sockets of other users stay unattributed")
+				}
+			})
+		}
 		s.unregisters = append(s.unregisters, entity.RegisterSource(dep))
 	}
 
@@ -334,6 +396,8 @@ func (s *Service) startLocked(ctx context.Context) error {
 	s.logger.Info().
 		Dur("interval", cfg.Interval).
 		Bool("depends_on", cfg.DependsOnEnabled).
+		Bool("inbound_callers", cfg.InboundCallersEnabled).
+		Bool("ebpf", cfg.EBPFEnabled).
 		Bool("neighbors", cfg.NeighborsEnabled).
 		Bool("neighbors_resolves_to", cfg.NeighborsResolvesTo).
 		Bool("aggregation", cfg.AggregationEnabled).

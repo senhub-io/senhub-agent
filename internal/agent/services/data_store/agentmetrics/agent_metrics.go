@@ -1,12 +1,14 @@
 package agentmetrics
 
 import (
+	"strconv"
 	"time"
 
 	"senhub-agent.go/internal/agent/services/agentstate"
 	"senhub-agent.go/internal/agent/services/data_store/otelmapper"
 	"senhub-agent.go/internal/agent/services/entity"
 	"senhub-agent.go/internal/agent/services/exporthook"
+	"senhub-agent.go/internal/agent/services/license"
 	"senhub-agent.go/internal/agent/services/logger"
 )
 
@@ -50,6 +52,9 @@ type AgentMetricsSnapshot struct {
 	// Build info — emitted as a gauge of value 1 with version+commit labels.
 	BuildVersion string
 	BuildCommit  string
+	// OSInfo holds os.version, os.build_id and os.description. They change
+	// on every OS update, so they ride on build_info, never on every series.
+	OSInfo map[string]string
 }
 
 // BuildAgentRecords produces the otelmapper.OtelRecord set for the agent's own
@@ -119,6 +124,14 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 				"Probes that have not yet completed their first cycle (or whose " +
 				"collection happens via a callback rather than a scheduler) are " +
 				"NOT counted as healthy until they explicitly publish their state.",
+		},
+		{
+			Name:        "senhub.agent.probes.target_down",
+			Unit:        "{probe}",
+			Type:        "gauge",
+			Attributes:  map[string]string{},
+			Value:       float64(agentstate.GetProbeTargetDownCount()),
+			Description: "Number of running probes whose last check found the target failing. Such a probe still counts in senhub.agent.probes.healthy: it runs, and what it watches does not answer.",
 		},
 		// Read directly from agentstate (like the OTLP counters below)
 		// rather than through the snapshot, so every exposition bridge
@@ -366,6 +379,14 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 			Description: "Cumulative count of received span batches dropped due to backpressure on the agent span channel (the trace relay could not keep up).",
 		},
 		otelmapper.OtelRecord{
+			Name:        "senhub.agent.otlp.keepalive_points",
+			Unit:        "{point}",
+			Type:        "counter",
+			Attributes:  map[string]string{},
+			Value:       float64(agentstate.GetOTLPKeepalivePointsTotal()),
+			Description: "Cumulative count of gauge points exported again at export time because their probe, which runs less often than keepalive_interval, still vouched for the value.",
+		},
+		otelmapper.OtelRecord{
 			Name:        "senhub.agent.otlp.buffer.fill_ratio",
 			Unit:        "1",
 			Type:        "gauge",
@@ -413,6 +434,20 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 			Attributes:  map[string]string{"signal": signal},
 			Value:       float64(n),
 			Description: "Cumulative count of OTLP exports that failed after retries were exhausted, by signal.",
+		})
+	}
+
+	// Throttle counter: the backend answered with a hint to slow down
+	// (Retry-After, RetryInfo). Not an outage and not an export error: the
+	// batch waits on disk and the retry clock honours the hint.
+	for signal, n := range agentstate.GetOTLPThrottledBySignal() {
+		records = append(records, otelmapper.OtelRecord{
+			Name:        "senhub.agent.otlp.throttled",
+			Unit:        "{response}",
+			Type:        "counter",
+			Attributes:  map[string]string{"signal": signal},
+			Value:       float64(n),
+			Description: "Cumulative OTLP exports the backend answered with a throttle hint (HTTP 429/503 Retry-After, gRPC RetryInfo), by signal. The agent kept the data on disk and waited; this is not counted as an export error.",
 		})
 	}
 
@@ -501,6 +536,51 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 			Value:       float64(n),
 			Description: "1 when a configured license was rejected and the agent degraded to free tier (by reason: validation_failed, binding_mismatch, expired_no_grace); 0 once a license validates. Absent when no license is configured.",
 		})
+	}
+
+	// The auto-update setting in force, so a dashboard shows what the
+	// updater is actually doing: a server directive hides the local file's
+	// enabled flag, and only this view says so.
+	if s, ok := agentstate.GetUpdateSetting(); ok {
+		records = append(records, otelmapper.OtelRecord{
+			Name: "senhub.agent.update.info",
+			Unit: "",
+			Type: "gauge",
+			Attributes: map[string]string{
+				"enabled":      strconv.FormatBool(s.Enabled),
+				"include_beta": strconv.FormatBool(s.IncludeBeta),
+				"target":       s.Target,
+				"source":       s.Source,
+			},
+			Value:       1,
+			Description: "Automatic update setting in force (gauge always 1): enabled, include_beta, target (latest or a pinned version) and source (local file or a server directive).",
+		})
+		records = append(records, otelmapper.OtelRecord{
+			Name:        "senhub.agent.update.paused",
+			Unit:        "{status}",
+			Type:        "gauge",
+			Value:       boolGauge(s.Paused),
+			Description: "1 while an extension has suspended the periodic update check, 0 otherwise.",
+		})
+	}
+
+	// Time remaining on the licence in force (#858). The sensor publishes the
+	// evaluated InForce once per change; readers here never revalidate.
+	if f, ok := license.Current(); ok {
+		if d, ok := f.ExpiresIn(time.Now()); ok {
+			platform := ""
+			if f.License != nil {
+				platform = f.License.Platform
+			}
+			records = append(records, otelmapper.OtelRecord{
+				Name:        "senhub.agent.license.expires_in",
+				Unit:        "s",
+				Type:        "gauge",
+				Attributes:  map[string]string{"state": string(f.State), "platform": platform},
+				Value:       d.Seconds(),
+				Description: "Seconds until the licence in force expires; negative during the grace period. state is valid or grace; platform names the delegating platform, empty for a root-signed licence.",
+			})
+		}
 	}
 
 	// HTTP MetricCache drop counters — same emitted-only-when-touched
@@ -707,6 +787,44 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 			Description: "Cumulative endpoint failover switches (the active OTLP endpoint changed). Rising means the primary is flapping.",
 		},
 	)
+	for _, signal := range agentstate.OTLPQueuedSignals {
+		q := agentstate.GetOTLPQueueStats(signal)
+		attrs := map[string]string{"signal": signal}
+		records = append(records,
+			otelmapper.OtelRecord{
+				Name:        "senhub.agent.otlp.queue.records",
+				Unit:        "{record}",
+				Type:        "gauge",
+				Attributes:  attrs,
+				Value:       float64(q.Records),
+				Description: "Data points (metrics) or spans (traces) currently held in the signal's on-disk queue, awaiting replay. 0 when the backend is healthy or the queue is off.",
+			},
+			otelmapper.OtelRecord{
+				Name:        "senhub.agent.otlp.queue.bytes",
+				Unit:        "By",
+				Type:        "gauge",
+				Attributes:  attrs,
+				Value:       float64(q.Bytes),
+				Description: "Bytes currently held by the signal's on-disk queue.",
+			},
+			otelmapper.OtelRecord{
+				Name:        "senhub.agent.otlp.queue.queued",
+				Unit:        "{record}",
+				Type:        "counter",
+				Attributes:  attrs,
+				Value:       float64(q.Queued),
+				Description: "Cumulative data points or spans written to the signal's queue after a failed export.",
+			},
+			otelmapper.OtelRecord{
+				Name:        "senhub.agent.otlp.queue.replayed",
+				Unit:        "{record}",
+				Type:        "counter",
+				Attributes:  attrs,
+				Value:       float64(q.Replayed),
+				Description: "Cumulative data points or spans the backend acknowledged after a replay from the signal's queue.",
+			},
+		)
+	}
 	for stage, n := range agentstate.GetOTLPCheckpointErrorsByStage() {
 		records = append(records, otelmapper.OtelRecord{
 			Name:        "senhub.agent.otlp.checkpoint.errors",
@@ -784,7 +902,11 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 		if snap.BuildCommit != "" {
 			buildAttrs["commit"] = snap.BuildCommit
 		}
+		for k, v := range snap.OSInfo {
+			buildAttrs[k] = v
+		}
 		records = append(records, otelmapper.OtelRecord{
+
 			Name: "senhub.agent.build_info",
 			// Empty unit: by Prometheus convention, *_info metrics carry
 			// metadata via labels and have no unit suffix. Compatible with

@@ -228,7 +228,8 @@ func countKind(events []Event, k Kind) int {
 // TestSource_FailedObserveKeepsLastGood pins the #272 acceptance: a
 // transient source failure (ok=false) must NOT delete what the source
 // used to report — the detector serves the last good observation until
-// the staleness TTL, after which the deletes legitimately fire.
+// the staleness TTL. Past it the entities stop being re-asserted, still
+// without a delete: the consumer expires them on the announced interval.
 func TestSource_FailedObserveKeepsLastGood(t *testing.T) {
 	resetSourcesForTest()
 	defer resetSourcesForTest()
@@ -255,11 +256,17 @@ func TestSource_FailedObserveKeepsLastGood(t *testing.T) {
 		t.Fatalf("transient failure must not delete the source's entities: %+v", got)
 	}
 
-	// Beyond the TTL the silence is real: the delete fires.
+	// Beyond the TTL the cached view is no longer served: the db is not
+	// re-asserted, and nothing is deleted.
 	got = nil
 	d.reconcile(tr, t0.Add(time.Minute+lastGoodTTL))
-	if countKind(got, EntityDelete) != 1 {
-		t.Fatalf("beyond lastGoodTTL the entities must expire, got %+v", got)
+	if countKind(got, EntityDelete) != 0 {
+		t.Fatalf("beyond lastGoodTTL a silent source must not delete, got %+v", got)
+	}
+	for _, ev := range got {
+		if ev.Entity != nil && ev.Entity.Type == "db" {
+			t.Fatalf("beyond lastGoodTTL the db must no longer be re-asserted, got %+v", ev)
+		}
 	}
 }
 

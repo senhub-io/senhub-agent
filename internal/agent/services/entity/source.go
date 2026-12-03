@@ -40,7 +40,8 @@ type Source interface {
 // because it can no longer look at it (a discovered device that no longer
 // answers), not because it learned it is gone. Unobserved returns, once, the
 // entities it dropped that way since the last call, so their removal reads as
-// unmonitored instead of as the producer having seen them end.
+// a silent producer: the agent stops re-asserting them without a delete, and
+// the consumer expires them at the announced interval.
 type UnobservedSource interface {
 	Source
 	Unobserved() []Entity

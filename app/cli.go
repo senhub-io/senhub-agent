@@ -74,7 +74,7 @@ func (p *program) Stop(s service.Service) error {
 		// The service manager is tearing the process down; the agent's
 		// own logger is part of what is being shut down, so this last
 		// word goes straight to stderr.
-		fmt.Fprintf(os.Stderr, "Agent forced to shutdown with error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Agent stopped before every service had finished (anything not sent is kept on disk where a queue exists): %v\n", err)
 	}
 	if p.cancel != nil {
 		p.cancel()
@@ -104,7 +104,7 @@ func (p *program) run(ctx context.Context) {
 // (packaging/systemd/senhub-agent.service, User=senhub).
 func linuxCommandNeedsRoot(command string) bool {
 	switch command {
-	case "install", "uninstall", "start", "stop", "restart", "refresh-unit":
+	case "install", "uninstall", "start", "stop", "restart", "refresh-unit", "update-apply":
 		return true
 	case "update":
 		// `update <version>` overwrites the on-disk binary, which the
@@ -173,7 +173,13 @@ func fatalf(format string, args ...any) {
 // to confirm without a prompt, and reports interactive == false so the
 // caller can fail loudly instead of looking like a user's "no".
 func confirmFrom(in *os.File, errOut io.Writer, flag string) (ok, interactive bool) {
-	if !term.IsTerminal(int(in.Fd())) {
+	return confirmReader(in, term.IsTerminal(int(in.Fd())), errOut, flag)
+}
+
+// confirmReader is confirmFrom with the terminal check made by the
+// caller, so the answers at a terminal can be driven without one.
+func confirmReader(in io.Reader, terminal bool, errOut io.Writer, flag string) (ok, interactive bool) {
+	if !terminal {
 		fmt.Fprintf(errOut, "\nstdin is not a terminal, so nothing was read; pass %s to confirm without a prompt.\n", flag)
 		return false, false
 	}
@@ -396,6 +402,13 @@ var knownTopLevelArgs = map[string]struct{}{
 	"refresh-unit": {},
 	"console":      {},
 	"doctor":       {},
+	// update-watch is internal: the Windows service spawns it before exiting
+	// into a new binary. Missing here, Main rejected it as unknown and no
+	// failed update was ever rolled back.
+	"update-watch": {},
+	// update-apply is internal: the root unit senhub-agent-update.service runs
+	// it when the service asks for an update on a deb or rpm install.
+	"update-apply": {},
 }
 
 func Main() {
@@ -520,6 +533,15 @@ func Main() {
 			migrateConfig(configPath)
 			return
 		}
+		if len(os.Args) > 2 && os.Args[2] == "regenerate-key" {
+			// agent config regenerate-key [opts]
+			// Give a cloned installation its own identity: a fresh agent
+			// key, hence a fresh service.instance.id. Asks first.
+			if code := runConfigRegenerateKey(os.Args[3:], os.Stdin, term.IsTerminal(int(os.Stdin.Fd())), os.Stdout, os.Stderr); code != cliexit.OK {
+				os.Exit(code)
+			}
+			return
+		}
 		if len(os.Args) > 2 && os.Args[2] == "set" {
 			// agent config set <key> <value> [--config-path <path>]
 			// Change one setting in the multi-file layout without
@@ -576,6 +598,10 @@ func Main() {
 		// it here (#723).
 		agent.UpdateAgent(parsed, agent.AfterInstall(syncServiceBinary), agent.RefreshUnit(refreshUnitAfterUpdate), agent.RestartService(restartServiceAfterUpdate))
 		return
+	case "update-watch":
+		os.Exit(runUpdateWatch(os.Args[2:]))
+	case "update-apply":
+		os.Exit(runUpdateApply(os.Args[2:]))
 	case "refresh-unit":
 		runRefreshUnit()
 		return
@@ -711,7 +737,8 @@ Other Commands:
                           exists (idempotent). Accepts --config-path,
                           --http-port <n>, --license <jwt>, --tags k=v,...,
                           --otlp-endpoint, --zabbix-server host:port,
-                          --zabbix-host-metadata, --json, --ok-if-unchanged;
+                          --zabbix-host-metadata, --zabbix-hostname,
+                          --json, --ok-if-unchanged;
                           refuses a port already in use; exits 3 when the
                           configuration was already there
     config set <key> <v>  Change one setting (http.port, http.bind_address);

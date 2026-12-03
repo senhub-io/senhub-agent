@@ -192,11 +192,37 @@ Values: `used, free`. **Linux swap** (`swap_used`/`swap_free`) is the counterpar
 | `system.network.packet.count` | `{packet}` | Counter | Packets transmitted/received |
 | `system.network.errors` | `{error}` | Counter | Transmit/receive errors |
 | `system.network.packet.dropped` | `{packet}` | Counter | Packets deliberately dropped (discards) |
+| `system.network.connection.count` | `{connection}` | Gauge | Host TCP connections per `network.connection.state`, with `network.transport: tcp`; every state is reported, at 0 when empty |
 
 **Attributes used:**
 
 - `network.io.direction` — official values: `receive`, `transmit`
 - `network.interface.name` — the interface name (`eth0`, `ens1`, `Ethernet 2`, …)
+
+#### 4.3.2 SenHub extensions: host TCP counters
+
+Host-wide, cumulative since boot; no interface attribute. Linux reads `/proc/net/snmp` and `/proc/net/netstat`; the connection counts come from the kernel socket table (sock_diag), readable without privilege. Windows reads `GetTcpStatisticsEx` (IPv4 + IPv6, 32-bit counters that wrap) and the TCP table; it has no listen overflow counter.
+
+| Metric | Unit | Type | Meaning |
+|---|---|---|---|
+| `senhub.system.network.tcp.connections.opened` | `{connection}` | Counter | TCP connections opened, by `senhub.network.tcp.open.direction` (`active`: this host connected; `passive`: it accepted) |
+| `senhub.system.network.tcp.connections.failed` | `{connection}` | Counter | Connection attempts that failed |
+| `senhub.system.network.tcp.connections.reset` | `{connection}` | Counter | Established connections reset |
+| `senhub.system.network.tcp.segments.retransmitted` | `{segment}` | Counter | Segments retransmitted |
+| `senhub.system.network.tcp.resets.sent` | `{segment}` | Counter | Reset segments sent |
+| `senhub.system.network.tcp.listen.overflows` | `{connection}` | Counter | Connections dropped because a listen queue was full (Linux only) |
+
+Attribute: `senhub.network.tcp.open.direction` ∈ {`active`, `passive`}.
+
+#### 4.3.3 SenHub extensions: per-edge connection metrics (Linux)
+
+Telemetry of the sockets behind a `depends_on` edge published by the host dependency source, read from the sock_diag `tcp_info` of the same socket table as the state counts. Attributes are exactly the edge's identity keys (`service.instance.id`, `server.address`, `server.port`, `network.transport`, and `host.id` when the target endpoint is host-local); never the client port. Only edges currently emitted (after the debounce and the exclusion filter) have series, and a series ends with its edge. Counters add, per scrape, the non-negative growth of each socket since the previous scrape; a socket seen for the first time contributes its current value, and a value that goes down adds nothing.
+
+| Metric | Unit | Type | Meaning |
+|---|---|---|---|
+| `senhub.connection.rtt` | `s` | Gauge | Mean smoothed round-trip time (`tcpi_rtt`) over the edge's established sockets that carry `tcp_info` |
+| `senhub.connection.retransmits` | `{segment}` | Counter | Segments retransmitted (`tcpi_total_retrans`) |
+| `senhub.connection.io` | `By` | Counter | Bytes sent and received, by `network.io.direction` ∈ {`transmit`, `receive`} |
 
 ### 4.4 Probe `logicaldisk` (filesystem + disk I/O)
 
@@ -2223,6 +2249,63 @@ paths of the `event` probe — which accepts textual severities such as EMERG,
 ERR, WARNING — use an equivalent table, with the same numeric
 values on the OTel output.
 
+### Inbound callers of local listeners (`hostcaller`)
+
+Who connects to a local listener is reported as log records and one metric,
+never as entities or relations: callers are workstations, clients and external
+addresses, which belong in a log store, not in the topology. Off by default
+(`entities.inbound_callers.enabled`). The rows come from the socket read
+`hostdep` already does (an ESTABLISHED row whose local port is in the LISTEN
+set), so there is one read, not two. The resource carries `host.id`.
+
+Common keys of every record, identical byte for byte to the Toise
+`service.listener` identity that `hostsvc` mints (`<host.id>:<port>/<transport>`,
+`entity.ListenerEndpoint`):
+
+| Key | Type | Meaning |
+|---|---|---|
+| `service.endpoint` | string | The listener, `<host.id>:<port>/tcp` |
+| `network.transport` | string | `tcp` |
+| `server.port` | int | The listening port |
+| `client.address` | string | The caller. Absent for a public address when `public_addresses` is `truncated` |
+| `senhub.listener.caller.address.prefix` | string | `/24` (IPv4) or `/48` (IPv6) of a public caller, only in `truncated` mode |
+| `network.type` | string | `ipv4` or `ipv6` |
+| `senhub.listener.caller.connection.count` | int | Connections open at the triggering read, not a total. `0` on `gone` |
+| `senhub.probe.name` / `senhub.probe.type` | string | Set by the framework on every agent log record, as on the other log-producing probes |
+
+The client port and `network.peer.address` are never reported.
+
+| `event.name` | When | Timestamp | Extra keys |
+|---|---|---|---|
+| `senhub.listener.caller.seen` | The caller has been observed on `depends_on.debounce` reads | First read that saw it, before the debounce | |
+| `senhub.listener.caller.gone` | The caller has been missing past the miss tolerance of `depends_on` (`hostdep.ForgetAfter`) | Last read that saw it | `senhub.listener.caller.presence.duration` (s, double): first to last read that saw it, the tolerated absences at the end excluded |
+| `senhub.listener.caller.activity` | One per caller and per 15-minute window (aligned on the clock) | End of the window | `senhub.listener.caller.connection.observed` (int, distinct connections seen in the window), `senhub.listener.caller.connection.max` (int, most at one read), `senhub.listener.caller.window.duration` (s, double; shorter for the first window after a start) |
+
+`ObservedTimestamp` is the emission time on every record. A connection is
+distinguished by its local address and the caller's port, only to be counted.
+
+At most 32 callers per listener get records. A caller still inside the debounce
+holds no place: places are granted on confirmation, which is when `seen` is
+emitted. The set is frozen once full; when several callers confirm for fewer
+free places, or a place is freed by a `gone`, they go by first appearance, then
+by address. A caller admitted late keeps its first sighting as the `seen`
+Timestamp. A read gap longer than a window yields an `activity` record for the
+span actually covered (Timestamp at the last read, `window.duration` its length).
+If the interface list cannot be read, one warning is logged and callers are
+classified by address alone.
+
+Metric `senhub.listener.caller.count`, unit `{address}`, gauge: the distinct
+caller addresses of a listener at the last read, with `service.endpoint`,
+`network.transport` and `senhub.listener.caller.class`. The four classes
+partition the addresses, so their sum is the distinct total:
+
+| Class | Addresses counted |
+|---|---|
+| `emitted` | Tracked: they have records, or will once the debounce is met. In `clear` and `truncated` modes this includes public addresses |
+| `over_cap` | Beyond the cap of 32: counted, no record |
+| `public` | Public addresses in `count` mode only: counted, no record |
+| `local` | Loopback, link-local, wildcard, multicast, an address of the host itself, default Docker and Podman bridges, any address that reaches the host through a container bridge, veth or CNI interface or that sits in the network of one: never reported |
+
 ## 6ter. Entity events — the wire contract and filtering
 
 The entity rail follows the **merged OTel entity-events spec** (the embedded
@@ -2269,6 +2352,32 @@ network topology.
 Adding a type to this list is a cross-team change: agree it with the consumer
 first, ship their side, then emit. The reverse order is silent data loss.
 
+### `host.software` — installed software (0.7.2, off by default)
+
+Emitted by the `hostsw` source when `entities.software.enabled` is true, under
+the scope `senhub-agent/host-software`. Model validated with toise and named
+with otel on 27/11/2026. The consumer must register the type and the
+`installed_on` relationship before the agent sends them, which is why the
+source is off by default.
+
+| Part | Keys |
+|---|---|
+| Identity | `host.id`, `artifact.type` (`deb`, `rpm`, `msi`, `exe`), `senhub.software.id` |
+| Attributes | `artifact.name`, `artifact.version`; when known `artifact.purl`, `senhub.software.arch`, `senhub.software.vendor`, `senhub.software.install_time` (Unix seconds) |
+| Relationship | `installed_on` → `host` |
+
+`senhub.software.id` is derived from the native key:
+- dpkg: `name:arch`;
+- rpm: `name.arch`, or the full NEVRA (`name-[epoch:]version-release.arch`) for the packages installed side by side (kernel and the other dnf installonly defaults), so a new kernel is a new entity;
+- Windows: the registry view and the Uninstall subkey, `HKLM64\<key>` or `HKLM32\<key>`.
+
+Windows entries with `SystemComponent=1`, with a `ParentKeyName` (updates) or without `DisplayName` are left out.
+
+Cadence:
+- the databases are read every `entities.software.interval` (1 h);
+- a change is sent at once, and an unchanged entity is announced again every 6 hours (`Entity.ConfirmEvery`) with a declared lifetime of 24 hours;
+- a read that fails or is partial (a database not read whole, one Windows view missing) retracts nothing, and the last successful read stays in force with its own `event_time`.
+
 ### Why a delete happened (#806)
 
 `entity.delete.reason` says why **this producer** retired an entity. It is a
@@ -2285,7 +2394,7 @@ ended":
 | `terminated` | the resource ended | the source answered and stopped listing the entity (an empty observation with `ok=true` is the legitimate way to say everything it watched is gone) |
 | `parent_removed` | the resource ended | the entity lost its anchoring relation and is no longer reachable in the graph |
 | `unmonitored` | **the observation ended — the resource may still be running** | the source was unregistered (its probe stopped, or was removed from the configuration), or it failed for longer than `lastGoodTTL`; also a device `snmp_poll` can no longer read (three topology intervals without an answer, or a table walk that failed) |
-| `aged_out` | **a cache forgot the entry — nobody saw it leave** | a `network.neighbor` the source read from an ARP, NDP or bridge table is no longer listed: the entry aged out |
+| `aged_out` | **a cache forgot the entry — nobody saw it leave** | reserved for an entity read from a cache. A `network.neighbor` is no longer deleted by absence at all: it carries `RetireByExpiry`, announces a 24-hour `entity.report.interval`, and the consumer expires it (`liveness_expiry`) |
 
 `aged_out` is deliberately not `evicted`: the consumer's contract gives that
 word to a workload its scheduler removed, a resource that really ended. The

@@ -39,7 +39,7 @@ A command that exits `3` has written nothing: no file is rewritten, and its modi
 
 ## JSON output
 
-`version`, `status`, `doctor`, `config check`, `config show`, `config set`, `config init` and `secret status` accept `--json`. The command then prints a single JSON object on stdout and nothing else there; diagnostics still go to stderr. Without the flag the output is the text described below.
+`version`, `status`, `doctor`, `config check`, `config show`, `config set`, `config init`, `config regenerate-key` and `secret status` accept `--json`. The command then prints a single JSON object on stdout and nothing else there; diagnostics still go to stderr. Without the flag the output is the text described below.
 
 Every object starts with the same fields:
 
@@ -283,6 +283,7 @@ Before writing anything, `config init` binds the HTTP port it is about to config
 | `--otlp-protocol grpc\|http` | OTLP transport (default `grpc`; use `http` for a native VictoriaMetrics / Grafana Alloy OTLP/HTTP endpoint) |
 | `--zabbix-server HOST:PORT` | Provision the Zabbix output (`strategies.d/20-zabbix.yaml`); several addresses separated by commas name a proxy group. With a server prepared by `zabbix setup`, the host registers at its first contact |
 | `--zabbix-host-metadata TEXT` | Host metadata the autoregistration action matches (default `senhub-agent`); needs `--zabbix-server` |
+| `--zabbix-hostname NAME` | Name the host registers under in Zabbix, instead of the machine's host name; needs `--zabbix-server`. Letters, digits, dot, dash, underscore and space, at most 128 characters |
 | `--json` | Print one JSON object: `changed`, `created` and the files written |
 | `--ok-if-unchanged` | Exit `0` instead of `3` when the configuration was already there, for an installer that treats any non-zero code as a failure (the Windows MSI and the container image use it) |
 
@@ -327,7 +328,7 @@ senhub-agent config show --json
 
 | Flag | Description |
 |------|-------------|
-| `--redact` | Substitute `${env:}` / `${file:}` / `${secret:}` references but mask secret values (default) |
+| `--redact` | Mask every value that may be a secret (default): `${env:}`, `${file:}` and `${secret:}` values, keys named like a secret, credentials in a URL, the path of a webhook URL (Slack, Teams, Discord, Google Chat, Logic Apps, and self-hosted hooks), and any value that looks like a token (known prefix or an opaque high-entropy string). The OpAMP effective configuration sent to a fleet server uses the same rules |
 | `--resolved` | Substitute all references, printing secret values in cleartext |
 | `--raw` | Leave references exactly as written in the file |
 | `--json` | Print the configuration inside one JSON object (see [JSON output](#json-output)); the redaction mode applies as in text |
@@ -342,6 +343,22 @@ Converts a legacy monolithic `agent-config.yaml` into the multi-file layout (`ag
 senhub-agent config migrate
 senhub-agent config migrate /path/to/agent-config.yaml
 ```
+
+### config regenerate-key
+
+Gives the agent a new identity. Use it on a machine that was cloned with the agent already installed: the copy keeps the agent key, so both agents report under the same `service.instance.id`, their metrics and topology mix, and a fleet server refuses the second connection. `senhub-agent doctor` reports the case as `install.identity` (configuration copied from another machine) or `install.identity.fleet` (refused by the fleet server). The agent never changes its key on its own, since moving a machine to new hardware is legitimate.
+
+```bash
+sudo senhub-agent config regenerate-key            # asks before writing
+sudo senhub-agent config regenerate-key --yes --admin-key --json
+```
+
+The command writes a new random `agent.key` (and a new `admin_key` with `--admin-key`) and prints the new key and `service.instance.id`. The old key is never printed. Run it on the copy only; the original machine keeps its key. Then:
+
+1. Restart the service; it seals the new key at start.
+2. Update the PRTG sensor URLs that carry the old agent key.
+3. Have a licence bound to this agent (its old key or instance id as subject) re-issued. A customer licence is not affected.
+4. On a fleet server this is a new agent: enrol it with a token, and revoke or clear the record the copy used.
 
 ### debug-modules-list
 
@@ -481,6 +498,7 @@ senhub-agent zabbix setup --url https://zabbix.example.com --dry-run
 | `--token-file PATH` | File holding the API token. Preferred: a token on the command line is visible to every process on the machine |
 | `--token VALUE` | API token. Read after `--token-file` and before `SENHUB_ZABBIX_TOKEN` |
 | `--probe TYPE` | Probe whose template is linked to every host that registers. Repeatable. Without it, the probes every machine runs: cpu, memory, network, logicaldisk, process |
+| `--host NAME` | Also link the templates of this run on this already registered host (its technical name), those it does not link yet, and touch no other host. Repeatable |
 | `--group NAME` | Host group the registering hosts join |
 | `--metadata STRING` | Host metadata the autoregistration action matches on; must equal the agent's `host_metadata` |
 | `--action-name NAME` | Name of the autoregistration action it writes |
@@ -559,9 +577,13 @@ sudo /usr/local/bin/senhub-agent license activate <license-jwt>
 With `-`, or with no argument and a file or pipe on standard input, the
 token is read from standard input and never appears in the process list
 or the shell history. Validates the license and writes it to the `license.jwt` file next to
-`agent.yaml`. Restart the agent for the change to take effect. You can also
-simply place the `license.jwt` file next to the config yourself and restart —
-no CLI needed.
+`agent.yaml`. A running agent applies it within a few seconds. You can also
+simply place the `license.jwt` file next to the config yourself: no CLI needed.
+
+When `opamp.license_from_server` is `true` in `agent.yaml`, the fleet server
+delivers the licence: `license activate` and `license remove` refuse and write
+nothing, so the licence never has two writers. Set it to `false` first to manage
+the licence locally.
 
 ### Remove license
 
@@ -570,7 +592,22 @@ sudo /usr/local/bin/senhub-agent license remove
 sudo /usr/local/bin/senhub-agent license remove --force
 ```
 
-Reverts to the free tier: deletes `license.jwt` and clears any inline license. The command prompts for confirmation before writing; pass `--force` (`-f`) to skip the prompt for unattended runs. Without a terminal and without `--force`, the command removes nothing, prints `confirmation required: nothing was removed; rerun with --force` and exits `2`. Restart the agent for the change to take effect.
+Reverts to the free tier: deletes `license.jwt` and clears any inline license. Refused when `opamp.license_from_server` is `true`. The command prompts for confirmation before writing; pass `--force` (`-f`) to skip the prompt for unattended runs. Without a terminal and without `--force`, the command removes nothing, prints `confirmation required: nothing was removed; rerun with --force` and exits `2`. A running agent returns to the free tier within a few seconds.
+
+### Import a revocation list (offline)
+
+```bash
+sudo /usr/local/bin/senhub-agent license revocations import - < revocations.jwt
+```
+
+Applies a signed revocation list received out of band, for a site with no outbound
+flow. The list is checked as the fleet server's would be: its signature, its type,
+and a version newer than the list already held. Importing the same list again
+succeeds and changes nothing; an older version is refused with exit code `2`. The
+list is written to `license.revocations.jwt` next to `agent.yaml`. When it lists the
+licence in force, the command says so: the agent then drops to the Free tier,
+without grace, within a few seconds. Refused when
+`opamp.license_from_server` is `true`.
 
 ## Other
 

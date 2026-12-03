@@ -1,6 +1,9 @@
 package systemd
 
-import "senhub-agent.go/internal/agent/services/entity"
+import (
+	"senhub-agent.go/internal/agent/probes/hostservice"
+	"senhub-agent.go/internal/agent/services/entity"
+)
 
 const (
 	systemdManager = "systemd"
@@ -23,21 +26,24 @@ func buildHostServiceEntity(hostID, hostName string, u hostServiceUnit) (entity.
 		"host.service.name": u.Name,
 	}
 
-	return entity.Entity{
-			Type: entity.TypeHostService,
-			ID:   id,
-			Attributes: map[string]any{
-				"host.service.manager":    systemdManager,
-				"host.service.start_mode": u.UnitFileState,
-				"host.name":               hostName,
-			},
-		}, entity.Relation{
-			Type:     "runs_on",
-			FromType: entity.TypeHostService,
-			FromID:   id,
-			ToType:   "host",
-			ToID:     map[string]any{"host.id": hostID},
-		}
+	ent := entity.Entity{
+		Type: entity.TypeHostService,
+		ID:   id,
+		Attributes: map[string]any{
+			"host.service.manager":    systemdManager,
+			"host.service.start_mode": u.UnitFileState,
+			"host.name":               hostName,
+			hostservice.StatusKey:     hostservice.StatusSystemd(u.ActiveState),
+		},
+	}
+	rel := entity.Relation{
+		Type:     "runs_on",
+		FromType: entity.TypeHostService,
+		FromID:   id,
+		ToType:   "host",
+		ToID:     map[string]any{"host.id": hostID},
+	}
+	return ent, rel
 }
 
 func legacyServiceInstanceID(hostID, name string) string {
