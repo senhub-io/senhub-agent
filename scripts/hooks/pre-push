@@ -1,0 +1,75 @@
+#!/bin/sh
+# Pre-push hook, installed by `make hooks` (git config core.hooksPath
+# scripts/hooks). Copy it to scripts/hooks/pre-push. Never bypass it with
+# --no-verify.
+#
+# Run `make check` before `git push`: git opens the connection to the
+# remote before this hook runs, and the -race tests may wait minutes for
+# the machine-wide lock, long enough for the server to drop the
+# connection. When make check already passed on exactly the trees being
+# pushed (recorded by scripts/check-stamp.sh), it is not re-run here.
+#
+# 1. Unless every pushed tree has a stamp, the pushed commits must be the
+#    clean checked-out HEAD, and `make check` must pass on that tree.
+# 2. Then every executable in the optional directory of local checks runs,
+#    in name order, with the hook's arguments and standard input (the refs
+#    being pushed). Any failure stops the push. The directory is
+#    $PRE_PUSH_D, else `git config --get hooks.prePushDir`, else
+#    ~/.config/git/pre-push.d; it lives outside the repository and may be
+#    absent.
+set -e
+cd "$(git rev-parse --show-toplevel)"
+
+# Read the refs once, before the possibly long checks, so the local
+# checks below can still be fed them.
+refs="$(cat)"
+
+zeros=0000000000000000000000000000000000000000
+shas=
+while read -r _local lsha _remote _rsha _extra; do
+	if [ -n "$lsha" ] && [ "$lsha" != "$zeros" ]; then
+		shas="$shas $lsha"
+	fi
+done <<EOF
+$refs
+EOF
+
+# A push that only deletes refs carries no commit to check.
+skip=0
+[ -n "$shas" ] || skip=1
+# $shas is split on purpose: one argument per pushed commit (hex only).
+# shellcheck disable=SC2086
+if [ -n "$shas" ] && [ -x scripts/check-stamp.sh ] \
+	&& scripts/check-stamp.sh fresh $shas; then
+	echo "pre-push: make check already passed on this tree" >&2
+	skip=1
+fi
+if [ "$skip" -eq 0 ]; then
+	if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
+		echo "pre-push: the commits being pushed are not the clean checked-out HEAD, so make check would not test them. Check out the commit, run make check, then push again (a passing make check is remembered for that tree)." >&2
+		exit 1
+	fi
+	head_sha=$(git rev-parse HEAD)
+	# shellcheck disable=SC2086 # one argument per pushed commit (hex only)
+	for sha in $shas; do
+		# An annotated tag is pushed as its tag object: compare the commit.
+		if [ "$(git rev-parse --verify --quiet "$sha^{commit}")" != "$head_sha" ]; then
+			echo "pre-push: the commits being pushed are not the clean checked-out HEAD, so make check would not test them. Check out the commit, run make check, then push again (a passing make check is remembered for that tree)." >&2
+			exit 1
+		fi
+	done
+	make check
+fi
+
+dir="${PRE_PUSH_D:-}"
+[ -n "$dir" ] || dir="$(git config --get hooks.prePushDir 2>/dev/null || true)"
+[ -n "$dir" ] || dir="${XDG_CONFIG_HOME:-$HOME/.config}/git/pre-push.d"
+[ -d "$dir" ] || exit 0
+
+for check in "$dir"/*; do
+	[ -f "$check" ] && [ -x "$check" ] || continue
+	printf '%s\n' "$refs" | "$check" "$@" || {
+		echo "pre-push: $(basename "$check") refused the push" >&2
+		exit 1
+	}
+done

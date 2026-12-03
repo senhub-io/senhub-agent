@@ -69,8 +69,11 @@ dist/
 # Run all tests
 make test
 
-# Run tests with race detection
+# Run tests with race detection (one race suite at a time on the machine)
 make test-race
+
+# Mandatory checks before every push: vet, lint, govulncheck, gosec, race tests
+make check
 
 # Run specific test
 go test -v ./path/to/package -run TestName
@@ -80,6 +83,40 @@ make test
 # View coverage report
 open coverage.html
 ```
+
+### Checks before pushing
+
+`make check` is the gate before every push. It runs `gofmt`, `go vet`,
+`golangci-lint`, `govulncheck`, `gosec`, then the tests under the race
+detector, and stops at the first failure. A missing tool fails it with
+its install command; no step is skipped. `golangci-lint` and its
+`gosec` pass fail on findings new since the merge base with
+`CHECK_BASE` (default `origin/master`); `make audit` lists every gosec
+finding, existing ones included.
+
+`make hooks` installs the versioned `scripts/hooks/pre-push` hook (it
+sets `core.hooksPath`), which runs `make check` before every push. When
+the checks have to run, the hook refuses a push whose commits are not
+the clean checked-out HEAD (untracked files included): the checks would
+not test what is pushed.
+Run `make check` before `git push`: git opens the connection before the
+hook runs, and a long wait for the race lock can let the server drop it.
+On success on a clean tree, `scripts/check-stamp.sh` records the tree
+for 12 hours, and the hook skips the checks when every pushed tree was
+recorded.
+
+Race suites take `scripts/race-lock.sh`, so only one runs at a time on a
+shared machine. The lock path comes from `SENHUB_RACE_LOCK`, then
+`git config hooks.raceLock`, then a per-user temporary path; set
+`hooks.raceLock` to the same directory in every clone that shares the
+machine. `sh scripts/race-lock_test.sh` tests the script.
+
+The Makefile builds and checks with the Go toolchain `go.mod` names (its
+`toolchain` line, else its `go` directive), resolved by
+`scripts/go-toolchain.sh`, so a head green locally is green in CI. A
+`GOTOOLCHAIN` exported in the shell is ignored; to try another toolchain,
+run `make check QK_GOTOOLCHAIN=go1.27.4`. The first run downloads the
+toolchain if it is missing.
 
 ### Testing Best Practices
 
