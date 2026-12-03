@@ -29,31 +29,6 @@ jobs:
           path: src
           fetch-depth: 0
 
-      # The versioned docs are published into the landing repo under /docs via
-      # mike, which operates on a checkout of that repo. DOCS_DEPLOY_TOKEN must
-      # have Contents:write on senhub-io/agent.senhub.io.
-      - name: Checkout deploy target (agent.senhub.io)
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          repository: senhub-io/agent.senhub.io
-          token: ${{ secrets.DOCS_DEPLOY_TOKEN }}
-          path: site
-          fetch-depth: 0
-
-      - name: Setup Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.12'
-
-      - name: Install MkDocs Material + mike (pinned)
-        run: pip install "mkdocs-material==9.7.*" "mike==2.2.*"
-
-      - name: Configure git identity
-        working-directory: site
-        run: |
-          git config user.name "senhub-io"
-          git config user.email "senhub-io@users.noreply.github.com"
-
       # Two lines exist: `latest`, what is released, and `dev`, what is
       # coming. The second was published from a branch named dev, which
       # stopped holding anything; the integration branch of the release
@@ -81,10 +56,106 @@ jobs:
               ;;
           esac
 
+      # The release branch is merged to master while the GitHub release is
+      # still a DRAFT; publication comes hours later. Publishing `latest`
+      # at merge time would announce a version whose download links all
+      # answer 404. The publication step of the release procedure
+      # dispatches this workflow on master once the release is public,
+      # and that run passes this gate. A workflow_dispatch on master
+      # before the publication is held the same way.
+      - name: Hold the released line until the release is public
+        id: gate
+        shell: bash
+        working-directory: src
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINE: ${{ steps.ver.outputs.version }}
+          RELEASE_REPO: senhub-io/senhub-agent
+        run: |
+          set -euo pipefail
+
+          if [[ "$LINE" == "dev" ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$LINE" != "latest" ]]; then
+            echo "::error::unknown documentation line '$LINE'"
+            exit 1
+          fi
+
+          shopt -s nullglob
+          files=(docs/user-guide/docs/whats-new/*.md)
+          versions=()
+          for f in "${files[@]}"; do
+            b="${f##*/}"
+            if [[ "$b" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.md$ ]]; then
+              versions+=("$b")
+            fi
+          done
+          if (( ${#versions[@]} == 0 )); then
+            echo "::error::no docs/user-guide/docs/whats-new/X.Y.Z.md file found to determine the released version"
+            exit 1
+          fi
+          V="$(printf '%s\n' "${versions[@]}" | sort -V | tail -n 1)"
+          V="${V%.md}"
+
+          out_file="$RUNNER_TEMP/gh_release_out.txt"
+          err_file="$RUNNER_TEMP/gh_release_err.txt"
+          if gh api "repos/$RELEASE_REPO/releases/tags/$V" --jq '.draft' >"$out_file" 2>"$err_file"; then
+            out="$(cat "$out_file")"
+            if [[ "$out" == "false" ]]; then
+              echo "publish=true" >> "$GITHUB_OUTPUT"
+              echo "release $V is public; publishing the latest line"
+            else
+              echo "::error::release $V query returned '$out', expected 'false'"
+              exit 1
+            fi
+          else
+            err="$(cat "$err_file")"
+            if [[ "$err" == *"HTTP 404"* ]]; then
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::the latest line stays as it is until release $V is published; the release procedure dispatches this workflow on master after the publication"
+            else
+              echo "::error::failed to query release $V: $err"
+              exit 1
+            fi
+          fi
+
+      # The versioned docs are published into the landing repo under /docs via
+      # mike, which operates on a checkout of that repo. DOCS_DEPLOY_TOKEN must
+      # have Contents:write on senhub-io/agent.senhub.io.
+      - name: Checkout deploy target (agent.senhub.io)
+        if: steps.gate.outputs.publish == 'true'
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: senhub-io/agent.senhub.io
+          token: ${{ secrets.DOCS_DEPLOY_TOKEN }}
+          path: site
+          fetch-depth: 0
+
+      - name: Setup Python
+        if: steps.gate.outputs.publish == 'true'
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+
+      - name: Install MkDocs Material + mike (pinned)
+        if: steps.gate.outputs.publish == 'true'
+        run: pip install "mkdocs-material==9.7.*" "mike==2.2.*"
+
+      - name: Configure git identity
+        if: steps.gate.outputs.publish == 'true'
+        working-directory: site
+        run: |
+          git config user.name "senhub-io"
+          git config user.email "senhub-io@users.noreply.github.com"
+
       # Builds from the source repo's mkdocs.yml and publishes the version into
       # the landing repo's main branch under /docs. mike manages
       # /docs/<version> + /docs/versions.json and leaves the landing root alone.
       - name: Deploy with mike
+        if: steps.gate.outputs.publish == 'true'
         working-directory: site
         run: |
           mike deploy \
