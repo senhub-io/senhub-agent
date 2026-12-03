@@ -274,10 +274,12 @@ func (h *monitorsHold) save(clean bool) {
 		h.warnErr(err)
 		return
 	}
-	if err := os.MkdirAll(h.dir, 0o755); err != nil {
+	if err := os.MkdirAll(h.dir, 0o750); err != nil {
 		h.warnErr(err)
 		return
 	}
+	// os.CreateTemp creates the file 0600 and it keeps that mode: only the
+	// agent's user and root read it.
 	tmp, err := os.CreateTemp(h.dir, monitorsHoldFileName+".*")
 	if err != nil {
 		h.warnErr(err)
@@ -285,28 +287,34 @@ func (h *monitorsHold) save(clean bool) {
 	}
 	name := tmp.Name()
 	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(name)
-		h.warnErr(err)
+		h.discard(tmp, name, err)
 		return
 	}
 	if err := tmp.Close(); err != nil {
-		os.Remove(name)
-		h.warnErr(err)
-		return
-	}
-	if err := os.Chmod(name, 0o644); err != nil {
-		os.Remove(name)
-		h.warnErr(err)
+		h.discard(nil, name, err)
 		return
 	}
 	if err := os.Rename(name, filepath.Join(h.dir, monitorsHoldFileName)); err != nil {
-		os.Remove(name)
-		h.warnErr(err)
+		h.discard(nil, name, err)
 		return
 	}
 	h.dirty = false
 	h.writes++
+}
+
+// discard cleans up a failed save: it closes f when present, removes name,
+// and reports err joined with every cleanup failure.
+func (h *monitorsHold) discard(f *os.File, name string, err error) {
+	var failures []error
+	if f != nil {
+		if cerr := f.Close(); cerr != nil {
+			failures = append(failures, fmt.Errorf("monitors hold: closing %s: %w", name, cerr))
+		}
+	}
+	if rerr := os.Remove(name); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
+		failures = append(failures, fmt.Errorf("monitors hold: removing %s: %w", name, rerr))
+	}
+	h.warnErr(errors.Join(append([]error{err}, failures...)...))
 }
 
 func (h *monitorsHold) warnErr(err error) {
