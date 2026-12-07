@@ -170,3 +170,39 @@ func TestStringMasksAShortWordSecretAfterAGenericKey(t *testing.T) {
 		}
 	}
 }
+
+func TestStringMasksACredentialPairInAURLPath(t *testing.T) {
+	cases := []struct{ name, in, want string }{
+		{"token-colon", `target="http://127.0.0.1:9/token: hunter"`, `target="http://127.0.0.1:9/token: ***"`},
+		{"key-colon", `target="http://127.0.0.1:9/key: hunter"`, `target="http://127.0.0.1:9/key: ***"`},
+		{"license-colon", `target="http://127.0.0.1:9/license: hunter"`, `target="http://127.0.0.1:9/license: ***"`},
+		{"session-colon", `target="http://127.0.0.1:9/session: hunter"`, `target="http://127.0.0.1:9/session: ***"`},
+		{"private-key-colon", `target="http://127.0.0.1:9/private_key: hunter"`, `target="http://127.0.0.1:9/private_key: ***"`},
+		{"key-equals", `target="http://127.0.0.1:9/key=hunter"`, `target="http://127.0.0.1:9/key=***"`},
+		{"percent-encoded", `Get "http://127.0.0.1:9/x%20key:%20hunter": dial tcp 127.0.0.1:9: connect: connection refused`, `Get "http://127.0.0.1:9/x%20key:%20***": dial tcp 127.0.0.1:9: connect: connection refused`},
+		{"json-array", `probe_params={"targets":["http://127.0.0.1:9/key: hunter","http://127.0.0.1:9/token=hunter"]}`, `probe_params={"targets":["http://127.0.0.1:9/key: ***","http://127.0.0.1:9/token=***"]}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := String(tc.in)
+			if got != tc.want {
+				t.Errorf("String(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestStringLeavesAPlainURLPathAlone(t *testing.T) {
+	cases := []struct{ name, in string }{
+		{"health", `target="http://127.0.0.1:9/health"`},
+		{"status", `Get "https://example.com/api/v1/status": dial tcp 10.0.0.1:443: connect: connection refused`},
+		{"keyboard-layout", `GET /keyboard/layout: 404`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := String(tc.in); got != tc.in {
+				t.Errorf("String(%q) = %q, want unchanged", tc.in, got)
+			}
+		})
+	}
+}
