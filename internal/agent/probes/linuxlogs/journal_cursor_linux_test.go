@@ -48,7 +48,7 @@ func TestLinuxLogsProbeResumesFromCursor(t *testing.T) {
 			`echo '{"MESSAGE":"two","__CURSOR":"s=2"}'`+"\n"+
 			"exec sleep 30\n")
 
-	runProbe := func(t *testing.T, wantCursor string) {
+	runProbe := func(t *testing.T, wantCursor string, wantRuns int) {
 		t.Helper()
 		quit := make(chan struct{})
 		p := newTestProbe(t)
@@ -57,7 +57,11 @@ func TestLinuxLogsProbeResumesFromCursor(t *testing.T) {
 		}
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			if p.cursors.current() == wantCursor {
+			// Wait for this run's journalctl to have recorded its arguments
+			// too: on a resumed start the cursor is already the expected one.
+			data, _ := os.ReadFile(argsFile)
+			runs := len(strings.Split(strings.TrimSpace(string(data)), "\n"))
+			if p.cursors.current() == wantCursor && len(data) > 0 && runs >= wantRuns {
 				break
 			}
 			time.Sleep(20 * time.Millisecond)
@@ -70,7 +74,7 @@ func TestLinuxLogsProbeResumesFromCursor(t *testing.T) {
 		close(quit)
 	}
 
-	runProbe(t, "s=2")
+	runProbe(t, "s=2", 1)
 
 	data, err := os.ReadFile(filepath.Join(stateDir, "linux_logs-linux-logs-test.cursor"))
 	if err != nil {
@@ -80,7 +84,7 @@ func TestLinuxLogsProbeResumesFromCursor(t *testing.T) {
 		t.Fatalf("cursor file holds %q", data)
 	}
 
-	runProbe(t, "s=2")
+	runProbe(t, "s=2", 2)
 
 	argsRun2, err := os.ReadFile(argsFile)
 	if err != nil {
