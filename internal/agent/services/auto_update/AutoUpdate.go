@@ -142,6 +142,8 @@ type autoUpdate struct {
 	// launchRollback runs the staged MSI of a rollback to the previous
 	// version. Nil in production; injected by tests.
 	launchRollback func(msiPath, logPath string) error
+	// readMsiVersion replaces the msi.dll ProductVersion reader in tests.
+	readMsiVersion func(path string) (string, error)
 	// lastMsiAttempt records the last version handed to msiexec, the log it
 	// wrote to and when it was launched. msiexec is detached and
 	// fire-and-forget, so a failed install is otherwise invisible: if a later

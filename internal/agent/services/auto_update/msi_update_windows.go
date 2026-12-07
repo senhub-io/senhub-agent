@@ -99,7 +99,7 @@ func (a *autoUpdate) applyMsiUpdate(msiURL, version string) error {
 		return nil
 	}
 
-	msiPath, logPath, stageDir, err := a.stageVerifiedMsi(msiURL)
+	msiPath, logPath, stageDir, err := a.stageVerifiedMsi(msiURL, version)
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func (a *autoUpdate) applyMsiUpdate(msiURL, version string) error {
 // stageVerifiedMsi downloads the MSI, verifies its signature and stages it in
 // a private per-run directory. On error the staging directory is purged; on
 // success the caller owns it (msiexec reads it back detached).
-func (a *autoUpdate) stageVerifiedMsi(msiURL string) (msiPath, logPath, stageDir string, err error) {
+func (a *autoUpdate) stageVerifiedMsi(msiURL, version string) (msiPath, logPath, stageDir string, err error) {
 	// Defense-in-depth parity with the ZIP path: signature verification below is
 	// the real gate, but never even fetch an installer over plaintext HTTP from
 	// a config-settable registry URL (m1).
@@ -221,6 +221,18 @@ func (a *autoUpdate) stageVerifiedMsi(msiURL string) (msiPath, logPath, stageDir
 	if err != nil {
 		return "", "", "", fmt.Errorf("staging MSI: %w", err)
 	}
+	// The signature does not name the version: an older, genuinely signed
+	// MSI served under this URL would downgrade the host, which the MSI now
+	// accepts. The version inside the verified file is the binding.
+	productVersion, err := a.msiVersionOf(msiPath)
+	if err != nil {
+		agentstate.IncrementUpdateRejected("version_unreadable")
+		return "", "", "", fmt.Errorf("update REJECTED — reading the MSI version: %w", err)
+	}
+	if !msiVersionMatches(productVersion, version) {
+		agentstate.IncrementUpdateRejected("version_mismatch")
+		return "", "", "", fmt.Errorf("update REJECTED — the MSI is version %s, expected %s", productVersion, version)
+	}
 	logPath = filepath.Join(stageDir, "senhub-agent-update.log")
 	staged = true
 	return msiPath, logPath, stageDir, nil
@@ -251,7 +263,7 @@ func (a *autoUpdate) launchMsiRollback(version string) error {
 	if err != nil {
 		return fmt.Errorf("generating the MSI URL for the rollback to %s: %w", version, err)
 	}
-	msiPath, logPath, stageDir, err := a.stageVerifiedMsi(msiURL)
+	msiPath, logPath, stageDir, err := a.stageVerifiedMsi(msiURL, version)
 	if err != nil {
 		return err
 	}
@@ -294,4 +306,13 @@ func (a *autoUpdate) launchMsiRollbackInstaller(msiPath, logPath string) error {
 		CreationFlags: detachedProcess | createNewProcessGroup,
 	}
 	return cmd.Start()
+}
+
+// msiVersionOf reads the ProductVersion of a staged MSI; tests replace the
+// reader, their fixtures are not MSI databases.
+func (a *autoUpdate) msiVersionOf(path string) (string, error) {
+	if a.readMsiVersion != nil {
+		return a.readMsiVersion(path)
+	}
+	return msiProductVersion(path)
 }

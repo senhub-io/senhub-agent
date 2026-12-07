@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"senhub-agent.go/internal/agent/cliArgs"
+	"senhub-agent.go/internal/agent/services/agentstate"
 )
 
 // TestApplyMsiUpdate_WritesPendingMarkerBeforeLaunch pins that the boot
@@ -158,6 +159,7 @@ func TestLaunchMsiRollback_StagesAndVerifies(t *testing.T) {
 
 			au := newSigningTestUpdater(t, srv)
 			au.stateDir = t.TempDir()
+			au.readMsiVersion = func(string) (string, error) { return "0.7.1", nil }
 			var gotPath string
 			au.launchRollback = func(msiPath, _ string) error {
 				gotPath = msiPath
@@ -213,5 +215,34 @@ func TestRecoveryNeedsRestore(t *testing.T) {
 				t.Errorf("recoveryNeedsRestore = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// An older, genuinely signed MSI served under the requested version's URL
+// is refused before msiexec: the signature does not name the version, the
+// ProductVersion inside the verified file does.
+func TestApplyMsiUpdate_RefusesAnotherVersion(t *testing.T) {
+	t.Setenv("ProgramData", t.TempDir())
+	agentstate.ResetUpdateRejectedForTest()
+	t.Cleanup(agentstate.ResetUpdateRejectedForTest)
+
+	priv := withSigningKey(t)
+	body := msiFixtureBody()
+	srv := serveMSI(body, minisign.Sign(priv, body), true)
+	defer srv.Close()
+
+	au := newSigningTestUpdater(t, srv)
+	au.stateDir = t.TempDir()
+	au.readMsiVersion = func(string) (string, error) { return "0.7.3", nil }
+	au.launchInstaller = func(string, string) error { t.Fatal("an MSI of another version was launched"); return nil }
+
+	if err := au.applyMsiUpdate(srv.URL+"/dl/agent.msi", "9.9.9"); err == nil {
+		t.Fatal("applyMsiUpdate accepted an MSI of another version")
+	}
+	if got := agentstate.GetUpdateRejectedByReason()["version_mismatch"]; got != 1 {
+		t.Errorf("version_mismatch = %d, want 1", got)
+	}
+	if _, err := os.Stat(filepath.Join(au.stateDir, pendingFileName)); !os.IsNotExist(err) {
+		t.Errorf("pending marker written for a refused MSI: %v", err)
 	}
 }
