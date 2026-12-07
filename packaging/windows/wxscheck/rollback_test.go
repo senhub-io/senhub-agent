@@ -1,7 +1,6 @@
 package wxscheck
 
 import (
-	"encoding/xml"
 	"strings"
 	"testing"
 )
@@ -19,52 +18,36 @@ func TestMajorUpgradeAllowsDowngrades(t *testing.T) {
 	if !strings.Contains(elem, `AllowDowngrades="yes"`) {
 		t.Errorf("MajorUpgrade does not allow downgrades: %s", elem)
 	}
-	if strings.Contains(elem, "DowngradeErrorMessage") {
-		t.Errorf("MajorUpgrade still refuses downgrades: %s", elem)
+	for _, refused := range []string{"DowngradeErrorMessage", "AllowSameVersionUpgrades"} {
+		if strings.Contains(elem, refused) {
+			t.Errorf("MajorUpgrade carries %s, which WiX refuses with AllowDowngrades: %s", refused, elem)
+		}
 	}
 }
 
-type failure struct {
-	Action string `xml:"Action,attr"`
-	Delay  string `xml:"Delay,attr"`
-}
-
-type failureActions struct {
-	ResetPeriod string    `xml:"ResetPeriod,attr"`
-	OnInstall   string    `xml:"OnInstall,attr"`
-	OnReinstall string    `xml:"OnReinstall,attr"`
-	Failures    []failure `xml:"Failure"`
-}
-
-// The restart policy goes through the Windows Installer table, which Windows
-// Installer restores when it rolls an install back; the WiX util custom
-// action it replaces has no undo step and left the service without it.
-func TestServiceRestartPolicyIsNative(t *testing.T) {
+// The restart policy stays on util:ServiceConfig: WiX warns that the
+// Windows Installer failure-actions table does not work as expected
+// (WIX1149). Windows Installer does not restore the policy when it rolls
+// an install back; the agent puts it back at start.
+func TestServiceRestartPolicy(t *testing.T) {
 	wxs := readWxs(t)
-	if strings.Contains(wxs, "<util:ServiceConfig") {
-		t.Error("the restart policy still uses util:ServiceConfig")
+	if strings.Contains(wxs, "<ServiceConfigFailureActions") {
+		t.Error("ServiceConfigFailureActions is used; WiX documents it as unreliable")
 	}
-	start := strings.Index(wxs, "<ServiceConfigFailureActions")
+	start := strings.Index(wxs, "<util:ServiceConfig")
 	if start < 0 {
-		t.Fatal("no ServiceConfigFailureActions element")
+		t.Fatal("no util:ServiceConfig element")
 	}
-	end := strings.Index(wxs[start:], "</ServiceConfigFailureActions>")
-	if end < 0 {
-		t.Fatal("ServiceConfigFailureActions is not closed")
-	}
-	var fa failureActions
-	if err := xml.Unmarshal([]byte(wxs[start:start+end+len("</ServiceConfigFailureActions>")]), &fa); err != nil {
-		t.Fatal(err)
-	}
-	if fa.ResetPeriod != "86400" || fa.OnInstall != "yes" || fa.OnReinstall != "yes" {
-		t.Errorf("reset period / scope = %+v", fa)
-	}
-	if len(fa.Failures) != 3 {
-		t.Fatalf("%d failure actions, want 3", len(fa.Failures))
-	}
-	for i, f := range fa.Failures {
-		if f.Action != "restart" || f.Delay != "10000" {
-			t.Errorf("failure %d = %+v, want restart after 10000 ms", i+1, f)
+	elem := wxs[start : start+strings.Index(wxs[start:], "/>")]
+	for _, attr := range []string{
+		`FirstFailureActionType="restart"`,
+		`SecondFailureActionType="restart"`,
+		`ThirdFailureActionType="restart"`,
+		`RestartServiceDelayInSeconds="10"`,
+		`ResetPeriodInDays="1"`,
+	} {
+		if !strings.Contains(elem, attr) {
+			t.Errorf("util:ServiceConfig lacks %s", attr)
 		}
 	}
 }

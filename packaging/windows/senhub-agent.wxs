@@ -86,14 +86,14 @@
       else wrongly. A beta built as Version="0.5.5-beta" registered as
       newer than 0.5.6, so its host refused every later MSI with "a newer
       version is already installed". The callers strip the pre-release
-      suffix, so a beta and its final share X.Y.Z, and
-      AllowSameVersionUpgrades lets the final replace the beta.
-      AllowDowngrades lets the agent roll a failed update back by
-      installing the previous MSI over the newer one; the configuration
-      under %ProgramData%\SenHub is kept, as in any upgrade.
+      suffix, so a beta and its final share X.Y.Z.
+      AllowDowngrades replaces any installed version, the same one
+      included (so the final replaces the beta; WiX refuses it together
+      with AllowSameVersionUpgrades). It lets the agent roll a failed
+      update back by installing the previous MSI over the newer one; the
+      configuration under %ProgramData%\SenHub is kept, as in any upgrade.
     -->
     <MajorUpgrade
-        AllowSameVersionUpgrades="yes"
         AllowDowngrades="yes"
         Schedule="afterInstallInitialize" />
 
@@ -520,16 +520,16 @@
             Arguments="run --config-path &quot;[CommonAppDataFolder]SenHub\agent.yaml&quot;"
             Vital="yes">
           <!-- Mirror the kardianos recovery policy: restart on failure.
-               The Windows Installer table, not util:ServiceConfig: Windows
-               Installer restores it when it rolls an install back. -->
-          <ServiceConfigFailureActions
-              OnInstall="yes"
-              OnReinstall="yes"
-              ResetPeriod="86400">
-            <Failure Action="restart" Delay="10000" />
-            <Failure Action="restart" Delay="10000" />
-            <Failure Action="restart" Delay="10000" />
-          </ServiceConfigFailureActions>
+               Windows Installer does not restore it when it rolls an
+               install back (no undo step), and its native failure-actions
+               table is documented as unreliable: the agent puts the policy
+               back at every start, and its MSI rollback after msiexec. -->
+          <util:ServiceConfig
+              FirstFailureActionType="restart"
+              SecondFailureActionType="restart"
+              ThirdFailureActionType="restart"
+              RestartServiceDelayInSeconds="10"
+              ResetPeriodInDays="1" />
         </ServiceInstall>
 
         <!-- Start on install, stop+remove on uninstall. -->
