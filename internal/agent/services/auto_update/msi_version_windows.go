@@ -46,8 +46,8 @@ func msiProductVersion(path string) (string, error) {
 	if ret, _, _ := procMsiDatabaseOpenViewW.Call(hDb, uintptr(unsafe.Pointer(query)), uintptr(unsafe.Pointer(&hView))); ret != 0 {
 		return "", fmt.Errorf("MsiDatabaseOpenViewW failed with code %d", ret)
 	}
-	defer procMsiViewClose.Call(hView)
 	defer procMsiCloseHandle.Call(hView)
+	defer procMsiViewClose.Call(hView)
 
 	if ret, _, _ := procMsiViewExecute.Call(hView, 0); ret != 0 {
 		return "", fmt.Errorf("MsiViewExecute failed with code %d", ret)

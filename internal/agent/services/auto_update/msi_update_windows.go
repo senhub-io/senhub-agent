@@ -247,7 +247,10 @@ func (a *autoUpdate) launchMsiInstaller(msiPath, logPath string) error {
 	}
 	cmd := exec.Command(msiexecPath(), "/i", msiPath, "/qn", "/l*v", logPath) // #nosec G204 - fixed args, staged path, absolute msiexec
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: detachedProcess | createNewProcessGroup}
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
 }
 
 // launchMsiRollback stages the signed MSI of a previous version and launches
@@ -305,7 +308,10 @@ func (a *autoUpdate) launchMsiRollbackInstaller(msiPath, logPath string) error {
 		CmdLine:       cmdLine,
 		CreationFlags: detachedProcess | createNewProcessGroup,
 	}
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
 }
 
 // msiVersionOf reads the ProductVersion of a staged MSI; tests replace the
