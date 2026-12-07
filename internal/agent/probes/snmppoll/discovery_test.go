@@ -425,9 +425,9 @@ func TestRunDiscovery_OneRun(t *testing.T) {
 	obs := probe.entitySource.getDiscoveryObservation()
 	wantIDs := []string{"serial:9:A-serial", "serial:9:B-serial", "serial:9:C-serial"}
 	assertDeviceIDs(t, obs, wantIDs)
-	// A-B, B-C, and C's LLDP link to D: D is outside allowed_cidrs so it
-	// is never polled, but the link C sees is real and is reported.
-	assertConnectedToCount(t, obs, 3)
+	// A-B and B-C. D is outside allowed_cidrs and never polled: no port of
+	// it is ever published, so C reports it as a network.neighbor instead.
+	assertConnectedToCount(t, obs, 2)
 
 	assertDiscoveryMetric(t, probe, metricDiscoveryDevices, 3)
 	assertDiscoveryMetric(t, probe, metricDiscoveryRuns, 1)

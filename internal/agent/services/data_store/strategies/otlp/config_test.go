@@ -806,3 +806,21 @@ func TestParseConfig_IdleConnTimeout(t *testing.T) {
 		t.Error("non-duration idle_conn_timeout accepted")
 	}
 }
+
+// The d586 identity keys are refused like the historical ones: redacting
+// toise.vmid or toise.mac would destroy the compute.vm or network.neighbor.
+func TestParseConfig_EntitiesRedactAttributesRejectsPrefixedIdentityKeys(t *testing.T) {
+	for _, key := range []string{"toise.vmid", "toise.mac", "vmid"} {
+		_, err := ParseConfig(map[string]interface{}{
+			"endpoint": "x:4317",
+			"signals": map[string]interface{}{
+				"entities": map[string]interface{}{
+					"redact_attributes": []interface{}{key},
+				},
+			},
+		})
+		if err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("redact_attributes %q: got %v, want an identity-key refusal naming it", key, err)
+		}
+	}
+}

@@ -22,21 +22,21 @@ const (
 	relHasInterface            = "has_interface"
 
 	// attrKeyOperState is the interface operational state (closed RFC 2863
-	// vocabulary, snake_case). It is one of Toise's stateKeys (ADR 0006:
-	// oper_state/admin_state/status), so a link flip on a host interface
-	// classifies as entity.state_changed, not a silent update.
-	attrKeyOperState = "oper_state"
+	// vocabulary, snake_case values). It is one of Toise's state keys (ADR
+	// 0006; oper_state before Toise 0.27.0 and d586), so a link flip on a host
+	// interface classifies as entity.state_changed, not a silent update.
+	attrKeyOperState = "network.interface.operational_state"
 	// attrKeyAdminState is the administrative state (up/down) derived from the
-	// IFF_UP flag; it is a state key like oper_state and is set whenever the
+	// IFF_UP flag; it is a state key like the operational state and is set whenever the
 	// flags are known, on every OS.
-	attrKeyAdminState = "admin_state"
+	attrKeyAdminState = "network.interface.admin_state"
 
 	// Descriptive attributes (AT13). Dotted-lowercase casing per the contract.
-	attrKeyMAC    = "mac"
-	attrKeyMTU    = "mtu"
+	attrKeyMAC    = "network.interface.physical_address"
+	attrKeyMTU    = "network.interface.mtu"
 	attrKeyType   = "interface.type"
-	attrKeyDuplex = "duplex"
-	attrKeySpeed  = "speed" // bit/s, negotiated
+	attrKeyDuplex = "toise.duplex"
+	attrKeySpeed  = "network.interface.bandwidth" // bit/s, negotiated
 
 	// Interfaces and their addresses change rarely; re-enumerate on a slow
 	// cadence and serve the cache in between, like hostsvc.

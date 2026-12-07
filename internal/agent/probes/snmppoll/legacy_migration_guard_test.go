@@ -57,7 +57,7 @@ func rekeyBasisToEngine(obs entity.Observation) bool {
 		if !strings.HasPrefix(to, "engine:"+testEngineIDHex) {
 			continue
 		}
-		if b, _ := rel.Attributes["basis"].(string); b == "rekey" {
+		if b, _ := rel.Attributes["toise.relationship.basis"].(string); b == "rekey" {
 			return true
 		}
 	}

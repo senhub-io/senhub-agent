@@ -45,6 +45,12 @@ type RekeyAnnouncer struct {
 	legacyID   map[string]any
 	newType    string
 	newID      map[string]any
+	// live marks a migration that was OBSERVED — the identity changed between
+	// two reads of the same object — rather than merely declared. An observed
+	// change proves the old key really was emitted, so it is exempt from the
+	// fresh-install decision; a declared spelling on a fresh install never
+	// existed and must stay silent.
+	live bool
 	// announced counts cycles. The delete starts at cycle 2 so the alias leaves
 	// one cycle ahead of it, then repeats because PublishEvent is best-effort
 	// and a single shot can vanish in silence; the consumer's delete is
@@ -269,12 +275,26 @@ func NewRekeyAnnouncerWithIDs(legacyType string, legacyID map[string]any, newTyp
 	}
 }
 
+// Live marks the announcer as an observed migration — the identity changed
+// between two reads of the same object — and exempts it from the
+// fresh-install decision. Nil-safe; returns r for chaining.
+func (r *RekeyAnnouncer) Live() *RekeyAnnouncer {
+	if r == nil {
+		return nil
+	}
+	r.live = true
+	return r
+}
+
 // Announce publishes the delete of the old identity, one cycle after the alias
 // started leaving, so the consumer can still resolve the same_as against a
 // live target. Call it once per observation cycle; it stops on its own after
 // the alias has run for RekeyAnnounceCycles+1 cycles.
 func (r *RekeyAnnouncer) Announce() {
 	if r == nil {
+		return
+	}
+	if !r.live && !IdentityMigrationsAllowed() {
 		return
 	}
 	r.checkMarker()
@@ -306,6 +326,9 @@ func (r *RekeyAnnouncer) SameAs() (Relation, bool) {
 	if r == nil {
 		return Relation{}, false
 	}
+	if !r.live && !IdentityMigrationsAllowed() {
+		return Relation{}, false
+	}
 	r.checkMarker()
 	if r.suppressed.Load() || r.announced.Load() > RekeyAnnounceCycles+1 {
 		return Relation{}, false
@@ -317,8 +340,8 @@ func (r *RekeyAnnouncer) SameAs() (Relation, bool) {
 		ToType:   r.legacyType,
 		ToID:     r.legacyID,
 		Attributes: map[string]any{
-			"basis":      "rekey",
-			"confidence": 1.0,
+			"toise.relationship.basis":      "rekey",
+			"toise.relationship.confidence": 1.0,
 		},
 	}, true
 }

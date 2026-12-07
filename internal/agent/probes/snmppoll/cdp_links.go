@@ -17,7 +17,7 @@ func collectCDP(client snmpClient) ([]cdpNeighbor, error) {
 	return parseCDPNeighbors(binds), nil
 }
 
-// appendCDP adds a connected_to edge for each CDP neighbour that resolves
+// appendCDPLinks adds a connected_to edge for each CDP neighbour that resolves
 // to a polled device and port, unless LLDP already gave the same link. A
 // neighbour that does not resolve gets no edge and no entity: its local
 // interface is marked senhub.link.peer_state=unread and it is counted. It
@@ -39,7 +39,7 @@ func appendCDPLinks(obs *entity.Observation, selfID string, cdp []cdpNeighbor, i
 		}
 		id, remotePort, ok := resolve(n)
 		if !ok {
-			markCDPPeerUnread(obs, selfID, ifc.Name)
+			markPeerUnread(obs, selfID, ifc.Name)
 			unresolved++
 			continue
 		}
@@ -62,9 +62,9 @@ func appendCDPLinks(obs *entity.Observation, selfID string, cdp []cdpNeighbor, i
 	return unresolved
 }
 
-// markCDPPeerUnread flags a local interface's CDP peer as unread, copying
+// markPeerUnread flags a local interface's link peer as unread, copying
 // the attribute map so shared maps are never mutated.
-func markCDPPeerUnread(obs *entity.Observation, selfID, ifName string) {
+func markPeerUnread(obs *entity.Observation, selfID, ifName string) {
 	for i := range obs.Entities {
 		e := &obs.Entities[i]
 		if e.Type != entityTypeNetworkInterface {

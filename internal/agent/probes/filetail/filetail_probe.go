@@ -856,11 +856,49 @@ func (ts *tailState) divergence(path string) (reason string, resume bool) {
 			return "the start of the file changed since it was opened", false
 		}
 	}
-	if cur.Size() > offset && unchanged {
+	// An unterminated last line is waiting for its newline, not stalled.
+	if cur.Size() > offset && unchanged && holdsCompleteLine(path, offset, cur.Size()) {
 		return "the file grew and the tail read nothing of it", true
 	}
 	return "", false
 }
+
+// holdsCompleteLine reports whether path has a '\n' in [from, to).
+func holdsCompleteLine(path string, from, to int64) bool {
+	f, err := openShared(path)
+	if err != nil {
+		return true
+	}
+	defer f.Close()
+
+	limit := to - from
+	if limit > maxUnterminatedScan {
+		limit = maxUnterminatedScan
+	}
+	buf := make([]byte, 32<<10)
+	r := io.NewSectionReader(f, from, to-from)
+	var scanned int64
+	for scanned < limit {
+		n, err := r.Read(buf)
+		if n > 0 {
+			if bytes.IndexByte(buf[:n], '\n') >= 0 {
+				return true
+			}
+			scanned += int64(n)
+		}
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			return true
+		}
+	}
+	return to-from > maxUnterminatedScan && scanned >= maxUnterminatedScan
+}
+
+// maxUnterminatedScan bounds the bytes read to find a newline in the
+// growth of a file: beyond it the growth is treated as a stall, as before.
+const maxUnterminatedScan = 1 << 20
 
 // sameHead says that a size shorter than the offset is a stale one: the
 // first bytes of the file are still the ones the tail opened. On Windows a

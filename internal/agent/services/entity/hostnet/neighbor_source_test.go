@@ -45,7 +45,7 @@ func TestNeighborSourceObserveBuildsEntitiesScopeAndRelations(t *testing.T) {
 	if e.Type != "network.neighbor" {
 		t.Fatalf("entity type = %q, want network.neighbor", e.Type)
 	}
-	wantID := map[string]any{"host.id": "host-1", "mac": "AA-BB-CC-DD-EE-FF"}
+	wantID := map[string]any{"host.id": "host-1", "toise.mac": "AA-BB-CC-DD-EE-FF"}
 	if !reflect.DeepEqual(e.ID, wantID) {
 		t.Fatalf("entity ID = %#v, want %#v", e.ID, wantID)
 	}

@@ -146,16 +146,16 @@ same device derive byte-identical ids.
   `engineID` (a master-member serial would flap),
   and this also avoids latching onto a swappable module/PSU serial. Everything
   not chosen as the id goes in **descriptive attributes** (dotted lowercase,
-  frozen casing — `sys.name`, `sys.descr` (sysDescr.0) (not the polled
+  frozen casing — `toise.sys.name` (`sys.name` before 0.7.3), `sys.descr` (sysDescr.0) (not the polled
   address: it depends on the observer and flapped between agents),
-  `device.role` from the sysServices bitmask, `hw.vendor` as the short
+  `senhub.device.role` (`device.role` before 0.7.3) from the sysServices bitmask, `hw.vendor` as the short
   lowercase IANA enterprise name of the sysObjectID PEN (ENTITY-MIB
   `entPhysicalMfgName` only when the PEN is unknown), with
   `senhub.hw.vendor.source` (`iana_pen` | `entity_mib`), plus the chassis
   nameplate `hw.model`/`hw.firmware_version` from ENTITY-MIB
   `ModelName`/`FirmwareRev` of the **single** chassis row; the bare key
   `vendor` is no longer emitted), never as a second identity key. These make the device readable
-  in a backend instead of just its cryptic id; neighbours carry `sys.name`.
+  in a backend instead of just its cryptic id.
   The raw identity parts ride as attributes too, whichever rung the id took,
   so the effect of a precedence rule is measured from the graph:
   `hw.serial_number` (the single chassis serial), `senhub.lldp.chassis_mac`
@@ -236,16 +236,18 @@ same device derive byte-identical ids.
 - **Interfaces → `network.interface` entities** (topology-as-entities, ADR
   0022, pinned with Toise #87): IF-MIB ifXTable `ifName` → one
   `network.interface` entity `{network.device.id, network.interface.name}` the device
-  **owns** via `has_interface`. `oper_state` (ifOperStatus) is a Toise
+  **owns** via `has_interface`. `network.interface.operational_state`
+  (ifOperStatus; `oper_state` before 0.7.3, decision d586) is a Toise
   **state-key** (underscore spelling — a change fires `entity.state_changed`;
   the earlier dotted `oper.state` was silently demoted to a plain attribute).
   Its values are the closed RFC 2863 set in snake_case (`up`, `down`, `testing`,
   `unknown`, `dormant`, `not_present`, `lower_layer_down`), from the table in
   `internal/agent/services/entity/operstate` that the host interface source
   shares; a value outside it is omitted, never mapped to `unknown`;
-  `speed` (ifHighSpeed Mbit/s → bit/s), `mac` (ifPhysAddress, all-zero
-  dropped), `mtu` (ifMtu), `interface.type` (IANAifType →
-  physical/virtual/wireless/loopback) and `duplex` (EtherLike-MIB
+  `network.interface.bandwidth` (ifHighSpeed Mbit/s → bit/s),
+  `network.interface.physical_address` (ifPhysAddress, all-zero dropped),
+  `network.interface.mtu` (ifMtu), `interface.type` (IANAifType →
+  physical/virtual/wireless/loopback) and `toise.duplex` (EtherLike-MIB
   dot3StatsDuplexStatus → full/half/unknown) are descriptive — the same
   vocabulary the host interface path (hostiface) emits. So are
   `network.interface.addresses` and `network.interface.subnets`, lists of

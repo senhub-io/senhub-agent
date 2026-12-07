@@ -2,6 +2,7 @@ package entity
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -98,6 +99,13 @@ type Detector struct {
 	// startedAt anchors the startup hold: the instant of the first
 	// reconcile cycle.
 	startedAt time.Time
+	// hold tracks the monitors edges so a silently-expiring target keeps
+	// its edge until the consumer expired the target itself (see
+	// monitors_hold.go). Created at the first reconcile, where the restart
+	// records are loaded.
+	hold         *monitorsHold
+	onHoldError  func(error)
+	holdWarnOnce sync.Once
 }
 
 type cachedObservation struct {
@@ -178,6 +186,10 @@ func (d *Detector) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			// Persist the monitors-hold records with the current lastOK
+			// values, so a restart bounds the hold from this write instead
+			// of from the last structural change the file saw.
+			d.saveMonitorsHold()
 			return
 		case <-ticker.C:
 			d.reconcile(tracker, now())
@@ -251,6 +263,10 @@ func (d *Detector) reconcile(t *Tracker, ts time.Time) {
 	// entities carry the internal reasonForget: no delete is emitted for them,
 	// the consumer expires them at the announced interval.
 	reasons := map[string]string{}
+	// fresh collects the monitors edges sources asserted with ok=true THIS
+	// cycle: the hold's clock runs on fresh answers only, not on replays of
+	// the lastGood cache.
+	fresh := map[string]bool{}
 	regs := registeredSources()
 	live := make(map[uint64]bool, len(regs))
 	var pending bool
@@ -280,6 +296,11 @@ func (d *Detector) reconcile(t *Tracker, ts time.Time) {
 		switch {
 		case ok:
 			d.lastGood[r.id] = cachedObservation{obs: o, at: ts}
+			for _, rel := range o.Relations {
+				if rel.Type == RelMonitors {
+					fresh[edgeKey(rel)] = true
+				}
+			}
 		default:
 			if cached, has := d.lastGood[r.id]; has && ts.Sub(cached.at) < lastGoodTTL {
 				// Transient failure: keep the consumer's view of this
@@ -317,12 +338,26 @@ func (d *Detector) reconcile(t *Tracker, ts time.Time) {
 	// case that still deletes: the source itself was unregistered — its
 	// probe stopped or was removed from the configuration — so THIS PRODUCER
 	// really stopped observing, and the entities retire as unmonitored.
+	unreg := map[string]bool{}
 	for id, cached := range d.lastGood {
 		if !live[id] {
 			markUnmonitored(reasons, cached.obs.Entities)
+			for _, rel := range cached.obs.Relations {
+				if rel.Type == RelMonitors {
+					unreg[edgeKey(rel)] = true
+				}
+			}
 			delete(d.lastGood, id)
 		}
 	}
+	// Monitors-edge hold: a target gone silent keeps its monitors edge on the
+	// agent's service.instance until the consumer has expired the target, so
+	// the edge's removal is not read as the agent no longer monitoring it. Created
+	// at the first cycle, where the previous process's records are loaded.
+	if d.hold == nil {
+		d.hold = newMonitorsHold(ts, d.interval, d.warnHold)
+	}
+	obs = d.hold.apply(obs, fresh, unreg, reasons, ts, d.interval)
 	// The host's governance descends to what the sources placed here:
 	// its location to everything local, its ownership to the types an
 	// operator reasons about. Nothing remote inherits either.

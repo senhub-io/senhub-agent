@@ -523,13 +523,11 @@ func (p *snmppollProbe) pollDiscoveredDevice(ctx context.Context, d discoveredDe
 		p.entitySource.registry.recordPortStates(deviceID, ifaces, p.discoveryInterval(), time.Now())
 	}
 
-	resolveNeighbor := func(n deviceIdentity) string {
+	resolve := func(n deviceIdentity, remotePort string) (string, string, bool) {
 		if p.entitySource != nil && p.entitySource.registry != nil {
-			if canon, ok := p.entitySource.registry.canonicalFor(n, time.Now()); ok {
-				return canon
-			}
+			return p.entitySource.registry.resolveLLDP(n, remotePort, time.Now())
 		}
-		return resolveDeviceID(n)
+		return "", "", false
 	}
 
 	maxRoutes := p.cfg.MaxRoutes
@@ -540,13 +538,13 @@ func (p *snmppollProbe) pollDiscoveredDevice(ctx context.Context, d discoveredDe
 	sel := selectRoutes(routes, self.MgmtIP, maxRoutes, p.cfg.IncludeSystemRoutes, fc)
 	previousVersionRoutes := selectRoutes(routes, self.MgmtIP, maxRoutes, true, fc).kept
 	routes, routesOmitted := sel.kept, sel.omitted
-	obs := buildObservation(self, topo, routes, ifaces, addrs, resolveNeighbor)
+	obs := buildObservation(self, topo, routes, ifaces, addrs, resolve)
 	if p.entitySource != nil {
 		reg, at := p.entitySource.registry, time.Now()
 		appendCDPLinks(&obs, deviceID, topo.CDP, ifaces, func(n cdpNeighbor) (string, string, bool) { return reg.resolveCDP(n, at) })
 	}
 	if !partial && p.entitySource != nil {
-		previous := buildObservation(self, topo, previousVersionRoutes, ifaces, addrs, resolveNeighbor)
+		previous := buildObservation(self, topo, previousVersionRoutes, ifaces, addrs, resolve)
 		p.entitySource.retirePreviousVersionRoutes(deviceID, previous, obs)
 	}
 	if p.entitySource != nil {

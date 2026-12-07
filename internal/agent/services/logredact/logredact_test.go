@@ -162,3 +162,11 @@ func TestStringMasksTheFragmentOfAPathOnlyToken(t *testing.T) {
 		})
 	}
 }
+
+func TestStringMasksAShortWordSecretAfterAGenericKey(t *testing.T) {
+	for _, in := range []string{"key: hunter", "license: hunter", "session: hunter", "key=hunter"} {
+		if got := String(in); strings.Contains(got, "hunter") {
+			t.Errorf("String(%q) = %q, the value is in clear", in, got)
+		}
+	}
+}

@@ -530,7 +530,8 @@ Two rules to know:
 
 - **Identity keys cannot be redacted.** Keys that identify an entity
   (`host.id`, `service.instance.id`, `container.id`,
-  `network.device.id`, `db.instance.id`, `vmid`) are refused at config
+  `network.device.id`, `db.instance.id`, `toise.vmid`, `toise.mac`, and
+  `vmid`, the Hyper-V key before 0.7.3) are refused at config
   load with an error — removing an entity's identity would destroy the
   entity, not protect it. Any other key is accepted.
 - **Trade-off on `hw.serial_number`.** The hardware serial is the

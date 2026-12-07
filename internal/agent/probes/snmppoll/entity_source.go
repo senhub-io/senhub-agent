@@ -46,18 +46,19 @@ const (
 	idKeyRouteDestination      = "route.destination"
 	idKeyInterfaceName         = "network.interface.name"
 	idKeyNetworkAddress        = "network.address"
-	idKeyNeighborMAC           = "mac"
+	idKeyNeighborMAC           = "toise.mac"
 	attrNextHopIP              = "next_hop.ip"
 	attrRouteMetric            = "metric"
-	// oper_state is a Toise state-key (closed set, underscore spelling): a change
-	// fires entity.state_changed. The old dotted "oper.state" was silently
-	// demoted to an ordinary attribute — see Toise #87 / the SNMP lot fix.
-	attrOperState          = "oper_state"
-	attrSpeed              = "speed"
-	attrMac                = "mac"
-	attrMtu                = "mtu"
+	// network.interface.operational_state is a Toise state-key (closed set): a
+	// change fires entity.state_changed. Toise 0.27.0 reads it and its earlier
+	// spelling oper_state as the same key (d586); a key Toise does not know as
+	// a state key is demoted to an ordinary attribute (Toise #87).
+	attrOperState          = "network.interface.operational_state"
+	attrSpeed              = "network.interface.bandwidth"
+	attrMac                = "network.interface.physical_address"
+	attrMtu                = "network.interface.mtu"
 	attrIfType             = "interface.type"
-	attrDuplex             = "duplex"
+	attrDuplex             = "toise.duplex"
 	relConnectedTo         = "connected_to"
 	relHasRoute            = "has_route"
 	relHasInterface        = "has_interface"
@@ -67,8 +68,8 @@ const (
 	relRunsOn              = "runs_on"
 	relNeighborOf          = "neighbor_of"
 	relResolvesTo          = "resolves_to"
-	attrBasis              = "basis"
-	attrConfidence         = "confidence"
+	attrBasis              = "toise.relationship.basis"
+	attrConfidence         = "toise.relationship.confidence"
 	attrNeighborAddresses  = "network.neighbor.addresses"
 	attrNeighborsTruncated = "senhub.neighbors.truncated"
 	attrNeighborsLimit     = "senhub.neighbors.limit"
@@ -235,6 +236,9 @@ type snmpEntitySource struct {
 	// persistWarnLogged keeps the ambiguous-id persistence failure to one
 	// warning per source.
 	persistWarnLogged atomic.Bool
+	// loadWarnLogged keeps the ambiguous-id read failure to one warning per
+	// source.
+	loadWarnLogged atomic.Bool
 	// cdpUnresolved is how many CDP neighbours the last sweep left unlinked.
 	cdpUnresolved atomic.Int64
 	// walkFailures counts failed topology walks per table.
@@ -429,7 +433,7 @@ func (s *snmpEntitySource) observeSingle() (entity.Observation, bool) {
 		stampObservedAt(&obs, lastSweep)
 	}
 	if s.registry != nil && res.deviceID != "" {
-		s.registry.recordPublished(res.deviceID, net.JoinHostPort(s.cfg.Target, strconv.Itoa(int(s.cfg.Port))))
+		s.registry.recordPublished(res.deviceID, net.JoinHostPort(s.cfg.Target, strconv.Itoa(int(s.cfg.Port))), now)
 	}
 	return obs, true
 }
@@ -516,18 +520,22 @@ func (s *snmpEntitySource) getDiscoveryObservation() entity.Observation {
 // that advertise a chassis MAC no polled device has registered.
 func (s *snmpEntitySource) build(res sweepResult, now time.Time) (entity.Observation, int) {
 	unresolved := 0
-	resolveNeighbor := func(n deviceIdentity) string {
-		if s.registry != nil {
-			if canon, ok := s.registry.canonicalFor(n, now); ok {
-				return canon
-			}
-			if len(n.ChassisMAC) > 0 {
+	resolve := func(n deviceIdentity, remotePort string) (string, string, bool) {
+		if s.registry == nil {
+			return "", "", false
+		}
+		id, ifName, ok := s.registry.resolveLLDP(n, remotePort, now)
+		if !ok {
+			// Count only an unknown device advertising a chassis MAC — a
+			// missing port on a known device is not an unresolved neighbour.
+			if _, known := s.registry.canonicalFor(n, now); !known && len(n.ChassisMAC) > 0 {
 				unresolved++
 			}
+			return "", "", false
 		}
-		return resolveDeviceID(n)
+		return id, ifName, true
 	}
-	obs := buildObservationAs(res.deviceID, res.self, res.topo, res.routes, res.ifaces, res.addrs, resolveNeighbor)
+	obs := buildObservationAs(res.deviceID, res.self, res.topo, res.routes, res.ifaces, res.addrs, resolve)
 	s.appendCDP(&obs, res.deviceID, res.topo.CDP, res.ifaces, now)
 	s.dropOwnInterfaceAddressBindings(&obs, res)
 	dropLinksToDownPorts(&obs, s.registry, now)
@@ -1343,19 +1351,21 @@ func asString(v any) string {
 //   - connected_to — bare port-to-port link adjacency from LLDP (supersedes the
 //     legacy adjacent_to / forwards_to device-to-device edges, now retired).
 //
-// resolveNeighbor maps a discovered neighbour's identity to a network.device id.
-// In production it consults the shared polled-device registry first (so a
-// neighbour reconciles to the canonical id of the same device polled elsewhere)
-// and falls back to resolveDeviceID; tests pass resolveDeviceID directly.
+// resolve maps a discovered neighbour and its advertised remote port to a
+// network.device id and the interface name that device publishes for the
+// port; ok=false when no edge can be asserted. In production it consults the
+// shared polled-device registry (so a neighbour reconciles to the canonical
+// id of the same device polled elsewhere, and the port name to its IF-MIB
+// ifName); tests pass exactLLDPResolver.
 //
 // Returns empty when the device cannot be identified (no usable id rung).
-func buildObservation(self deviceIdentity, topo lldpTopology, routes []routeRow, ifaces []ifaceRow, addrs []ipAddr, resolveNeighbor func(deviceIdentity) string) entity.Observation {
-	return buildObservationAs(selfDeviceID(self), self, topo, routes, ifaces, addrs, resolveNeighbor)
+func buildObservation(self deviceIdentity, topo lldpTopology, routes []routeRow, ifaces []ifaceRow, addrs []ipAddr, resolve lldpResolver) entity.Observation {
+	return buildObservationAs(selfDeviceID(self), self, topo, routes, ifaces, addrs, resolve)
 }
 
 // buildObservationAs is buildObservation with the device's own id given, so
 // the subtree an earlier id owned can be rebuilt from today's sweep.
-func buildObservationAs(selfID string, self deviceIdentity, topo lldpTopology, routes []routeRow, ifaces []ifaceRow, addrs []ipAddr, resolveNeighbor func(deviceIdentity) string) entity.Observation {
+func buildObservationAs(selfID string, self deviceIdentity, topo lldpTopology, routes []routeRow, ifaces []ifaceRow, addrs []ipAddr, resolve lldpResolver) entity.Observation {
 	if selfID == "" {
 		return entity.Observation{}
 	}
@@ -1384,19 +1394,6 @@ func buildObservationAs(selfID string, self deviceIdentity, topo lldpTopology, r
 			Type:     relMonitors,
 			FromType: entityTypeServiceInstance, FromID: map[string]any{idKeyServiceInstanceID: agentID},
 			ToType: entityTypeNetworkDevice, ToID: deviceKey(selfID),
-		})
-	}
-
-	// same_as — the polled device keyed by serial (or another rung above the
-	// MAC) is also the device its LLDP neighbours name by chassis MAC: an agent
-	// polling a neighbour resolves this device as mac:<chassis MAC> and its
-	// connected_to edges otherwise target an entity nothing else names.
-	if alias := chassisMACAlias(selfID, self); alias != "" {
-		obs.Relations = append(obs.Relations, entity.Relation{
-			Type:     entity.RelSameAs,
-			FromType: entityTypeNetworkDevice, FromID: deviceKey(selfID),
-			ToType: entityTypeNetworkDevice, ToID: deviceKey(alias),
-			Attributes: map[string]any{"confidence": 1.0, "basis": "lldp_chassis"},
 		})
 	}
 
@@ -1469,44 +1466,9 @@ func buildObservationAs(selfID string, self deviceIdentity, topo lldpTopology, r
 	}
 
 	// connected_to — bare port-to-port link adjacency (supersedes adjacent_to).
-	// Both endpoints are network.interface entities; the local one was emitted
-	// above, the remote one by the neighbour's own poll. The neighbour device
-	// is not built here: no relation targets a device, so the anti-orphan
-	// guard dropped it on every cycle with a warning, and where the neighbour
-	// is also polled its thin copy competed with the full one under the same
-	// key. The link is skipped when either port cannot be named by exact
-	// identity (no phantom port — point 7): an unnamed local port, an
-	// unresolvable neighbour, or a MAC-only remote port.
-	// The device seen through its own LLDP table resolves by its LLDP chassis
-	// MAC, which may differ from the SNMP identity MAC it is keyed by.
-	selfLLDPID := resolveDeviceID(deviceIdentity{ChassisMAC: self.ChassisMAC})
-	for _, n := range topo.Neighbors {
-		nID := resolveNeighbor(neighborIdentity(n))
-		if nID == "" || nID == selfID || (selfLLDPID != "" && nID == selfLLDPID) {
-			continue
-		}
-
-		localIf := ifIndexName[n.LocalPortNum]
-		if localIf == "" {
-			localIf = topo.Local.Ports[n.LocalPortNum]
-		}
-		remoteIf := namedPortID(n.PortIdSubtype, n.PortId)
-		if localIf == "" || remoteIf == "" {
-			continue
-		}
-		// A device can keep a neighbour in its LLDP table until the entry's
-		// TTL runs out after the link went down; a port that is not up
-		// carries no link, so the adjacency is not asserted. An unread
-		// status keeps the link.
-		if st, ok := ifOperByName[localIf]; ok && st != ifOperUp {
-			continue
-		}
-		obs.Relations = append(obs.Relations, entity.Relation{
-			Type:     relConnectedTo,
-			FromType: entityTypeNetworkInterface, FromID: interfacePortKey(selfID, localIf),
-			ToType: entityTypeNetworkInterface, ToID: interfacePortKey(nID, remoteIf),
-		})
-	}
+	// An edge is asserted only toward a port the registry knows under its own
+	// device's poll; anything else becomes a network.neighbor (lldp_links.go).
+	appendLLDPLinks(&obs, selfID, self, topo, ifIndexName, ifOperByName, resolve)
 
 	// network.address — the device's interface IPs as entities, bound to their
 	// interface. The SAME network.address {ip} node is referenced by a host's
@@ -1767,7 +1729,9 @@ func (s *snmpEntitySource) appendResolvesNeighbors(obs entity.Observation, res s
 			scope = entity.ScopeSNMPFDB
 		}
 
-		obs.Entities = append(obs.Entities, entity.Entity{
+		// Replace in place when LLDP already emitted the same neighbour id:
+		// the FDB/ARP copy is richer and the observation holds no duplicates.
+		upsertNeighborEntity(&obs, entity.Entity{
 			Type:           entityTypeNetworkNeighbor,
 			ID:             id,
 			Scope:          scope,
@@ -1777,13 +1741,16 @@ func (s *snmpEntitySource) appendResolvesNeighbors(obs entity.Observation, res s
 		})
 
 		for _, port := range ports {
-			obs.Relations = append(obs.Relations, entity.Relation{
+			rel := entity.Relation{
 				Type:     relNeighborOf,
 				FromType: entityTypeNetworkNeighbor,
 				FromID:   id,
 				ToType:   entityTypeNetworkInterface,
 				ToID:     interfacePortKey(res.deviceID, port),
-			})
+			}
+			if !hasRelation(&obs, rel) {
+				obs.Relations = append(obs.Relations, rel)
+			}
 		}
 
 		if target := resolutions[mac]; target != nil {
@@ -1997,11 +1964,14 @@ func (s *snmpEntitySource) appendHostNICNeighbors(obs entity.Observation, res sw
 	for _, mac := range macs {
 		entries := groups[mac]
 		id := map[string]any{idKeyNetworkDevice: res.deviceID, idKeyNeighborMAC: mac}
-		obs.Entities = append(obs.Entities, entity.Entity{
-			Type:  entityTypeNetworkNeighbor,
-			ID:    id,
-			Scope: entity.ScopeSNMPIFMIB,
-		})
+		// The same neighbour may already come from LLDP or the FDB; one entity per id.
+		if indexOfEntity(obs.Entities, entityTypeNetworkNeighbor, id) < 0 {
+			obs.Entities = append(obs.Entities, entity.Entity{
+				Type:  entityTypeNetworkNeighbor,
+				ID:    id,
+				Scope: entity.ScopeSNMPIFMIB,
+			})
+		}
 
 		seenNeighborOf := map[string]bool{}
 		seenResolves := map[string]bool{}
@@ -2106,9 +2076,9 @@ func selfAttrs(self deviceIdentity) map[string]any {
 			attrs[k] = v
 		}
 	}
-	add("sys.name", self.SysName)
+	add("toise.sys.name", self.SysName)
 	add(attrSysDescr, self.SysDescr)
-	add("device.role", deviceRole(self.Services))
+	add("senhub.device.role", deviceRole(self.Services))
 	// hw.vendor is the short IANA enterprise name; the ENTITY-MIB
 	// manufacturer string is only a fallback (toise contract, ent#798).
 	// Some numbers name the SNMP agent software, not who built the
@@ -2346,6 +2316,10 @@ func (s *snmpEntitySource) claimDeviceID(id string, self deviceIdentity, now tim
 			s.moduleLogger.Warn().Err(err).Str("target", s.cfg.Target).
 				Msg("could not persist the ambiguous device id file")
 		}
+		if err := s.registry.loadErrOnce(); err != nil && s.loadWarnLogged.CompareAndSwap(false, true) {
+			s.moduleLogger.Warn().Err(err).Str("target", s.cfg.Target).
+				Msg("could not read the ambiguous device id file; ids two devices shared may be reused")
+		}
 		if !collided {
 			return id
 		}
@@ -2426,23 +2400,6 @@ func engineIDMAC(e []byte) ([]byte, bool) {
 	default:
 		return nil, false
 	}
-}
-
-// chassisMACAlias is the mac: id the device's LLDP neighbours resolve it to,
-// when that differs from the id it is keyed by here; "" when the device is
-// already keyed by its chassis MAC or advertises no usable one.
-func chassisMACAlias(selfID string, self deviceIdentity) string {
-	if !usableChassisMAC(self.ChassisMAC) {
-		return ""
-	}
-	// Built by the same function the neighbour side uses, so the two keys
-	// cannot drift apart. The SNMP identity MAC usually equals the LLDP
-	// chassis MAC; when it does not, the neighbours' key is the alias.
-	alias := resolveDeviceID(deviceIdentity{ChassisMAC: self.ChassisMAC})
-	if alias == selfID {
-		return ""
-	}
-	return alias
 }
 
 // appendCDP draws the links the CDP cache gives and records how many
