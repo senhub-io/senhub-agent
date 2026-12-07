@@ -40,13 +40,13 @@ func EnsureServiceRecovery(log *logger.ModuleLogger) {
 		log.Warn().Err(err).Msg("Cannot connect to the service manager; the restart policy was not checked")
 		return
 	}
-	defer m.Disconnect()
+	defer func() { _ = m.Disconnect() }()
 	s, err := m.OpenService(recoveryServiceName)
 	if err != nil {
 		log.Debug().Err(err).Msg("Service senhub-agent is not installed; the restart policy was not checked")
 		return
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 
 	actions, err := s.RecoveryActions()
 	if err != nil {

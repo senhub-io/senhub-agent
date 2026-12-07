@@ -35,7 +35,7 @@ func msiProductVersion(path string) (string, error) {
 	if ret, _, _ := procMsiOpenDatabaseW.Call(uintptr(unsafe.Pointer(p)), 0, uintptr(unsafe.Pointer(&hDb))); ret != 0 {
 		return "", fmt.Errorf("MsiOpenDatabaseW failed with code %d", ret)
 	}
-	defer procMsiCloseHandle.Call(hDb)
+	defer func() { _, _, _ = procMsiCloseHandle.Call(hDb) }()
 
 	query, err := windows.UTF16PtrFromString("SELECT `Value` FROM `Property` WHERE `Property`='ProductVersion'")
 	if err != nil {
@@ -46,8 +46,8 @@ func msiProductVersion(path string) (string, error) {
 	if ret, _, _ := procMsiDatabaseOpenViewW.Call(hDb, uintptr(unsafe.Pointer(query)), uintptr(unsafe.Pointer(&hView))); ret != 0 {
 		return "", fmt.Errorf("MsiDatabaseOpenViewW failed with code %d", ret)
 	}
-	defer procMsiCloseHandle.Call(hView)
-	defer procMsiViewClose.Call(hView)
+	defer func() { _, _, _ = procMsiCloseHandle.Call(hView) }()
+	defer func() { _, _, _ = procMsiViewClose.Call(hView) }()
 
 	if ret, _, _ := procMsiViewExecute.Call(hView, 0); ret != 0 {
 		return "", fmt.Errorf("MsiViewExecute failed with code %d", ret)
@@ -60,7 +60,7 @@ func msiProductVersion(path string) (string, error) {
 		}
 		return "", fmt.Errorf("MsiViewFetch failed with code %d", ret)
 	}
-	defer procMsiCloseHandle.Call(hRec)
+	defer func() { _, _, _ = procMsiCloseHandle.Call(hRec) }()
 
 	size := uint32(64)
 	for {

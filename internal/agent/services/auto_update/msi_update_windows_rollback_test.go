@@ -159,6 +159,7 @@ func TestLaunchMsiRollback_StagesAndVerifies(t *testing.T) {
 
 			au := newSigningTestUpdater(t, srv)
 			au.stateDir = t.TempDir()
+			au.configSource = newMockConfiguration("", `{"agent":{"registry_url":"`+srv.URL+`"}}`)
 			au.readMsiVersion = func(string) (string, error) { return "0.7.1", nil }
 			var gotPath string
 			au.launchRollback = func(msiPath, _ string) error {
@@ -184,6 +185,9 @@ func TestLaunchMsiRollback_StagesAndVerifies(t *testing.T) {
 			}
 			if gotPath != "" {
 				t.Error("launchRollback was called for a tampered MSI")
+			}
+			if !strings.Contains(err.Error(), "signature") {
+				t.Errorf("tampered MSI refused for another reason: %v", err)
 			}
 		})
 	}

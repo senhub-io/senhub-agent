@@ -262,7 +262,13 @@ func (a *autoUpdate) launchMsiRollback(version string) error {
 		a.logger.Info().Str("version", version).Msg("Dry run: skipping MSI rollback")
 		return nil
 	}
-	msiURL, err := a.GetMsiUrl("", version)
+	// Same registry as the update that is being undone: a host pointed at
+	// its own registry must not fetch the previous MSI from the default one.
+	registry := ""
+	if a.configSource != nil {
+		registry = a.configSource.GetConfiguration().Agent.RegistryUrl
+	}
+	msiURL, err := a.GetMsiUrl(registry, version)
 	if err != nil {
 		return fmt.Errorf("generating the MSI URL for the rollback to %s: %w", version, err)
 	}
