@@ -18,13 +18,15 @@ import (
 // a clear message on platforms without systemd-journald.
 type journalReader struct{}
 
-func newJournalReader(_ LinuxLogsProbeConfig, _ *logger.ModuleLogger, _ string, _ []string, _ *atomic.Uint64) (*journalReader, error) {
+func newJournalReader(_ LinuxLogsProbeConfig, _ *logger.ModuleLogger, _ string, _ []string, _ *atomic.Uint64, _ *cursorStore) (*journalReader, error) {
 	return nil, fmt.Errorf("linux_logs probe is not supported on %s (requires systemd-journald)", runtime.GOOS)
 }
 
 func (*journalReader) stop(context.Context) error { return nil }
 
 func (*journalReader) healthErr() error { return nil }
+
+func (*journalReader) rejectedCursor() bool { return false }
 
 // The following exist only so the cross-platform supervisor compiles on
 // non-Linux. newJournalReader always errors here, so a stub reader is never

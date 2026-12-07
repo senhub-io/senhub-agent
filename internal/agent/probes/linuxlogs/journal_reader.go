@@ -35,6 +35,7 @@ type journalEntry struct {
 	Comm             string `json:"_COMM"`
 	Transport        string `json:"_TRANSPORT"`
 	RealtimeUS       string `json:"__REALTIME_TIMESTAMP"`
+	Cursor           string `json:"__CURSOR"`
 }
 
 // parseEntry maps a decoded journal entry to our agent-internal
@@ -111,7 +112,10 @@ func parseRealtime(s string) time.Time {
 // One malformed line is logged and skipped — the journal produces a
 // lot of records and a single garbled line should not bring down the
 // whole stream.
-func drainReader(r *bufio.Reader, log *logger.ModuleLogger, probeName string, logTargets []string, emitted *atomic.Uint64) {
+//
+// onEntry receives the cursor of every decoded entry, published or not:
+// an entry without a message still moves the journal position on.
+func drainReader(r *bufio.Reader, log *logger.ModuleLogger, probeName string, logTargets []string, emitted *atomic.Uint64, onEntry func(cursor string)) {
 	for {
 		line, err := r.ReadString('\n')
 		if line != "" {
@@ -120,12 +124,17 @@ func drainReader(r *bufio.Reader, log *logger.ModuleLogger, probeName string, lo
 			if jerr := json.Unmarshal([]byte(line), &entry); jerr != nil {
 				log.Debug().Err(jerr).Str("line", truncate(line, 200)).
 					Msg("journalctl emitted unparseable line; skipping")
-			} else if entry.Message != "" {
-				rec := parseEntry(entry, probeName)
-				rec.TargetStrategies = logTargets
-				agentstate.PublishLog(rec)
-				if emitted != nil {
-					emitted.Add(1)
+			} else {
+				if entry.Message != "" {
+					rec := parseEntry(entry, probeName)
+					rec.TargetStrategies = logTargets
+					agentstate.PublishLog(rec)
+					if emitted != nil {
+						emitted.Add(1)
+					}
+				}
+				if onEntry != nil && entry.Cursor != "" {
+					onEntry(entry.Cursor)
 				}
 			}
 		}
@@ -150,9 +159,14 @@ func truncate(s string, n int) string {
 // buildJournalctlArgs assembles the command-line for `journalctl`.
 // Pulled out as a pure function for testability — start/stop logic
 // lives in the OS-specific files.
-func buildJournalctlArgs(cfg LinuxLogsProbeConfig) []string {
+//
+// A saved cursor wins over include_boot: the reader resumes right after
+// the last entry it handled before the stop.
+func buildJournalctlArgs(cfg LinuxLogsProbeConfig, cursor string) []string {
 	args := []string{"--output=json", "--no-pager", "--follow"}
-	if !cfg.IncludeBoot {
+	if cursor != "" {
+		args = append(args, "--after-cursor="+cursor)
+	} else if !cfg.IncludeBoot {
 		args = append(args, "--since=now")
 	}
 	if cfg.Priority >= 0 && cfg.Priority <= 7 {

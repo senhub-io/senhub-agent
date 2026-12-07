@@ -82,7 +82,7 @@ func TestParseConfig_AcceptsIntPriority(t *testing.T) {
 }
 
 func TestBuildJournalctlArgs_DefaultsSinceNow(t *testing.T) {
-	args := buildJournalctlArgs(LinuxLogsProbeConfig{Priority: DefaultPriority})
+	args := buildJournalctlArgs(LinuxLogsProbeConfig{Priority: DefaultPriority}, "")
 
 	requires := []string{"--output=json", "--no-pager", "--follow", "--since=now", "--priority=7"}
 	for _, want := range requires {
@@ -93,7 +93,7 @@ func TestBuildJournalctlArgs_DefaultsSinceNow(t *testing.T) {
 }
 
 func TestBuildJournalctlArgs_OmitsSinceWhenIncludeBoot(t *testing.T) {
-	args := buildJournalctlArgs(LinuxLogsProbeConfig{Priority: DefaultPriority, IncludeBoot: true})
+	args := buildJournalctlArgs(LinuxLogsProbeConfig{Priority: DefaultPriority, IncludeBoot: true}, "")
 	if contains(args, "--since=now") {
 		t.Errorf("--since=now leaked when IncludeBoot=true: %v", args)
 	}
@@ -104,7 +104,7 @@ func TestBuildJournalctlArgs_FiltersAndPriority(t *testing.T) {
 		Priority:    3,
 		Units:       []string{"ssh.service"},
 		Identifiers: []string{"kernel"},
-	})
+	}, "")
 	for _, want := range []string{"--unit=ssh.service", "--identifier=kernel", "--priority=3"} {
 		if !contains(args, want) {
 			t.Errorf("missing %q: %v", want, args)
@@ -184,7 +184,7 @@ not json at all
 `
 	r := bufioReaderFromString(input)
 	var emitted atomic.Uint64
-	drainReader(r, testLogger(), "linux-logs-test", nil, &emitted)
+	drainReader(r, testLogger(), "linux-logs-test", nil, &emitted, nil)
 
 	// Drain everything that was published.
 	deadline := time.After(2 * time.Second)

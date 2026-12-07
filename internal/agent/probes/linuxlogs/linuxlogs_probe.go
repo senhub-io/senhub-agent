@@ -19,6 +19,7 @@ package linuxlogs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -27,6 +28,7 @@ import (
 	"senhub-agent.go/internal/agent/probes/types"
 	"senhub-agent.go/internal/agent/services/configuration"
 	"senhub-agent.go/internal/agent/services/data_store"
+	"senhub-agent.go/internal/agent/services/instanceid"
 	"senhub-agent.go/internal/agent/services/logger"
 )
 
@@ -105,6 +107,8 @@ type LinuxLogsProbe struct {
 	// probe's lifetime, surviving journalctl respawns (the counter lives
 	// on the probe, not the reader). Surfaced through Collect as the
 	// conduit's throughput self-metric (#701).
+	cursors *cursorStore
+
 	emitted atomic.Uint64
 }
 
@@ -231,7 +235,15 @@ func (p *LinuxLogsProbe) OnStart(quitChannel chan struct{}) error {
 		Bool("include_boot", p.config.IncludeBoot).
 		Msg("Starting linux_logs probe")
 
-	reader, err := newJournalReader(p.config, p.moduleLogger, p.GetName(), p.LogTargets(), &p.emitted)
+	p.cursors = newCursorStore(instanceid.OwnStateDir(), p.GetName())
+	if cursor := p.cursors.load(p.moduleLogger); cursor != "" {
+		p.moduleLogger.Info().
+			Str("cursor", cursor).
+			Msg("Resuming the journal after the last entry read before the stop")
+	}
+	go p.saveCursorsLoop(quitChannel)
+
+	reader, err := newJournalReader(p.config, p.moduleLogger, p.GetName(), p.LogTargets(), &p.emitted, p.cursors)
 	if err != nil {
 		return fmt.Errorf("start journal reader: %w", err)
 	}
@@ -256,6 +268,7 @@ func (p *LinuxLogsProbe) supervise(quitChannel chan struct{}) {
 		case <-quitChannel:
 			p.moduleLogger.Info().Msg("Quit signal received; stopping journal reader")
 			_ = reader.stop(context.Background())
+			p.flushCursors()
 			return
 		case <-reader.waitCh():
 		}
@@ -268,6 +281,14 @@ func (p *LinuxLogsProbe) supervise(quitChannel chan struct{}) {
 
 		// Isolated death after a healthy run resets the backoff; a fast
 		// crash-loop keeps the grown backoff.
+		if reader.rejectedCursor() {
+			p.moduleLogger.Warn().
+				Msg("journalctl refused the saved journal position; resuming from now, entries written while the agent was stopped are not collected")
+			if err := p.cursors.reset(); err != nil {
+				p.moduleLogger.Warn().Err(err).Msg("cannot remove the refused journal position")
+			}
+		}
+
 		if reader.uptime() >= journalHealthyUptime {
 			backoff = journalRestartBackoffMin
 		}
@@ -297,7 +318,7 @@ func (p *LinuxLogsProbe) respawn(quitChannel chan struct{}, dead *journalReader,
 		case <-time.After(*backoff):
 		}
 
-		reader, err := newJournalReader(p.config, p.moduleLogger, p.GetName(), p.LogTargets(), &p.emitted)
+		reader, err := newJournalReader(p.config, p.moduleLogger, p.GetName(), p.LogTargets(), &p.emitted, p.cursors)
 		if err != nil {
 			p.moduleLogger.Error().
 				Err(err).
@@ -321,7 +342,13 @@ func (p *LinuxLogsProbe) OnShutdown(ctx context.Context) error {
 	if reader == nil {
 		return nil
 	}
-	return reader.stop(ctx)
+	err := reader.stop(ctx)
+	// Saved after the reader has drained, so the position is that of the
+	// last entry actually handed to the outputs.
+	if ferr := p.cursors.flush(); ferr != nil {
+		err = errors.Join(err, ferr)
+	}
+	return err
 }
 
 // String formats the probe for log statements.

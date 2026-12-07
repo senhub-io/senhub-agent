@@ -34,6 +34,12 @@ type journalReader struct {
 	tracker   *exitTracker
 	startedAt time.Time
 
+	// startCursor is the position this reader resumed from, and entries
+	// counts what it decoded: together they tell a refused cursor apart
+	// from an ordinary death.
+	startCursor string
+	entries     atomic.Uint64
+
 	wg     sync.WaitGroup
 	stopMu sync.Mutex
 	done   bool
@@ -43,8 +49,9 @@ type journalReader struct {
 // starts a goroutine draining its stdout. Returns immediately — the
 // subprocess is asynchronous; failures arrive via the drain
 // goroutine's logging.
-func newJournalReader(cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probeName string, logTargets []string, emitted *atomic.Uint64) (*journalReader, error) {
-	args := buildJournalctlArgs(cfg)
+func newJournalReader(cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probeName string, logTargets []string, emitted *atomic.Uint64, cursors *cursorStore) (*journalReader, error) {
+	startCursor := cursors.current()
+	args := buildJournalctlArgs(cfg, startCursor)
 	cmd := exec.Command("journalctl", args...)
 	// Detach the subprocess from our process group so its stdin is
 	// completely closed and signals reach only it (not back to us
@@ -70,19 +77,23 @@ func newJournalReader(cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probeN
 	}
 
 	r := &journalReader{
-		cmd:       cmd,
-		stdout:    stdout,
-		probeName: probeName,
-		log:       log,
-		emitted:   emitted,
-		tracker:   newExitTracker(),
-		startedAt: time.Now(),
+		cmd:         cmd,
+		stdout:      stdout,
+		probeName:   probeName,
+		log:         log,
+		emitted:     emitted,
+		tracker:     newExitTracker(),
+		startedAt:   time.Now(),
+		startCursor: startCursor,
 	}
 
 	r.wg.Add(2)
 	go func() {
 		defer r.wg.Done()
-		drainReader(bufio.NewReader(stdout), log, probeName, logTargets, emitted)
+		drainReader(bufio.NewReader(stdout), log, probeName, logTargets, emitted, func(cursor string) {
+			r.entries.Add(1)
+			cursors.note(cursor)
+		})
 	}()
 	go func() {
 		defer r.wg.Done()
@@ -190,6 +201,15 @@ func (r *journalReader) exitedUnexpectedly() bool { return r.tracker.exitedUnexp
 // uptime is how long the subprocess has been (or was) running. The supervisor
 // uses it to distinguish an isolated death from a fast crash-loop.
 func (r *journalReader) uptime() time.Duration { return time.Since(r.startedAt) }
+
+// rejectedCursor reports whether journalctl died at once, before reading
+// anything, after being started from a saved position: a malformed cursor
+// makes it exit immediately. A later death on a quiet journal is an
+// ordinary one and keeps the position.
+func (r *journalReader) rejectedCursor() bool {
+	return r.startCursor != "" && r.tracker.exitedUnexpectedly() && r.entries.Load() == 0 &&
+		r.uptime() < cursorRefusalWindow
+}
 
 // healthErr reports the reader unhealthy when the journalctl subprocess
 // died without a stop() request. Collect() surfaces this so an operator
