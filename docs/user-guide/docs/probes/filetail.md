@@ -122,7 +122,10 @@ that pauses, or set `0` to wait for the next message as before:
 ```
 
 A record that would pass `max_bytes_per_line` is sent as it stands and
-the line that did not fit starts the next one; no line is dropped.
+the line that did not fit starts the next one; no line is dropped. This
+covers folding only: one physical line longer than `max_bytes_per_line`
+is cut to that size, its end is lost, and nothing marks or counts the
+cut.
 
 ### Structured parsing
 
