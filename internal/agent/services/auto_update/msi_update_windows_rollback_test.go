@@ -133,7 +133,7 @@ func TestLaunchMsiRollback_StagesAndVerifies(t *testing.T) {
 		wantLaunch bool
 	}{
 		{name: "signed", wantLaunch: true},
-		{name: "tampered"},
+		{name: "tampered", tampered: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			priv := withSigningKey(t)
