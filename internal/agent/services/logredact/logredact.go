@@ -59,6 +59,12 @@ var httpAuthSchemePattern = regexp.MustCompile(`(?i)\b(Bearer|Basic)(\s+)([^\s]+
 // `authorized` stay untouched.
 var genericCredentialPairPattern = regexp.MustCompile(`([^\s=:;&'"]+)(\s*[=:]\s*)('[^']*'|"[^"]*"|[^\s;&'"#]+)`)
 
+// pathCredentialPairPattern matches a credential pair that starts right after a
+// '/' or a percent-encoded space (%20) inside a URL path or path-like text, so
+// a pair like /token: hunter is matched on its own instead of being swallowed by
+// genericCredentialPairPattern as part of the URL prefix.
+var pathCredentialPairPattern = regexp.MustCompile(`(/|%20)([A-Za-z0-9_.\-]+)((?:\s|%20)*[=:](?:\s|%20)*)([^\s;&'"#/?\\]+)`)
+
 // jwtPattern matches a JSON Web Token.
 var jwtPattern = regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*`)
 
@@ -224,6 +230,13 @@ func Redact(s string, count func(rule string)) string {
 			return m
 		}
 		return parts[1] + parts[2] + "***"
+	})
+	counted(RuleCredentialParam, pathCredentialPairPattern, func(m string) string {
+		parts := pathCredentialPairPattern.FindStringSubmatch(m)
+		if len(parts) != 5 || !isSensitivePairKey(parts[2]) || parts[4] == "***" {
+			return m
+		}
+		return parts[1] + parts[2] + parts[3] + "***"
 	})
 	counted(RuleCredentialParam, genericCredentialPairPattern, func(m string) string {
 		parts := genericCredentialPairPattern.FindStringSubmatch(m)
