@@ -94,6 +94,8 @@ func TestSetPausedPublishesSettingImmediately(t *testing.T) {
 }
 
 func TestPublishSettingWithoutConfigSource(t *testing.T) {
+	// Another test may have published a setting before this one runs.
+	agentstate.ResetUpdateSettingForTest()
 	t.Cleanup(agentstate.ResetUpdateSettingForTest)
 
 	a := &autoUpdate{}

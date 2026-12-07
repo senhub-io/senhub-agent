@@ -53,8 +53,16 @@ identical to records produced by the `syslog` and `event` probes
 
 Each `units` entry becomes a `--unit=` filter and each `identifiers` entry a
 `--identifier=` filter on the journalctl command line, so several entries
-widen the selection. Without `include_boot`, the stream starts at the
-moment the probe starts (`--since=now`).
+widen the selection.
+
+The probe saves its journal position in the agent state directory and, at
+the next start, resumes right after the last entry it read
+(`--after-cursor`): lines written while the agent was stopped, including
+those of a host shutdown on a persistent journal, are collected after the
+restart. Only at the very first start, with no saved position, does the
+stream start at the moment the probe starts (`--since=now`), or at the
+current boot with `include_boot`. If journalctl refuses the saved
+position, the probe resumes from now and logs a warning.
 
 Examples:
 
