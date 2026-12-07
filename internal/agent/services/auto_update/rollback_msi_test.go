@@ -222,10 +222,10 @@ func TestMsiRollback_NonMsiKeepsBinarySwap(t *testing.T) {
 	binary := filepath.Join(dir, "agent")
 	stateDir := t.TempDir()
 	now := time.Now()
-	if err := os.WriteFile(binary, []byte("new"), 0o755); err != nil {
+	if err := os.WriteFile(binary, []byte("new"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(binary+".previous", []byte("old"), 0o755); err != nil {
+	if err := os.WriteFile(binary+".previous", []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	env := newTestRollbackEnv(t, osRollbackFS{}, binary, stateDir, "0.7.2", true, func() time.Time { return now })
@@ -239,7 +239,7 @@ func TestMsiRollback_NonMsiKeepsBinarySwap(t *testing.T) {
 	if act := env.boot(); act != bootRolledBack {
 		t.Fatalf("boot action = %v, want bootRolledBack", act)
 	}
-	data, err := os.ReadFile(binary)
+	data, err := os.ReadFile(filepath.Clean(binary))
 	if err != nil {
 		t.Fatal(err)
 	}

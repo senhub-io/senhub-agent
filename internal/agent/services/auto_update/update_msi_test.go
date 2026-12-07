@@ -15,9 +15,9 @@ func withMsiManaged(t *testing.T, on bool) {
 	t.Cleanup(func() { msiManaged = old })
 }
 
-func rejectedCount(t *testing.T, reason string) int64 {
+func rejectedCount(t *testing.T, reason string) uint64 {
 	t.Helper()
-	return int64(agentstate.GetUpdateRejectedByReason()[reason])
+	return agentstate.GetUpdateRejectedByReason()[reason]
 }
 
 func newMsiPeriodicUpdater(t *testing.T) (*autoUpdate, *registryFake, *bool) {
