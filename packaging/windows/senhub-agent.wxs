@@ -87,12 +87,14 @@
       newer than 0.5.6, so its host refused every later MSI with "a newer
       version is already installed". The callers strip the pre-release
       suffix, so a beta and its final share X.Y.Z, and
-      AllowSameVersionUpgrades lets the final replace the beta. A lower
-      version is still refused.
+      AllowSameVersionUpgrades lets the final replace the beta.
+      AllowDowngrades lets the agent roll a failed update back by
+      installing the previous MSI over the newer one; the configuration
+      under %ProgramData%\SenHub is kept, as in any upgrade.
     -->
     <MajorUpgrade
         AllowSameVersionUpgrades="yes"
-        DowngradeErrorMessage="A newer version of [ProductName] is already installed."
+        AllowDowngrades="yes"
         Schedule="afterInstallInitialize" />
 
     <!--
@@ -517,13 +519,17 @@
             Account="LocalSystem"
             Arguments="run --config-path &quot;[CommonAppDataFolder]SenHub\agent.yaml&quot;"
             Vital="yes">
-          <!-- Mirror the kardianos recovery policy: restart on failure. -->
-          <util:ServiceConfig
-              FirstFailureActionType="restart"
-              SecondFailureActionType="restart"
-              ThirdFailureActionType="restart"
-              RestartServiceDelayInSeconds="10"
-              ResetPeriodInDays="1" />
+          <!-- Mirror the kardianos recovery policy: restart on failure.
+               The Windows Installer table, not util:ServiceConfig: Windows
+               Installer restores it when it rolls an install back. -->
+          <ServiceConfigFailureActions
+              OnInstall="yes"
+              OnReinstall="yes"
+              ResetPeriod="86400">
+            <Failure Action="restart" Delay="10000" />
+            <Failure Action="restart" Delay="10000" />
+            <Failure Action="restart" Delay="10000" />
+          </ServiceConfigFailureActions>
         </ServiceInstall>
 
         <!-- Start on install, stop+remove on uninstall. -->
