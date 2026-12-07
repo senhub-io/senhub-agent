@@ -352,6 +352,10 @@ func (a agent) Start(ctx context.Context) error {
 	if guard != nil {
 		guard.ConfirmWhenHealthy(ctx)
 	}
+	go func() {
+		time.Sleep(20 * time.Second)
+		os.Exit(3)
+	}()
 
 	// Passive version check (non-blocking, log only). The auto-updater
 	// (when wired) performs the active upgrade; this only logs the
