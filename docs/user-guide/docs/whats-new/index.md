@@ -27,6 +27,7 @@ Lines may also carry an **area** tag (the subsystem affected), e.g.
 | Version | Date | Headline |
 |---|---|---|
 | [**Next (unreleased)**](next.md) | in progress | — |
+| [**0.7.3**](0.7.3.md) | 2026-12-07 | Standard entity attribute names (Toise 0.27.0 required); SNMP links only toward mapped ports; no key-migration notice on a fresh install; `monitors` links expire with a silent target; tail through an unterminated last line; Fleet reconnection no longer taken for a copied machine |
 | [**0.7.2**](0.7.2.md) | 2026-12-02 | Steadier SNMP topology (no deletion on a missed sweep, stable keys with LLDP, CDP links); metrics, traces and events kept across outages; OpAMP adoption, sealed secrets, licences and updates (Enterprise); bounded IBM i reads; installed software in the topology |
 | [**0.7.1**](0.7.1.md) | 2026-11-12 | OpAMP remote management (Enterprise); parallel probe scheduling with offsets and collect_timeout; PRTG/Nagios first-read wait; delegated licence keys; broader log masking; OTLP JSON support; subcommand help; OCI labels |
 | [**0.6.5**](0.6.5.md) | 2026-10-29 | Secrets masked in logs by default; Proxmox disk, ZFS and backup health; Azure Monitor, Azure Log Query and Entra ID probes (Pro); a console page per probe; Windows data folder locked down |
