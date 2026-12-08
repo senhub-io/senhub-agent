@@ -17,6 +17,10 @@ import (
 	"senhub-agent.go/internal/agent/services/logger"
 )
 
+// catchUpTimeout bounds the one-shot (non --follow) journalctl run that
+// reads the tail of the previous boot before the follow process starts.
+const catchUpTimeout = 2 * time.Minute
+
 // journalReader is the live wrapper around a `journalctl` subprocess
 // on Linux. The subprocess runs with --follow so it emits records
 // continuously; we drain its stdout line-by-line.
@@ -51,7 +55,19 @@ type journalReader struct {
 // goroutine's logging.
 func newJournalReader(cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probeName string, logTargets []string, emitted *atomic.Uint64, cursors *cursorStore) (*journalReader, error) {
 	startCursor := cursors.current()
-	args := buildJournalctlArgs(cfg, startCursor)
+
+	if startCursor != "" {
+		// journalctl --follow --after-cursor skips to the current boot
+		// when the cursor belongs to an earlier boot: after a reboot the
+		// tail of the previous boot would be silently lost. Read that tail
+		// first with a one-shot (no --follow) run, then follow from the
+		// last cursor it produced.
+		catchUpFromCursor(cfg, log, probeName, logTargets, emitted, cursors, startCursor)
+	}
+
+	// After a catch-up, the position of its last entry: nothing is read twice.
+	followCursor := cursors.current()
+	args := buildJournalctlArgs(cfg, followCursor)
 	cmd := exec.Command("journalctl", args...)
 	// Detach the subprocess from our process group so its stdin is
 	// completely closed and signals reach only it (not back to us
@@ -84,7 +100,7 @@ func newJournalReader(cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probeN
 		emitted:     emitted,
 		tracker:     newExitTracker(),
 		startedAt:   time.Now(),
-		startCursor: startCursor,
+		startCursor: followCursor,
 	}
 
 	r.wg.Add(2)
@@ -125,6 +141,81 @@ func newJournalReader(cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probeN
 		Int("pid", cmd.Process.Pid).
 		Msg("journalctl subprocess started")
 	return r, nil
+}
+
+// buildCatchUpArgs returns the journalctl arguments for the one-shot
+// catch-up read: the same as buildJournalctlArgs produces, minus the
+// "--follow" element.
+func buildCatchUpArgs(cfg LinuxLogsProbeConfig, cursor string) []string {
+	withFollow := buildJournalctlArgs(cfg, cursor)
+	out := make([]string, 0, len(withFollow))
+	for _, a := range withFollow {
+		if a == "--follow" {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// catchUpFromCursor runs a one-shot journalctl (no --follow) from the
+// saved cursor so the tail of the previous boot is shipped before the
+// follow process takes over. Failures are logged but never fatal: the
+// follow process is started regardless.
+func catchUpFromCursor(cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probeName string, logTargets []string, emitted *atomic.Uint64, cursors *cursorStore, cursor string) {
+	ctx, cancel := context.WithTimeout(context.Background(), catchUpTimeout)
+	defer cancel()
+
+	args := buildCatchUpArgs(cfg, cursor)
+	cmd := exec.CommandContext(ctx, "journalctl", args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		log.Warn().Err(err).Strs("argv", args).Msg("journal catch-up: stdout pipe failed; continuing with --follow")
+		return
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		_ = stdout.Close()
+		log.Warn().Err(err).Strs("argv", args).Msg("journal catch-up: stderr pipe failed; continuing with --follow")
+		return
+	}
+
+	if err := cmd.Start(); err != nil {
+		_ = stdout.Close()
+		_ = stderr.Close()
+		log.Warn().Err(err).Strs("argv", args).Msg("journal catch-up: could not start journalctl; continuing with --follow")
+		return
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		drainStderr(bufio.NewReader(stderr), log)
+	}()
+
+	started := time.Now()
+	var n uint64
+	drainReader(bufio.NewReader(stdout), log, probeName, logTargets, emitted, func(c string) {
+		n++
+		cursors.note(c)
+	})
+
+	waitErr := cmd.Wait()
+	wg.Wait()
+	if waitErr != nil {
+		log.Warn().Err(waitErr).
+			Uint64("entries", n).
+			Msg("journal catch-up run failed; continuing with --follow")
+		return
+	}
+	log.Info().
+		Uint64("entries", n).
+		Dur("took", time.Since(started)).
+		Msg("Journal caught up from the saved position")
 }
 
 // drainStderr reads journalctl warnings/errors and surfaces them as

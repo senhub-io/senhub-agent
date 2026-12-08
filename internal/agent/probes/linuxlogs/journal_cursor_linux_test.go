@@ -43,8 +43,10 @@ func TestLinuxLogsProbeResumesFromCursor(t *testing.T) {
 	stateDir := t.TempDir()
 	t.Setenv("SENHUB_STATE_DIR", stateDir)
 
+	// The catch-up run (no --follow) finds nothing after s=2 and exits.
 	_, argsFile := writeFakeJournalctl(t,
-		`echo '{"MESSAGE":"one","__CURSOR":"s=1"}'`+"\n"+
+		`case "$*" in *--follow*) ;; *) exit 0 ;; esac`+"\n"+
+			`echo '{"MESSAGE":"one","__CURSOR":"s=1"}'`+"\n"+
 			`echo '{"MESSAGE":"two","__CURSOR":"s=2"}'`+"\n"+
 			"exec sleep 30\n")
 
@@ -84,21 +86,21 @@ func TestLinuxLogsProbeResumesFromCursor(t *testing.T) {
 		t.Fatalf("cursor file holds %q", data)
 	}
 
-	runProbe(t, "s=2", 2)
+	runProbe(t, "s=2", 3)
 
 	argsRun2, err := os.ReadFile(argsFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	runs := strings.Split(strings.TrimSpace(string(argsRun2)), "\n")
-	if len(runs) < 2 {
-		t.Fatalf("expected two runs, got %d", len(runs))
+	if len(runs) < 3 {
+		t.Fatalf("expected a first run, then a catch-up and a follow run, got %d", len(runs))
 	}
-	if !strings.Contains(runs[1], "--after-cursor=s=2") {
-		t.Fatalf("second run args: %q", runs[1])
+	if !strings.Contains(runs[2], "--follow") || !strings.Contains(runs[2], "--after-cursor=s=2") {
+		t.Fatalf("follow run after the restart: %q", runs[2])
 	}
-	if strings.Contains(runs[1], "--since=now") {
-		t.Fatalf("second run still uses --since=now: %q", runs[1])
+	if strings.Contains(runs[2], "--since=now") {
+		t.Fatalf("follow run after the restart still uses --since=now: %q", runs[2])
 	}
 }
 
