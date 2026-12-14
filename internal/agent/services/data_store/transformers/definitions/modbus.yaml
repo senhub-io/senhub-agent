@@ -37,7 +37,7 @@ metrics:
       unit: "{status}"
       type: gauge
     tag_to_attribute:
-      host: modbus.host
+      host: server.address
       modbus.unit_id: modbus.unit_id
 
   - name: "senhub.probe.check.result"
