@@ -211,7 +211,7 @@ func (lc *LocalConfiguration) snapshot() *LocalConfigurationData {
 // storeData publishes d as the new current snapshot.
 func (lc *LocalConfiguration) storeData(d LocalConfigurationData) {
 	lc.dataPo.Store(&d)
-	common.SetHostNameOverride(d.Agent.GlobalTags[common.HostNameKey])
+	common.SetHostNameOverride(HostNameOverride(d.Agent.GlobalTags, d.Storage))
 }
 
 // NewLocalConfiguration creates a new LocalConfiguration instance

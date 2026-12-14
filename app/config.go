@@ -638,6 +638,10 @@ func checkConfig(configPath string) checkOutcome {
 		fmt.Println("  [ERROR] at least one storage strategy is required (the agent refuses to load a configuration without one)")
 		errorCount++
 	} else {
+		if err := configuration.HostNameConflict(config.Agent.GlobalTags, config.Storage); err != nil {
+			fmt.Printf("  [ERROR] %v\n", err)
+			errorCount++
+		}
 		validStrategies := map[string]bool{}
 		for _, name := range data_store.RegisteredStrategyNames() {
 			validStrategies[name] = true

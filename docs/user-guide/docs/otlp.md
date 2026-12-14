@@ -957,6 +957,11 @@ Notes:
   file (`${file:/etc/senhub-agent/bearer.token}`); never inline it.
 - `host.id`, `host.name` and `os.*` resource attributes are auto-detected
   and attached to every signal — don't set them manually.
+- To name the host yourself (a machine without a DNS suffix reports its
+  short name), set `host.name` once: in `agent.global_tags` or in this
+  `resource:` block. Either way the name reaches every output and the host
+  entity. Setting it in both places with different values is an error that
+  `agent config check` reports.
 - `host.id` is the machine's own identifier: on Linux the SMBIOS
   product UUID when it is readable, otherwise `/etc/machine-id`; on
   Windows the `MachineGuid` registry value. The Windows value is not the
