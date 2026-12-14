@@ -48,7 +48,7 @@ func HostNameConflict(globalTags map[string]string, storage []StorageConfig) err
 		}
 	}
 	for _, o := range seen[min(1, len(seen)):] {
-		if !strings.EqualFold(o.value, seen[0].value) {
+		if !strings.EqualFold(strings.TrimSuffix(o.value, "."), strings.TrimSuffix(seen[0].value, ".")) {
 			return fmt.Errorf("host.name is set twice with different values: %s says %q, %s says %q; keep one",
 				seen[0].where, seen[0].value, o.where, o.value)
 		}

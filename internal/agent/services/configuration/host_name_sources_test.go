@@ -32,6 +32,7 @@ func TestHostNameConflict_RefusesTwoDifferentNames(t *testing.T) {
 		{"none", nil, nil, false},
 		{"global only", map[string]string{"host.name": "a.example"}, nil, false},
 		{"same in both", map[string]string{"host.name": "a.example"}, []StorageConfig{otlpWithResourceName("A.example")}, false},
+		{"trailing dot only", map[string]string{"host.name": "a.example."}, []StorageConfig{otlpWithResourceName("a.example")}, false},
 		{"different", map[string]string{"host.name": "a.example"}, []StorageConfig{otlpWithResourceName("b.example")}, true},
 		{"two resources differ", nil, []StorageConfig{otlpWithResourceName("a"), otlpWithResourceName("b")}, true},
 	}
