@@ -16,6 +16,7 @@ import (
 	"github.com/kardianos/service"
 	"golang.org/x/term"
 
+	"senhub-agent.go/internal/agent/capability"
 	"senhub-agent.go/internal/agent/cliArgs"
 	agentLogger "senhub-agent.go/internal/agent/services/logger"
 	"senhub-agent.go/internal/cliexit"
@@ -492,6 +493,12 @@ func handleServiceCommand(command string, args *cliArgs.ParsedArgs) {
 func runAgent(args *cliArgs.ParsedArgs) {
 	// Create logger early for better logging
 	appLogger := agentLogger.NewLogger(args)
+
+	// Only the daemon holds the capabilities its unit grants; a CLI
+	// command has nothing to keep from its children.
+	if err := capability.ClearAmbient(); err != nil {
+		appLogger.Warn().Err(err).Msg("commands the agent launches may inherit its capabilities")
+	}
 
 	if args.Verbose {
 		appLogger.Debug().Msg("Verbose logging enabled")
