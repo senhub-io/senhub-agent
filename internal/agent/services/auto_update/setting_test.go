@@ -94,6 +94,9 @@ func TestSetPausedPublishesSettingImmediately(t *testing.T) {
 }
 
 func TestPublishSettingWithoutConfigSource(t *testing.T) {
+	// Tests that start the updater publish a setting and leave it behind;
+	// in random order one of them may run first.
+	agentstate.ResetUpdateSettingForTest()
 	t.Cleanup(agentstate.ResetUpdateSettingForTest)
 
 	a := &autoUpdate{}
