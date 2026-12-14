@@ -55,6 +55,6 @@ Lines may also carry an **area** tag (the subsystem affected), e.g.
 | 0.1.93 | 2026-05-17 | Prometheus output, OTel-first databases |
 
 !!! note "Looking for an older line?"
-    Switch the version selector (top bar) to **0.1** to read the docs as they
-    were for the 0.1.x series. Release notes for every version stay here under
-    **latest**.
+    The documentation of the 0.1.x series is not published. The table above
+    lists its last releases; release notes for every version from 0.2.0 on stay here
+    under **latest**.
