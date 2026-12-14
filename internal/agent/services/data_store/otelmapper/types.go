@@ -76,6 +76,11 @@ type OtelRecord struct {
 	// back to the scalar Value path when this is nil. The payload values
 	// are OTel-native as received — no unit conversion is applied to it.
 	Histogram *datapoint.HistogramValue
+
+	// ProbeType is the type of the probe that produced the record. It
+	// names the instrumentation scope under the telemetry contract, where
+	// probe_type is no longer a point attribute.
+	ProbeType string
 }
 
 // CacheMetric is the minimal shape Resolve consumes. It mirrors the

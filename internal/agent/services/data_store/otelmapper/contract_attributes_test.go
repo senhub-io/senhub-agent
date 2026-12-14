@@ -72,6 +72,9 @@ func TestResolve_ProbeAttributesSwitchTogether(t *testing.T) {
 		t.Fatalf("records %+v, err %v", recs, err)
 	}
 	a := recs[0].Attributes
+	if recs[0].ProbeType != "modbus" {
+		t.Errorf("record ProbeType = %q; the scope needs it once probe_type leaves the point", recs[0].ProbeType)
+	}
 	if a["senhub.probe.name"] != "plc-1" {
 		t.Errorf("senhub.probe.name = %q, want plc-1", a["senhub.probe.name"])
 	}

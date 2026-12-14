@@ -28,6 +28,14 @@ import (
 // callers may choose to skip-with-warn rather than fail (the Prometheus
 // path does this; OTLP does the same).
 func Resolve(def *transformers.ProbeDefinition, m CacheMetric, opts ResolveOptions) ([]OtelRecord, error) {
+	recs, err := resolve(def, m, opts)
+	for i := range recs {
+		recs[i].ProbeType = m.ProbeType
+	}
+	return recs, err
+}
+
+func resolve(def *transformers.ProbeDefinition, m CacheMetric, opts ResolveOptions) ([]OtelRecord, error) {
 	// OTLP-ingested metrics arrive already OTel-shaped: the otlp_receiver
 	// probe decodes an inbound OTLP stream straight into datapoints whose
 	// name is a canonical OTel name. There is no per-probe transformer
