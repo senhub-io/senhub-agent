@@ -308,7 +308,7 @@ sudo systemctl daemon-reload && sudo systemctl restart senhub-agent
 
 `setcap` on the binary does not help: the unit's empty capability bounding
 set removes file capabilities, and an update replaces the file. See
-[Running the agent least-privilege](https://github.com/senhub-io/senhub-agent/blob/dev/docs/admin-guide/LEAST-PRIVILEGE.md).
+[Running the agent least-privilege](https://github.com/senhub-io/senhub-agent/blob/master/docs/admin-guide/LEAST-PRIVILEGE.md).
 
 **Configure syslog sources to use alternate port:**
 ```bash

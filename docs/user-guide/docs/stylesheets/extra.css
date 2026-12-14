@@ -158,9 +158,10 @@
 }
 
 /* ===== Probe page header logo ===== */
-.probe-page-logo {
+.md-typeset img.probe-page-logo {
   height: 2rem;
   width: auto;
+  max-width: 8rem;
   float: right;
   margin: 0 0 1rem 1.5rem;
   object-fit: contain;
