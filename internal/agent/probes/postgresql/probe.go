@@ -309,10 +309,11 @@ func (p *pgProbe) collectBackends(ctx context.Context, now time.Time, instance s
 	connTags := p.tagsFor(dbcommon.MetricTypeConnections, instance)
 
 	// Backends per state from pg_stat_activity
-	rows, err := p.db.QueryContext(ctx, `
-		SELECT state, COUNT(*) FROM pg_stat_activity
-		WHERE backend_type = 'client backend'
-		GROUP BY state`)
+	var versionNum int
+	if err := p.db.QueryRowContext(ctx, `SELECT current_setting('server_version_num')::int`).Scan(&versionNum); err != nil {
+		p.moduleLogger.Debug().Err(err).Msg("postgresql: server_version_num unreadable, assuming 10 or later")
+	}
+	rows, err := p.db.QueryContext(ctx, backendsQuery(versionNum))
 	if err != nil {
 		p.moduleLogger.Warn().Err(err).Str("query", "backends").Msg("postgresql: query failed")
 		return
@@ -620,4 +621,15 @@ func (p *pgProbe) tlsMode() string {
 type pgTLSConfig struct {
 	InsecureSkipVerify bool
 	CACert             string
+}
+
+// backendsQuery counts client backends per state. pg_stat_activity gained
+// backend_type in PostgreSQL 10; before it the view also lists autovacuum
+// workers, which are left out by their query text instead of failing the
+// whole query. A zero versionNum (unknown) takes the modern form.
+func backendsQuery(versionNum int) string {
+	if versionNum > 0 && versionNum < 100000 {
+		return `SELECT state, COUNT(*) FROM pg_stat_activity WHERE COALESCE(query, '') NOT LIKE 'autovacuum:%' GROUP BY state`
+	}
+	return `SELECT state, COUNT(*) FROM pg_stat_activity WHERE backend_type = 'client backend' GROUP BY state`
 }
