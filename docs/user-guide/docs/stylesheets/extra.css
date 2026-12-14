@@ -57,6 +57,18 @@
   border-color: #f0ad17;
 }
 
+/* Material colours a plain button with the primary colour, which this
+   theme sets to the header background (white in light mode). */
+.md-typeset .md-button:not(.amber) {
+  color: var(--md-typeset-color);
+  border-color: var(--md-default-fg-color--light);
+}
+.md-typeset .md-button:not(.amber):hover {
+  color: var(--md-accent-fg-color);
+  border-color: var(--md-accent-fg-color);
+  background: transparent;
+}
+
 /* ===== Release-note tags ===== */
 .tag {
   display: inline-block;
