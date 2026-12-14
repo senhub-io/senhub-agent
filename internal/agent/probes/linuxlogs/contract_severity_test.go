@@ -1,6 +1,7 @@
 package linuxlogs
 
 import (
+	"strconv"
 	"testing"
 
 	"senhub-agent.go/internal/agent/services/agentstate"
@@ -30,6 +31,10 @@ func TestParseEntry_ContractSeverity(t *testing.T) {
 		if rec.Severity != c.want || rec.SeverityText != c.text {
 			t.Errorf("%s: got %d %q, want %d %q", c.id, rec.Severity, rec.SeverityText, c.want, c.text)
 		}
+		_, kept := rec.TypedAttributes[agentstate.TransportSeverityAttr]
+		if differs := rec.Severity != agentstate.SyslogPriorityToSeverity(mustAtoi(t, c.priority)); kept != differs {
+			t.Errorf("%s: transport severity kept = %v, want %v", c.id, kept, differs)
+		}
 		if rec.Body != c.message {
 			t.Errorf("%s: body changed to %q", c.id, rec.Body)
 		}
@@ -41,4 +46,13 @@ func TestParseEntry_ProseCannotLowerPriority(t *testing.T) {
 	if rec.Severity != agentstate.LogSeverityError {
 		t.Errorf("got %d %q, want the PRIORITY err to stand", rec.Severity, rec.SeverityText)
 	}
+}
+
+func mustAtoi(t *testing.T, s string) int {
+	t.Helper()
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

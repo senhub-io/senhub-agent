@@ -335,6 +335,7 @@ func (p *SyslogProbe) processLogMessage(logParts map[string]interface{}) {
 	if msgSev, msgText, ok := logparse.MessageLevel(content); ok {
 		sev, sevText = msgSev, msgText
 	}
+	typed := agentstate.KeepTransportSeverity(attributes, agentstate.SyslogPriorityToSeverity(severity), sev)
 	agentstate.PublishLog(agentstate.LogRecord{
 		TargetStrategies:  p.LogTargets(),
 		Timestamp:         timestamp,
@@ -342,6 +343,7 @@ func (p *SyslogProbe) processLogMessage(logParts map[string]interface{}) {
 		SeverityText:      sevText,
 		Body:              content,
 		Attributes:        attributes,
+		TypedAttributes:   typed,
 		ProducerProbeName: p.GetName(),
 		ProducerProbeType: "syslog",
 	})

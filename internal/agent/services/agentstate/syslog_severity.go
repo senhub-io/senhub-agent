@@ -1,5 +1,7 @@
 package agentstate
 
+import "strconv"
+
 // The syslog severity ladder, once.
 //
 // RFC 5424 defines eight severities. The agent needs each of them in
@@ -103,4 +105,22 @@ func EventProbeSeverityNames() []string {
 		names = append(names, s.EventProbeName)
 	}
 	return names
+}
+
+// TransportSeverityAttr keeps the transport's own severity (journald
+// PRIORITY, syslog header) when the message's structured level replaced
+// it, so a lowered or raised level stays visible.
+const TransportSeverityAttr = "senhub.log.transport_severity_number"
+
+// KeepTransportSeverity records transport in attrs when it differs from
+// the severity the record carries, and returns the typed form for
+// LogRecord.TypedAttributes (nil when they agree).
+func KeepTransportSeverity(attrs map[string]string, transport, final LogSeverity) map[string]any {
+	if transport == final {
+		return nil
+	}
+	if attrs != nil {
+		attrs[TransportSeverityAttr] = strconv.Itoa(int(transport))
+	}
+	return map[string]any{TransportSeverityAttr: int64(transport)}
 }

@@ -82,6 +82,7 @@ func parseEntry(e journalEntry, probeName string) agentstate.LogRecord {
 	if msgSev, msgText, ok := logparse.MessageLevel(e.Message); ok {
 		sev, text = msgSev, msgText
 	}
+	typed := agentstate.KeepTransportSeverity(attrs, agentstate.SyslogPriorityToSeverity(pri), sev)
 
 	return agentstate.LogRecord{
 		Timestamp:         ts,
@@ -89,6 +90,7 @@ func parseEntry(e journalEntry, probeName string) agentstate.LogRecord {
 		SeverityText:      text,
 		Body:              e.Message,
 		Attributes:        attrs,
+		TypedAttributes:   typed,
 		ProducerProbeName: probeName,
 		ProducerProbeType: "linux_logs",
 	}

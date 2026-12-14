@@ -58,7 +58,13 @@ func TestProcessLogMessage_MessageLevelWinsOverHeader(t *testing.T) {
 	if rec.Attributes["syslog.severity_code"] != "3" {
 		t.Errorf("syslog.severity_code = %q, want the header's 3", rec.Attributes["syslog.severity_code"])
 	}
+	if rec.TypedAttributes[agentstate.TransportSeverityAttr] != int64(17) || rec.Attributes[agentstate.TransportSeverityAttr] != "17" {
+		t.Errorf("transport severity = %v / %q, want 17 kept", rec.TypedAttributes[agentstate.TransportSeverityAttr], rec.Attributes[agentstate.TransportSeverityAttr])
+	}
 	rec = publishOne(t, 3, "ERROR: free text keeps the header")
+	if _, ok := rec.Attributes[agentstate.TransportSeverityAttr]; ok {
+		t.Errorf("free text: transport severity set although the header stood")
+	}
 	if rec.Severity != agentstate.LogSeverityError || rec.SeverityText != "err" {
 		t.Errorf("free text: got %d %q, want 17 err", rec.Severity, rec.SeverityText)
 	}
