@@ -28,6 +28,14 @@ import (
 // callers may choose to skip-with-warn rather than fail (the Prometheus
 // path does this; OTLP does the same).
 func Resolve(def *transformers.ProbeDefinition, m CacheMetric, opts ResolveOptions) ([]OtelRecord, error) {
+	recs, err := resolve(def, m, opts)
+	for i := range recs {
+		recs[i].ProbeType = m.ProbeType
+	}
+	return recs, err
+}
+
+func resolve(def *transformers.ProbeDefinition, m CacheMetric, opts ResolveOptions) ([]OtelRecord, error) {
 	// OTLP-ingested metrics arrive already OTel-shaped: the otlp_receiver
 	// probe decodes an inbound OTLP stream straight into datapoints whose
 	// name is a canonical OTel name. There is no per-probe transformer
@@ -76,10 +84,7 @@ func Resolve(def *transformers.ProbeDefinition, m CacheMetric, opts ResolveOptio
 	// Systematic labels: probe_name and probe_type are ALWAYS emitted on
 	// probe metrics. They surface as labels on Prometheus and as
 	// attributes on OTLP — same names, same semantics.
-	baseAttrs["probe_name"] = m.ProbeName
-	if m.ProbeType != "" {
-		baseAttrs["probe_type"] = m.ProbeType
-	}
+	setProbeAttributes(baseAttrs, m, opts)
 
 	// Passthrough: propagate remaining tags that aren't already mapped, when
 	// the resolver was configured with IncludeProbeTags. Excludes systematic
@@ -90,6 +95,9 @@ func Resolve(def *transformers.ProbeDefinition, m CacheMetric, opts ResolveOptio
 				continue
 			}
 			if isSystemTag(tagName) || strings.HasSuffix(tagName, ExactTagSuffix) {
+				continue
+			}
+			if opts.ContractAttributes && isHostIdentityTag(tagName) {
 				continue
 			}
 			if exact := m.Tags[tagName+ExactTagSuffix]; exact != "" {
@@ -233,13 +241,14 @@ func resolveTypedPassthrough(m CacheMetric, otelType string, opts ResolveOptions
 		otelType = "gauge"
 	}
 
-	attrs := map[string]string{"probe_name": m.ProbeName}
-	if m.ProbeType != "" {
-		attrs["probe_type"] = m.ProbeType
-	}
+	attrs := map[string]string{}
+	setProbeAttributes(attrs, m, opts)
 	if opts.IncludeProbeTags {
 		for tagName, tagVal := range m.Tags {
 			if tagVal == "" || isSystemTag(tagName) || tagName == metricTypeTag || tagName == otelTypeTag || tagName == TemporalityTagKey || tagName == "unit" {
+				continue
+			}
+			if opts.ContractAttributes && isHostIdentityTag(tagName) {
 				continue
 			}
 			attrs[tagName] = tagVal
@@ -332,6 +341,33 @@ func isSystemTag(tag string) bool {
 		// attribute it contradicts the value it sits on: a ratio of 0.061
 		// went out labelled unit="%". The OTel unit travels in the
 		// record's own Unit field.
+		return true
+	}
+	return false
+}
+
+// setProbeAttributes names the producing probe instance on a point. Under
+// the contract the instance is senhub.probe.name and the probe type moves
+// to the instrumentation scope; the legacy form keeps probe_name and
+// probe_type. Both spellings are never emitted together: each new label
+// is a new series, so the switch happens once, with the other attributes.
+func setProbeAttributes(attrs map[string]string, m CacheMetric, opts ResolveOptions) {
+	if opts.ContractAttributes {
+		attrs["senhub.probe.name"] = m.ProbeName
+		return
+	}
+	attrs["probe_name"] = m.ProbeName
+	if m.ProbeType != "" {
+		attrs["probe_type"] = m.ProbeType
+	}
+}
+
+// isHostIdentityTag reports the tags the agent stamps on every point to
+// name its own host (common.GetHostTags). A relayed OTLP metric never goes
+// through this filter: its labels describe the sender, not this agent.
+func isHostIdentityTag(tag string) bool {
+	switch tag {
+	case "host", "os", "platform":
 		return true
 	}
 	return false

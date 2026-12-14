@@ -88,6 +88,7 @@ func TestOTLPHTTP_MetricExport_E2E(t *testing.T) {
 		"1.0",
 		time.Unix(1699999000, 0),
 		time.Unix(1700000000, 0),
+		false,
 	)
 
 	if err := exp.Export(context.Background(), rm); err != nil {

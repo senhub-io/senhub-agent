@@ -125,7 +125,7 @@ func TestExportInParallel_ObservesOnlyExportedPartitions(t *testing.T) {
 			for _, r := range recs {
 				observed = append(observed, r.Name)
 			}
-		})
+		}, false)
 	if err == nil {
 		t.Fatal("exportInParallel should return an error when one partition fails")
 	}

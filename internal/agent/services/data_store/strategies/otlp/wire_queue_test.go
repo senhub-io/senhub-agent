@@ -108,7 +108,7 @@ func (r *wireRig) pushMetricCtx(ctx context.Context, i int, series int) error {
 			Attributes: map[string]string{"series": fmt.Sprintf("s-%04d", s), "pad": strings.Repeat("x", 40)},
 		})
 	}
-	rm := buildResourceMetrics(recs, resource.NewSchemaless(), "", wireBase, wireBase.Add(time.Duration(i)*time.Second))
+	rm := buildResourceMetrics(recs, resource.NewSchemaless(), "", wireBase, wireBase.Add(time.Duration(i)*time.Second), false)
 	return r.mexp.Export(ctx, rm)
 }
 

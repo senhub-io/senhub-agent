@@ -332,7 +332,7 @@ func TestBuildResourceMetrics_GroupsByNameUnitType(t *testing.T) {
 		{Name: "system.cpu.time", Unit: "s", Type: "counter", Value: 2, Attributes: map[string]string{"mode": "sys"}},
 		{Name: "system.memory.usage", Unit: "By", Type: "gauge", Value: 100},
 	}
-	rm := buildResourceMetrics(records, resource.NewSchemaless(), "1.0", startTime, now)
+	rm := buildResourceMetrics(records, resource.NewSchemaless(), "1.0", startTime, now, false)
 
 	if got := len(rm.ScopeMetrics[0].Metrics); got != 2 {
 		t.Fatalf("Metrics len=%d, want 2 (one per name+unit+type)", got)
@@ -356,6 +356,7 @@ func TestBuildResourceMetrics_NoScopeVersion(t *testing.T) {
 		resource.NewSchemaless(),
 		"",
 		time.Now(), time.Now(),
+		false,
 	)
 	if got := rm.ScopeMetrics[0].Scope.Version; got != "" {
 		t.Errorf("Scope.Version=%q, want empty", got)

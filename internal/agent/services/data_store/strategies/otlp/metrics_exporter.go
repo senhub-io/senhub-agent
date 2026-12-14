@@ -24,6 +24,10 @@ import (
 // use a stable name + the agent build version (or "dev" if unset).
 const scopeName = "senhub-agent/otlp-strategy"
 
+// agentProbeScopeName is the scope used in per-probe mode for records
+// produced by no probe (agent self-metrics).
+const agentProbeScopeName = "senhub.probe.agent"
+
 // pushMetrics performs one full snapshot → resolve → encode → export
 // cycle. Errors from any stage propagate; the caller decides whether
 // to log + continue or unwind.
@@ -114,12 +118,16 @@ func pushMetrics(
 		}
 	}
 
+	// The per-probe scope renames the otel_scope_name label of every
+	// series, so it switches with the other legacy attributes.
+	perProbeScope := resolveOpts.ContractAttributes
+
 	// Decide between single-batch and parallel-by-probe paths. Below
 	// SplitBatchThreshold or when maxConcurrent<=1, the goroutine
 	// fan-out is pure overhead — encoding 50 records in one batch is
 	// faster than spinning up 4 goroutines each encoding 12.
 	if maxConcurrent <= 1 || len(records) < SplitBatchThreshold {
-		rm := buildResourceMetrics(records, res, scopeVersion, startTime, now)
+		rm := buildResourceMetrics(records, res, scopeVersion, startTime, now, perProbeScope)
 		if err := export(ctx, rm); err != nil {
 			if errors.Is(err, errExportQueued) {
 				// On disk and replayed as built: sent, as far as the store
@@ -146,7 +154,8 @@ func pushMetrics(
 			if exporthook.HasSeriesObservers() {
 				exporthook.ObserveSeries("otlp", seriesPoints(recs), now)
 			}
-		})
+		},
+		perProbeScope)
 	if err == nil || errors.Is(err, errExportQueued) {
 		store.markEmitted(exportedCands)
 	}
@@ -207,6 +216,7 @@ func exportInParallel(
 	export func(context.Context, *metricdata.ResourceMetrics) error,
 	maxConcurrent int,
 	onExported func([]otelmapper.OtelRecord),
+	perProbeScope bool,
 ) (int, error) {
 	type result struct {
 		count int
@@ -224,7 +234,7 @@ func exportInParallel(
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			rm := buildResourceMetrics(recs, res, scopeVersion, startTime, now)
+			rm := buildResourceMetrics(recs, res, scopeVersion, startTime, now, perProbeScope)
 			if err := export(ctx, rm); err != nil {
 				results <- result{err: fmt.Errorf("export: %w", err)}
 				return
@@ -257,6 +267,12 @@ func exportInParallel(
 // ResourceMetrics shape: one Metric per (name, unit, type) triple, with
 // all variants on attributes folded into the metric's data points.
 //
+// In per-probe mode the records are additionally split into one
+// instrumentation scope per probe type (senhub.probe.<type>, ordered by
+// first appearance), with records lacking a probe_type falling into the
+// agent scope. When disabled, everything goes out under the single
+// strategy scope.
+//
 // Type → Aggregation mapping (per OTel spec):
 //
 //	counter        → Sum{Monotonic}
@@ -279,7 +295,80 @@ func buildResourceMetrics(
 	scopeVersion string,
 	startTime time.Time,
 	now time.Time,
+	perProbeScope bool,
 ) *metricdata.ResourceMetrics {
+	// No "dev" fallback: an empty scope version is omitted, and a version
+	// here would become an otel_scope_version label on every series.
+	if !perProbeScope {
+		return &metricdata.ResourceMetrics{
+			Resource: res,
+			ScopeMetrics: []metricdata.ScopeMetrics{
+				{
+					Scope: instrumentation.Scope{
+						Name:    scopeName,
+						Version: scopeVersion,
+					},
+					Metrics: groupMetrics(records, startTime, now),
+				},
+			},
+		}
+	}
+
+	byScope := map[string][]otelmapper.OtelRecord{}
+	var scopeOrder []string
+	for _, r := range records {
+		name := probeScopeName(r.ProbeType)
+		if _, seen := byScope[name]; !seen {
+			scopeOrder = append(scopeOrder, name)
+		}
+		byScope[name] = append(byScope[name], r)
+	}
+
+	scopeMetrics := make([]metricdata.ScopeMetrics, 0, len(scopeOrder))
+	for _, name := range scopeOrder {
+		scopeMetrics = append(scopeMetrics, metricdata.ScopeMetrics{
+			Scope: instrumentation.Scope{
+				Name:    name,
+				Version: scopeVersion,
+			},
+			Metrics: groupMetrics(byScope[name], startTime, now),
+		})
+	}
+
+	return &metricdata.ResourceMetrics{
+		Resource:     res,
+		ScopeMetrics: scopeMetrics,
+	}
+}
+
+// probeScopeName derives the per-probe scope name from a record's
+// probe type: lowercased, with every character outside [a-z0-9_]
+// replaced by "_", so the name stays a valid OTel scope name (and a
+// valid label value) regardless of what the probe definition allows.
+// An empty probe type maps to the agent scope.
+func probeScopeName(probeType string) string {
+	if probeType == "" {
+		return agentProbeScopeName
+	}
+	b := make([]byte, 0, len("senhub.probe.")+len(probeType))
+	b = append(b, "senhub.probe."...)
+	for i := 0; i < len(probeType); i++ {
+		c := probeType[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '_':
+			b = append(b, c)
+		case c >= 'A' && c <= 'Z':
+			b = append(b, c+('a'-'A'))
+		default:
+			b = append(b, '_')
+		}
+	}
+	return string(b)
+}
+
+// groupMetrics folds records into one metricdata.Metrics per
+// (name, unit, type, temporality) key, in first-appearance order.
+func groupMetrics(records []otelmapper.OtelRecord, startTime, now time.Time) []metricdata.Metrics {
 	type metricKey struct {
 		name        string
 		unit        string
@@ -317,21 +406,7 @@ func buildResourceMetrics(
 			Data:        buildAggregation(g.key.typ, g.key.temporality, g.points, startTime, now),
 		})
 	}
-
-	// No "dev" fallback: an empty scope version is omitted, and a version
-	// here would become an otel_scope_version label on every series.
-	return &metricdata.ResourceMetrics{
-		Resource: res,
-		ScopeMetrics: []metricdata.ScopeMetrics{
-			{
-				Scope: instrumentation.Scope{
-					Name:    scopeName,
-					Version: scopeVersion,
-				},
-				Metrics: metrics,
-			},
-		},
-	}
+	return metrics
 }
 
 // exportedAsGauge reports whether buildAggregation exports a record of

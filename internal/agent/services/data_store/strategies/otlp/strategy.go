@@ -662,7 +662,7 @@ func (s *OTLPSyncStrategy) doPush(parent context.Context, extraRecords []otelmap
 	defer cancel()
 
 	now := time.Now()
-	resolveOpts := otelmapper.ResolveOptions{IncludeProbeTags: true}
+	resolveOpts := otelmapper.ResolveOptions{IncludeProbeTags: true, ContractAttributes: !s.cfg.LegacyAttributes}
 
 	// Evict series that stopped receiving datapoints before they get
 	// re-exported with fresh timestamps as zombies (#308). Runs every

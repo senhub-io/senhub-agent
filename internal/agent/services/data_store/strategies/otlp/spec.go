@@ -75,6 +75,7 @@ func init() {
 			{Key: "resource", Kind: spec.KindMap, Group: "resource", Description: "Resource attributes stamped on everything; service.name defaults to senhub-agent", Example: "deployment.environment=production"},
 			{Key: "max_store_size", Kind: spec.KindInt, Default: 50000, Group: "memory", Description: "Distinct series kept between exports; new ones are dropped past it"},
 			{Key: "max_active_series_per_probe", Kind: spec.KindInt, Default: 10000, Group: "memory"},
+			{Key: "legacy_attributes", Kind: spec.KindBool, Default: true, Group: "resource", Description: "Keep the pre-contract point attributes (host, os, platform, probe_name, probe_type) and one scope for every probe; false switches to senhub.probe.name and one scope per probe"},
 			{Key: "staleness_ttl", Kind: spec.KindDuration, Default: "10m", Group: "memory", Description: "A series not updated for this long is evicted"},
 			{Key: "keepalive_interval", Kind: spec.KindDuration, Default: "4m", Group: "delivery", Description: "A gauge from a probe that runs less often than this is exported again at this interval while its probe vouches for it; keep it under the backend lookback; 0 exports each measurement once"},
 			{Key: "memory_limit", Kind: spec.KindBlock, Group: "memory", Fields: []spec.ParamSpec{
