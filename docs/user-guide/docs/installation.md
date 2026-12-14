@@ -371,7 +371,7 @@ in Zabbix at its first contact (see [Zabbix](zabbix.md#deploying)):
 sudo /usr/local/bin/senhub-agent config init --zabbix-server zabbix.example.com:10051
 ```
 
-If a probe needs a privilege the default unit does not grant (for example `snmp_trap` on UDP/162 or ICMP raw sockets), grant the single capability with a unit drop-in — see [Running the agent least-privilege](https://github.com/senhub-io/senhub-agent/blob/master/docs/admin-guide/LEAST-PRIVILEGE.md). To keep the previous behavior of running the service as root:
+If a probe needs a privilege the default unit does not grant (for example `snmp_trap` on UDP/162), grant the single capability with a unit drop-in — see [Running the agent least-privilege](https://github.com/senhub-io/senhub-agent/blob/master/docs/admin-guide/LEAST-PRIVILEGE.md). To keep the previous behavior of running the service as root:
 
 ```bash
 sudo /opt/senhub/bin/senhub-agent install --user root

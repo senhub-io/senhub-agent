@@ -190,24 +190,26 @@ func TestCollect_RealLocalhost(t *testing.T) {
 }
 
 // TestDefaultPrivileged pins the #357 decision matrix: Windows always
-// privileged; Linux privileged iff euid 0 (root cannot use datagram
-// ICMP on stock Ubuntu — ping_group_range "1 0"); everything else
-// unprivileged, ready for the least-privilege work (#223).
+// privileged; Linux privileged for root or with CAP_NET_RAW (root cannot
+// use datagram ICMP on stock Ubuntu, ping_group_range "1 0"); everything
+// else unprivileged.
 func TestDefaultPrivileged(t *testing.T) {
 	cases := []struct {
-		goos string
-		euid int
-		want bool
+		goos   string
+		euid   int
+		netRaw bool
+		want   bool
 	}{
-		{"windows", 1000, true},
-		{"linux", 0, true},
-		{"linux", 1000, false},
-		{"darwin", 0, false},
-		{"darwin", 501, false},
+		{"windows", 1000, false, true},
+		{"linux", 0, false, true},
+		{"linux", 1000, false, false},
+		{"linux", 1000, true, true},
+		{"darwin", 0, false, false},
+		{"darwin", 501, true, false},
 	}
 	for _, tc := range cases {
-		if got := defaultPrivileged(tc.goos, tc.euid); got != tc.want {
-			t.Errorf("defaultPrivileged(%s, %d) = %v, want %v", tc.goos, tc.euid, got, tc.want)
+		if got := defaultPrivileged(tc.goos, tc.euid, tc.netRaw); got != tc.want {
+			t.Errorf("defaultPrivileged(%s, %d, %v) = %v, want %v", tc.goos, tc.euid, tc.netRaw, got, tc.want)
 		}
 	}
 }

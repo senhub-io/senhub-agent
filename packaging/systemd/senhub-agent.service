@@ -47,11 +47,15 @@ ProtectHome=true
 PrivateTmp=true
 ReadWritePaths=/var/lib/senhub-agent /var/log/senhub-agent
 
-# Drop every Linux capability by default. The free-tier probes
-# (cpu/memory/logicaldisk/network) read from /proc and /sys and need
-# none. Re-grant only what an enabled probe requires (see below).
-CapabilityBoundingSet=
-AmbientCapabilities=
+# Drop every Linux capability but CAP_NET_RAW. The host probes read
+# /proc and /sys and need none; the ping probes (icmp_check, ping_gateway,
+# ping_webapp) open raw ICMP sockets, and Debian and Ubuntu keep unprivileged
+# ICMP closed (net.ipv4.ping_group_range "1 0"), so without it they fail on
+# a stock install. The agent empties its ambient set at start, so commands
+# it launches (the exec probe, scripts) do not inherit CAP_NET_RAW.
+# Re-grant only what an enabled probe requires (see below).
+CapabilityBoundingSet=CAP_NET_RAW
+AmbientCapabilities=CAP_NET_RAW
 
 # Kernel and system surfaces the agent reads but must never change. It
 # reports the clock, the hostname and cgroup usage; it has no reason to be
@@ -129,10 +133,6 @@ SupplementaryGroups=systemd-journal
 #   snmp_trap binding the default UDP/162 (privileged port):
 # CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 # AmbientCapabilities=CAP_NET_BIND_SERVICE
-#
-#   ICMP/ping active checks (raw sockets):
-# CapabilityBoundingSet=CAP_NET_RAW
-# AmbientCapabilities=CAP_NET_RAW
 
 [Install]
 WantedBy=multi-user.target

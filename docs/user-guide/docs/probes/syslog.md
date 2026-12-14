@@ -47,7 +47,7 @@ This listens on `127.0.0.1:5514` over UDP. A port above 1024 needs no privilege;
 ## Operational notes
 
 - Multiple instances are supported: one instance per listener.
-- Port 514, the default, requires CAP_NET_BIND_SERVICE. On Linux the packaged service runs as the `senhub` user with every capability dropped, so binding 514 fails unless you add a systemd override that grants it (the commented `CAP_NET_BIND_SERVICE` lines of the unit). A port above 1024 avoids this.
+- Port 514, the default, requires CAP_NET_BIND_SERVICE. On Linux the packaged service runs as the `senhub` user without that capability, so binding 514 fails unless you add a systemd override that grants it (the commented `CAP_NET_BIND_SERVICE` lines of the unit). A port above 1024 avoids this.
 - If `bind_address` names an address that does not exist yet at boot (assigned by DHCP, for example), the probe is shown as failed and started again on a timer; once the address appears it starts and logs `Probe started after a failed start`. Messages sent before then are lost. Binding to `0.0.0.0` and filtering with a host firewall avoids the dependency.
 - A message without a `<PRI>` still yields its timestamp, hostname and tag. It carries no facility or priority, and its severity is 5 (notice), unless the body is a CEF record, whose header then sets the severity.
 
