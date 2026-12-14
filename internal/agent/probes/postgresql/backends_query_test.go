@@ -21,5 +21,8 @@ func TestBackendsQuery_DropsBackendTypeBeforePG10(t *testing.T) {
 		if got != c.wantFilter {
 			t.Errorf("versionNum %d: backend_type filter = %v, want %v", c.versionNum, got, c.wantFilter)
 		}
+		if !c.wantFilter && !strings.Contains(backendsQuery(c.versionNum), "autovacuum") {
+			t.Errorf("versionNum %d: autovacuum workers are counted as client backends", c.versionNum)
+		}
 	}
 }
