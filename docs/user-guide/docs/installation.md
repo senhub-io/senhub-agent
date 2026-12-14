@@ -46,7 +46,7 @@ Install the open source edition from the package repositories on a supported pla
     msiexec /i senhub-agent-oss-<version>-amd64.msi /qn
     ```
 
-    The MSI installs into `C:\Program Files\SenHub Agent\`, registers the service and starts it. The HTTP endpoints listen on `127.0.0.1` only by default.
+    The MSI installs into `C:\Program Files\SenHub Agent\`, registers the service, starts it and generates the agent key. The HTTP endpoints listen on `127.0.0.1` only by default.
 
     ```powershell
     Invoke-WebRequest -Uri "http://localhost:8080/health"
