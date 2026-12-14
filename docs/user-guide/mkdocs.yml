@@ -88,39 +88,39 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Presentation: presentation.md
-  - Installation: installation.md
-  - Downloading and verifying releases: releases.md
-  - Container: container.md
-  - Deploying at scale:
-      - Overview: deploying/index.md
-      - Ansible: ansible.md
-      - "Windows: Intune, GPO, SCCM": deploying/windows-intune-gpo.md
-      - cloud-init: deploying/cloud-init.md
-      - Docker Compose: deploying/docker-compose.md
-      - Kubernetes (Helm) reference: kubernetes-helm.md
-      - Helm runbook: deploying/helm.md
-      - Podman reference: podman.md
-      - Podman runbook: deploying/podman.md
-  - Configuration: configuration.md
-  - Secret store: secret-store.md
-  - HTTP / HTTPS: http-https.md
-  - Nagios: nagios.md
-  - Zabbix: zabbix.md
-  - Web console: web-interface.md
-  - License:
-      - Overview: license/index.md
-      - Contrat de licence (français, fait foi): license/agreement-fr.md
-      - License agreement (English translation): license/agreement-en.md
-      - Third-party components: license/third-party.md
-  - Prometheus / VictoriaMetrics:
-      - Overview: prometheus/index.md
-      - Metrics reference: prometheus/metrics-reference.md
-  - Alert rules and dashboards: packs.md
-  - CLI reference: cli.md
-  - OTLP / OpenTelemetry: otlp.md
-  - OpAMP remote management: opamp.md
-  - Topology: topology.md
-  - eBPF connection owners: ebpf.md
+  - Install:
+      - Installation: installation.md
+      - Downloading and verifying releases: releases.md
+      - Container: container.md
+      - Deploying at scale:
+          - Overview: deploying/index.md
+          - Ansible: ansible.md
+          - "Windows: Intune, GPO, SCCM": deploying/windows-intune-gpo.md
+          - cloud-init: deploying/cloud-init.md
+          - Docker Compose: deploying/docker-compose.md
+          - Kubernetes (Helm) reference: kubernetes-helm.md
+          - Helm runbook: deploying/helm.md
+          - Podman reference: podman.md
+          - Podman runbook: deploying/podman.md
+  - Configure:
+      - Configuration: configuration.md
+      - Secret store: secret-store.md
+      - HTTP / HTTPS: http-https.md
+      - Web console: web-interface.md
+      - CLI reference: cli.md
+      - OpAMP remote management: opamp.md
+  - Outputs:
+      - PRTG: prtg.md
+      - Nagios: nagios.md
+      - Zabbix: zabbix.md
+      - Prometheus / VictoriaMetrics:
+          - Overview: prometheus/index.md
+          - Metrics reference: prometheus/metrics-reference.md
+      - OTLP / OpenTelemetry: otlp.md
+      - Alert rules and dashboards: packs.md
+  - Topology:
+      - Overview: topology.md
+      - eBPF connection owners: ebpf.md
   - Probes:
       - Overview: probes/index.md
       - CPU: probes/cpu.md
@@ -212,6 +212,11 @@ nav:
       - Jenkins CI: probes/jenkins.md
       - UniFi Controller: probes/unifi.md
   - Troubleshooting: troubleshooting.md
+  - License:
+      - Overview: license/index.md
+      - Contrat de licence (français, fait foi): license/agreement-fr.md
+      - License agreement (English translation): license/agreement-en.md
+      - Third-party components: license/third-party.md
   - What's new:
       - Overview: whats-new/index.md
       - Next (unreleased): whats-new/next.md
