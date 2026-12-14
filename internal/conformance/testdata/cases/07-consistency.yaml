@@ -1,0 +1,42 @@
+id: CNS-001
+rule: identity
+title: Metrics and logs of the same host share an identical resource
+input:
+  host: {smbios_uuid: 4c4c4544-0042-3510-8051-b4c04f4e3732, fqdn: web-01.example.net, short_name: web-01}
+  measurements:
+  - probe: system
+    metric: system.cpu.utilization
+    value: 0.1
+    tags: {cpu: '0', state: user}
+  journald_entries:
+  - {PRIORITY: '6', MESSAGE: hello, _HOSTNAME: web-01}
+expected:
+  equal_across_signals:
+  - [metriques.ressource.host.id, journaux.ressource.host.id]
+  - [metriques.ressource.host.name, journaux.ressource.host.name]
+  - [metriques.ressource.service.instance.id, journaux.ressource.service.instance.id]
+verdict: conforming
+---
+id: CNS-002
+rule: identity
+title: 'host.name set in two places with two values: configuration rejected'
+input:
+  config:
+    global_tags: {host.name: web-01}
+    otlp:
+      resource: {host.name: web-01.example.net}
+expected:
+  load: rejected
+  message_contains: [web-01, web-01.example.net]
+verdict: conforming
+---
+id: CNS-003
+rule: identity
+title: 'host.name set in two places with the same value: accepted'
+input:
+  config:
+    global_tags: {host.name: web-01.example.net}
+    otlp:
+      resource: {host.name: web-01.example.net}
+expected: {load: accepted}
+verdict: conforming

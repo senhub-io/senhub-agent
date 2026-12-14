@@ -1,0 +1,85 @@
+id: FRB-001
+rule: forbidden
+title: Legacy tags removed from OTLP
+input:
+  host: {machine_id: 4f1c2b0e9d8a4c7b8e6f5a4b3c2d1e0f, fqdn: web-01.example.net, short_name: web-01}
+  config:
+    global_tags: {host: web-01, hostname: web-01, os: linux, platform: ubuntu}
+  measurements:
+  - probe: system
+    metric: system.cpu.utilization
+    value: 0.2
+    tags: {cpu: '0', state: user}
+expected:
+  points:
+    absent: [host, hostname, os, platform]
+verdict: conforming
+---
+id: FRB-002
+rule: forbidden
+title: Resource identity not repeated as a point attribute
+input:
+  config:
+    otlp:
+      resource: {service.namespace: prod}
+  measurements:
+  - probe: system
+    metric: system.memory.usage
+    value: 1
+    tags: {state: used, host.name: web-01.example.net, service.name: senhub-agent}
+expected:
+  points:
+    absent: [host.name, service.name, service.namespace]
+verdict: conforming
+---
+id: FRB-003
+rule: forbidden
+title: Unknown passthrough tag is prefixed senhub. or dropped
+input:
+  measurements:
+  - probe: custom_script
+    metric: senhub.script.value
+    value: 3
+    tags: {customer_zone: eu, rack: R12}
+expected:
+  points:
+    absent: [customer_zone, rack]
+    present_one_of:
+    - [senhub.customer_zone, senhub.rack]
+verdict: conforming
+---
+id: FRB-004
+rule: forbidden
+title: Unbounded values are forbidden on metrics
+input:
+  measurements:
+  - probe: http
+    metric: http.client.request.duration
+    value: 0.1
+    tags: {url: 'https://shop.example.net/cart?session=8f2a91', request_id: c0ffee-42, error: timeout after 30001 ms, timestamp: '2026-12-14T08:00:00Z'}
+expected:
+  points:
+    absent: [url, url.full, url.query, request_id, error, error.message, timestamp]
+    allowed_if_present: [url.path, url.scheme, error.type]
+verdict: conforming
+---
+id: FRB-005
+rule: forbidden
+title: process.pid allowed only in the process probe
+input:
+  measurements:
+  - probe: process
+    metric: process.cpu.utilization
+    value: 0.5
+    tags: {pid: '811', name: postgres}
+  - probe: service
+    metric: senhub.service.up
+    value: 1
+    tags: {pid: '811', service: postgresql}
+expected:
+  points_by_probe:
+    process:
+      equals: {process.pid: 811}
+    service:
+      absent: [process.pid, pid]
+verdict: conforming

@@ -1,0 +1,162 @@
+id: ID-001
+rule: identity
+title: Linux host system metrics, complete resource
+input:
+  host: {smbios_uuid: 4C4C4544-0042-3510-8051-B4C04F4E3732, machine_id: 4f1c2b0e9d8a4c7b8e6f5a4b3c2d1e0f, fqdn: web-01.example.net, short_name: web-01, os: linux}
+  config: {agent_instance_id: 6a0d9c2e-3b1f-4e8a-9c7d-1f2e3a4b5c6d}
+  measurements:
+  - probe: system
+    metric: system.cpu.utilization
+    value: 0.12
+    tags: {cpu: '0', state: user, host: web-01, os: linux, platform: ubuntu}
+expected:
+  resource:
+    equals: {host.id: 4c4c4544-0042-3510-8051-b4c04f4e3732, host.name: web-01.example.net, service.name: senhub-agent, service.instance.id: 6a0d9c2e-3b1f-4e8a-9c7d-1f2e3a4b5c6d}
+  scope: {name: senhub.probe.system, version_present: true}
+  points:
+    equals: {cpu.logical_number: 0, cpu.mode: user}
+    absent: [host, os, platform, cpu, state]
+verdict: conforming
+---
+id: ID-002
+rule: identity
+title: host.name is the fully qualified name, not the short name
+input:
+  host: {smbios_uuid: 9a8b7c6d-5e4f-3a2b-1c0d-ffeeddccbbaa, fqdn: app-02.corp.example.net, short_name: app-02, os: linux}
+  config: {}
+  measurements:
+  - probe: system
+    metric: system.memory.usage
+    value: 1048576
+    tags: {state: used}
+expected:
+  resource:
+    equals: {host.name: app-02.corp.example.net}
+verdict: conforming
+---
+id: ID-003
+rule: identity
+title: Windows host, host.id is the MachineGuid normalized to lowercase
+input:
+  host: {machine_guid: 5B9E1F0A-2C3D-4E5F-8A9B-0C1D2E3F4A5B, fqdn: srv-win-01.example.net, short_name: SRV-WIN-01, os: windows}
+  config: {}
+  measurements:
+  - probe: system
+    metric: system.cpu.utilization
+    value: 0.3
+    tags: {cpu: '1', state: idle}
+expected:
+  resource:
+    equals: {host.id: 5b9e1f0a-2c3d-4e5f-8a9b-0c1d2e3f4a5b, host.name: srv-win-01.example.net}
+verdict: conforming
+---
+id: ID-004
+rule: service-name
+title: 'Host without an application: service.name is senhub-agent, probe in the scope'
+input:
+  host: {smbios_uuid: 4C4C4544-0042-3510-8051-B4C04F4E3732, machine_id: 4f1c2b0e9d8a4c7b8e6f5a4b3c2d1e0f, fqdn: web-01.example.net, os: linux}
+  config:
+    otlp:
+      resource: {}
+  measurements:
+  - probe: disk
+    metric: system.filesystem.usage
+    value: 2048
+    tags: {mountpoint: /, state: used}
+expected:
+  resource:
+    equals: {service.name: senhub-agent}
+    present: [service.instance.id]
+  scope: {name: senhub.probe.disk, version_present: true}
+  points:
+    equals: {system.filesystem.mountpoint: /, system.filesystem.state: used}
+verdict: conforming
+---
+id: ID-005
+rule: identity
+title: service.instance.id is stable across restarts
+input:
+  host: {smbios_uuid: 4C4C4544-0042-3510-8051-B4C04F4E3732, machine_id: 4f1c2b0e9d8a4c7b8e6f5a4b3c2d1e0f, fqdn: web-01.example.net, os: linux}
+  config: {}
+  runs: 2
+  measurements:
+  - probe: system
+    metric: system.cpu.utilization
+    value: 0.1
+    tags: {cpu: '0', state: user}
+expected:
+  resource:
+    identical_across_runs: [service.instance.id, host.id]
+verdict: conforming
+---
+id: ID-006
+rule: identity
+title: 'Normative host.id form: lowercase UUID with hyphens'
+input:
+  host: {smbios_uuid: 4C4C4544004235108051B4C04F4E3732, fqdn: web-03.example.net, os: linux}
+  measurements:
+  - probe: system
+    metric: system.cpu.utilization
+    value: 0.1
+    tags: {cpu: '0', state: user}
+expected:
+  resource:
+    equals: {host.id: 4c4c4544-0042-3510-8051-b4c04f4e3732}
+    format: {host.id: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'}
+verdict: conforming
+---
+id: ID-007
+title: Windows in a WORKGROUP without a DNS suffix, host.name is the lowercase short name
+rule: identity
+input:
+  host: {machine_guid: 7c6d5e4f-3a2b-1c0d-9e8f-7a6b5c4d3e2f, short_name: SRV-WIN-02, dns_suffix: null, domain: WORKGROUP, os: windows}
+  measurements:
+  - {probe: system, metric: system.cpu.utilization, value: 0.2, tags: {cpu: '0', state: user}}
+expected:
+  resource:
+    equals: {host.name: srv-win-02}
+verdict: conforming
+---
+id: ID-008
+title: FQDN with a trailing dot, dot removed and lowercased
+rule: identity
+input:
+  host: {smbios_uuid: 4c4c4544-0042-3510-8051-b4c04f4e3732, fqdn: Web-01.Example.NET., os: linux}
+  measurements:
+  - {probe: system, metric: system.cpu.utilization, value: 0.1, tags: {cpu: '0', state: user}}
+expected:
+  resource:
+    equals: {host.name: web-01.example.net}
+verdict: conforming
+---
+id: ID-009
+title: Linux where hostname -f returns localhost.localdomain, short name without an invented suffix
+rule: identity
+input:
+  host: {smbios_uuid: 4c4c4544-0042-3510-8051-b4c04f4e3733, fqdn: localhost.localdomain, short_name: edge-07, os: linux}
+  measurements:
+  - {probe: system, metric: system.cpu.utilization, value: 0.1, tags: {cpu: '0', state: user}}
+expected:
+  resource:
+    equals: {host.name: edge-07}
+verdict: conforming
+---
+id: ID-010
+title: Two instances of the same probe, one scope per type and senhub.probe.name to tell them apart
+rule: identity
+input:
+  config:
+    exec:
+    - {name: backup_check, command: /opt/check_backup}
+    - {name: cert_check, command: /opt/check_cert}
+  measurements:
+  - {probe: exec, instance_name: backup_check, metric: senhub.exec.value, value: 1, tags: {probe_name: backup_check, probe_type: exec}}
+  - {probe: exec, instance_name: cert_check, metric: senhub.exec.value, value: 0, tags: {probe_name: cert_check, probe_type: exec}}
+expected:
+  scope: {name: senhub.probe.exec, version_present: true}
+  points_in_order:
+  - equals: {senhub.probe.name: backup_check}
+    absent: [probe_name, probe_type]
+  - equals: {senhub.probe.name: cert_check}
+    absent: [probe_name, probe_type]
+verdict: conforming

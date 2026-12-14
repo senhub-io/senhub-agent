@@ -1,0 +1,68 @@
+id: CRD-001
+rule: cardinality
+title: 'Over budget: a single otel.metric.overflow=true series'
+input:
+  config:
+    policy:
+      series_budget: {senhub.probe.process: 3}
+  measurements:
+  - probe: process
+    metric: process.cpu.utilization
+    value: 0.1
+    tags: {pid: '101', name: a}
+  - probe: process
+    metric: process.cpu.utilization
+    value: 0.1
+    tags: {pid: '102', name: b}
+  - probe: process
+    metric: process.cpu.utilization
+    value: 0.1
+    tags: {pid: '103', name: c}
+  - probe: process
+    metric: process.cpu.utilization
+    value: 0.1
+    tags: {pid: '104', name: d}
+  - probe: process
+    metric: process.cpu.utilization
+    value: 0.1
+    tags: {pid: '105', name: e}
+expected:
+  series_per_metric: {process.cpu.utilization: 3}
+  overflow_series:
+    exact_attributes: {otel.metric.overflow: true}
+  sum_preserved: true
+  reporting:
+    agent_metric_present: true
+    agent_log:
+      contains: [senhub.probe.process, process.cpu.utilization]
+verdict: conforming
+---
+id: CRD-002
+rule: cardinality
+title: 'Under budget: no overflow series'
+input:
+  config:
+    policy:
+      series_budget: {senhub.probe.process: 10}
+  measurements:
+  - probe: process
+    metric: process.cpu.utilization
+    value: 0.1
+    tags: {pid: '101', name: a}
+expected:
+  points:
+    absent: [otel.metric.overflow]
+verdict: conforming
+---
+id: CRD-003
+rule: cardinality
+title: 'Default budget: 2000 series per metric per agent'
+input:
+  config:
+    policy: {}
+  generated_measurements: {probe: process, metric: process.cpu.utilization, distinct_combinations: 2500}
+expected:
+  series_per_metric: {process.cpu.utilization: 2000}
+  overflow_series:
+    exact_attributes: {otel.metric.overflow: true}
+verdict: conforming

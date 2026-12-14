@@ -1,0 +1,161 @@
+id: LOG-001
+rule: log-severity
+title: Syslog priorities mapping
+input:
+  syslog_messages:
+  - {raw: '<8>1 2026-12-14T08:00:00Z h1 app - - - m0'}
+  - {raw: '<10>1 2026-12-14T08:00:00Z h1 app - - - m2'}
+  - {raw: '<11>1 2026-12-14T08:00:00Z h1 app - - - m3'}
+  - {raw: '<12>1 2026-12-14T08:00:00Z h1 app - - - m4'}
+  - {raw: '<13>1 2026-12-14T08:00:00Z h1 app - - - m5'}
+  - {raw: '<14>1 2026-12-14T08:00:00Z h1 app - - - m6'}
+  - {raw: '<15>1 2026-12-14T08:00:00Z h1 app - - - m7'}
+expected:
+  logs_in_order:
+  - {severity_number: 21}
+  - {severity_number: 21}
+  - {severity_number: 17}
+  - {severity_number: 13}
+  - {severity_number: 9}
+  - {severity_number: 9}
+  - {severity_number: 5}
+  severity_text_present: true
+verdict: conforming
+---
+id: LOG-002
+rule: log-severity
+title: journald PRIORITY field
+input:
+  journald_entries:
+  - {PRIORITY: '3', MESSAGE: Failed to start nginx.service, _HOSTNAME: web-01}
+  - {PRIORITY: '6', MESSAGE: Started session 42 of user deploy.}
+expected:
+  logs_in_order:
+  - {severity_number: 17, body: Failed to start nginx.service}
+  - {severity_number: 9, body: Started session 42 of user deploy.}
+verdict: conforming
+---
+id: LOG-003
+rule: log-severity
+title: Windows event log native level
+input:
+  windows_events:
+  - {Level: 1, Message: critical}
+  - {Level: 2, Message: error}
+  - {Level: 3, Message: warning}
+  - {Level: 4, Message: info}
+  - {Level: 5, Message: verbose}
+expected:
+  logs_in_order:
+  - {severity_number: 21}
+  - {severity_number: 17}
+  - {severity_number: 13}
+  - {severity_number: 9}
+  - {severity_number: 5}
+verdict: conforming
+---
+id: LOG-004
+rule: log-severity
+title: logfmt line, level field
+input:
+  file_lines: ['ts=2026-12-14T08:00:00Z level=error msg="upstream unreachable" upstream=10.0.0.5', 'ts=2026-12-14T08:00:01Z level=warn msg="slow query"']
+expected:
+  logs_in_order:
+  - {severity_number: 17, severity_text: error, body_unchanged: true}
+  - {severity_number: 13, severity_text: warn, body_unchanged: true}
+verdict: conforming
+---
+id: LOG-005
+rule: log-severity
+title: JSON line, level field
+input:
+  file_lines: ['{"time":"2026-12-14T08:00:00Z","level":"ERROR","msg":"payment failed"}', '{"time":"2026-12-14T08:00:00Z","level":"debug","msg":"cache hit"}']
+expected:
+  logs_in_order:
+  - {severity_number: 17, severity_text: ERROR, body_unchanged: true}
+  - {severity_number: 5, severity_text: debug, body_unchanged: true}
+verdict: conforming
+---
+id: LOG-006
+rule: log-severity
+title: klog line, structured prefix
+input:
+  file_lines: ['E1214 08:00:00.123456    1234 controller.go:114] failed to sync pod', 'I1214 08:00:00.123456    1234 controller.go:120] synced']
+expected:
+  logs_in_order:
+  - {severity_number: 17}
+  - {severity_number: 9}
+verdict: conforming
+---
+id: LOG-007
+rule: log-severity
+title: 'Free text containing a level word: no level is invented'
+input:
+  file_lines: [Backup finished with 0 errors in 42 s, The error page template was updated, 'WARNING: this is a banner, not a level']
+expected:
+  logs_in_order:
+  - {severity_number: 0, body_unchanged: true}
+  - {severity_number: 0, body_unchanged: true}
+  - {severity_number: 0, body_unchanged: true}
+  log_attributes:
+    absent: [senhub.log.transport_severity_number]
+verdict: conforming
+---
+id: LOG-008
+rule: log-severity
+title: logfmt with an unknown level value
+input:
+  file_lines: [level=chatty msg="something"]
+expected:
+  logs_in_order:
+  - {severity_number: 0, severity_text: chatty}
+verdict: conforming
+---
+id: LOG-009
+rule: log-severity
+title: The body stays the original message, byte for byte (UTF-8 and escaped quotes)
+input:
+  file_lines: ['level=info msg="naïve café, \"quoted\""  extra=1']
+expected:
+  logs_in_order:
+  - {body_unchanged: true}
+verdict: conforming
+---
+id: LOG-010
+rule: log-severity
+title: 'Structured message in a journald stream: the message level wins over PRIORITY'
+input:
+  journald_entries:
+  - {PRIORITY: '6', MESSAGE: level=error msg="db down"}
+expected:
+  logs_in_order:
+  - {severity_number: 17, severity_text: error, body_unchanged: true}
+  log_attributes:
+    equals: {senhub.log.transport_severity_number: 9}
+verdict: conforming
+---
+id: LOG-011
+rule: log-severity
+title: The structured message level wins even when less severe than transport
+input:
+  syslog_messages:
+  - {raw: '<11>1 2026-12-14T08:00:00Z h1 app - - - {"level":"info","msg":"retry ok"}'}
+expected:
+  logs_in_order:
+  - {severity_number: 9, severity_text: info}
+  log_attributes:
+    equals: {senhub.log.transport_severity_number: 17}
+verdict: conforming
+---
+id: LOG-012
+rule: log-severity
+title: 'Unstructured message: the transport priority applies'
+input:
+  journald_entries:
+  - {PRIORITY: '4', MESSAGE: disk almost full on /var}
+expected:
+  logs_in_order:
+  - {severity_number: 13, body_unchanged: true}
+  log_attributes:
+    absent: [senhub.log.transport_severity_number]
+verdict: conforming
