@@ -1,0 +1,54 @@
+id: ENT-001
+rule: entities
+title: 'Host entity.state event: identity equals the resource host.id'
+input:
+  host: {smbios_uuid: 4c4c4544-0042-3510-8051-b4c04f4e3732, fqdn: web-01.example.net, os: linux}
+  measurements:
+  - probe: system
+    metric: system.cpu.utilization
+    value: 0.1
+    tags: {cpu: '0', state: user}
+  entities: [host]
+expected:
+  entity_event:
+    type: entity.state
+    entity.type: host
+    entity.id: {host.id: 4c4c4544-0042-3510-8051-b4c04f4e3732}
+    entity.description_present: [host.name]
+    resource:
+      equals: {service.name: senhub-agent}
+      present: [service.instance.id]
+  equal_across_signals:
+  - [evenement_entite.entity.id.host.id, metriques.ressource.host.id]
+verdict: conforming
+---
+id: ENT-002
+rule: entities
+title: Entity events are not sent to the logs output
+input:
+  entities: [host]
+  outputs: [otlp_journaux, otlp_entites]
+expected:
+  otlp_logs_output:
+    no_record_with: [entity.type, entity.id]
+  otlp_entities_output: {at_least_one: entity.state}
+verdict: conforming
+---
+id: ENT-003
+rule: entities
+title: 'SNMP device: network.device entity with the same id as the resource'
+input:
+  config:
+    snmp:
+      targets:
+      - {address: 10.0.0.12}
+  snmp_responses:
+    10.0.0.12: {sysName: sw-core-01.example.net, entPhysicalSerialNum_chassis: FOC1234X0AB, enterprise: 9}
+  entities: [network.device]
+expected:
+  entity_event:
+    entity.type: network.device
+    entity.id: {network.device.id: 'serial:9:FOC1234X0AB'}
+  equal_across_signals:
+  - [evenement_entite.entity.id.network.device.id, metriques.ressource_cible.network.device.id]
+verdict: conforming

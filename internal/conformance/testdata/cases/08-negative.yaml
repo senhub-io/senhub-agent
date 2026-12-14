@@ -1,0 +1,136 @@
+id: NEG-001
+rule: forbidden
+title: host tag as a point attribute
+injected_output:
+  resource: {host.id: 4c4c4544-0042-3510-8051-b4c04f4e3732, host.name: web-01.example.net, service.name: senhub-agent, service.instance.id: 6a0d9c2e-3b1f-4e8a-9c7d-1f2e3a4b5c6d}
+  scope: {name: senhub.probe.system, version: 1.4.2}
+  points:
+  - metric: system.cpu.utilization
+    attributes: {cpu.mode: user, host: web-01}
+verdict: rejected
+violates: forbidden
+---
+id: NEG-002
+rule: service-name
+title: Unknown service.name
+injected_output:
+  resource: {host.id: 4c4c4544-0042-3510-8051-b4c04f4e3732, host.name: web-01.example.net, service.name: 'unknown_service:senhub', service.instance.id: 6a0d9c2e-3b1f-4e8a-9c7d-1f2e3a4b5c6d}
+  scope: {name: senhub.probe.system, version: 1.4.2}
+  points:
+  - metric: system.cpu.utilization
+    attributes: {cpu.mode: user}
+verdict: rejected
+violates: service-name
+---
+id: NEG-003
+rule: identity
+title: host.id missing on a host metric
+injected_output:
+  resource: {host.name: web-01.example.net, service.name: senhub-agent, service.instance.id: 6a0d9c2e-3b1f-4e8a-9c7d-1f2e3a4b5c6d}
+  scope: {name: senhub.probe.system, version: 1.4.2}
+  points:
+  - metric: system.cpu.utilization
+    attributes: {cpu.mode: user}
+verdict: rejected
+violates: identity
+---
+id: NEG-004
+rule: identity
+title: host.id without hyphens or lowercase
+injected_output:
+  resource: {host.id: 4C4C4544004235108051B4C04F4E3732, host.name: web-01.example.net, service.name: senhub-agent, service.instance.id: 6a0d9c2e-3b1f-4e8a-9c7d-1f2e3a4b5c6d}
+  scope: {name: senhub.probe.system, version: 1.4.2}
+  points:
+  - metric: system.cpu.utilization
+    attributes: {cpu.mode: user}
+verdict: rejected
+violates: identity
+---
+id: NEG-005
+rule: identity
+title: Scope name not of the form senhub.probe.<probe>
+injected_output:
+  resource: {host.id: 4c4c4544-0042-3510-8051-b4c04f4e3732, host.name: web-01.example.net, service.name: senhub-agent, service.instance.id: 6a0d9c2e-3b1f-4e8a-9c7d-1f2e3a4b5c6d}
+  scope: {name: system_probe, version: ''}
+  points:
+  - metric: system.cpu.utilization
+    attributes: {cpu.mode: user}
+verdict: rejected
+violates: identity
+---
+id: NEG-006
+rule: forbidden
+title: modbus.host as a point attribute
+injected_output:
+  resource: {host.id: 4c4c4544-0042-3510-8051-b4c04f4e3732, host.name: web-01.example.net, service.name: senhub-agent, service.instance.id: 6a0d9c2e-3b1f-4e8a-9c7d-1f2e3a4b5c6d}
+  scope: {name: senhub.probe.modbus, version: 1.4.2}
+  points:
+  - metric: senhub.modbus.register.value
+    attributes: {modbus.host: 192.0.2.50, register: '40001'}
+verdict: rejected
+violates: forbidden
+---
+id: NEG-007
+rule: log-severity
+title: Level guessed from free text
+input_log: Backup finished with 0 errors in 42 s
+injected_output:
+  log: {severity_number: 17, severity_text: error, body: Backup finished with 0 errors in 42 s}
+verdict: rejected
+violates: log-severity
+---
+id: NEG-008
+rule: cardinality
+title: Overflow series with another attribute, or as a string
+injected_output:
+  points:
+  - metric: process.cpu.utilization
+    attributes: {otel.metric.overflow: 'true', process.pid: 999}
+verdict: rejected
+violates: cardinality
+---
+id: NEG-009
+rule: naming
+title: Underscore-converted name in the OTLP output
+injected_output:
+  resource: {host_name: web-01.example.net, host.id: 4c4c4544-0042-3510-8051-b4c04f4e3732, service.name: senhub-agent, service.instance.id: 6a0d9c2e-3b1f-4e8a-9c7d-1f2e3a4b5c6d}
+  scope: {name: senhub.probe.system, version: 1.4.2}
+  points:
+  - metric: system.cpu.utilization
+    attributes: {cpu.mode: user}
+verdict: rejected
+violates: naming
+---
+id: NEG-010
+rule: remote-syslog
+title: Invented host.id for a syslog sender
+injected_output:
+  resource: {host.id: 'name:db-02', host.name: db-02.example.net, service.name: senhub-agent, service.instance.id: 6a0d9c2e-3b1f-4e8a-9c7d-1f2e3a4b5c6d}
+  scope: {name: senhub.probe.syslog, version: 1.4.2}
+  log: {severity_number: 17, body: could not write block}
+verdict: rejected
+violates: remote-syslog
+---
+id: NEG-011
+title: probe_name and probe_type as point attributes with the legacy option off
+rule: forbidden
+injected_output:
+  resource: {host.id: 4c4c4544-0042-3510-8051-b4c04f4e3732, host.name: web-01.example.net, service.name: senhub-agent, service.instance.id: 6a0d9c2e-3b1f-4e8a-9c7d-1f2e3a4b5c6d}
+  scope: {name: senhub.probe.system, version: 1.4.2}
+  points:
+  - metric: system.cpu.utilization
+    attributes: {cpu.mode: user, probe_name: system, probe_type: system, senhub.probe.name: system}
+verdict: rejected
+violates: forbidden
+---
+id: NEG-012
+title: Point without senhub.probe.name
+rule: identity
+injected_output:
+  resource: {host.id: 4c4c4544-0042-3510-8051-b4c04f4e3732, host.name: web-01.example.net, service.name: senhub-agent, service.instance.id: 6a0d9c2e-3b1f-4e8a-9c7d-1f2e3a4b5c6d}
+  scope: {name: senhub.probe.system, version: 1.4.2}
+  points:
+  - metric: system.cpu.utilization
+    attributes: {cpu.mode: user}
+verdict: rejected
+violates: identity

@@ -1,0 +1,205 @@
+id: TGT-001
+rule: tracked-target
+title: SNMP switch with a serial number gets its own resource
+input:
+  host: {smbios_uuid: 4c4c4544-0042-3510-8051-b4c04f4e3732, fqdn: poller-01.example.net}
+  config:
+    snmp:
+      targets:
+      - {address: 10.0.0.12, port: 161}
+  snmp_responses:
+    10.0.0.12: {sysName: sw-core-01.example.net, entPhysicalSerialNum_chassis: FOC1234X0AB, enterprise: 9, snmpEngineID: 800000090300AABBCCDDEEFF, lldpLocChassisId: 'AA:BB:CC:DD:EE:FF'}
+  measurements:
+  - probe: snmp
+    metric: system.network.io
+    value: 123456
+    tags: {instance: 10.0.0.12, host: sw-core-01, ifName: GigabitEthernet1/0/1, direction: receive}
+expected:
+  resource_count: 2
+  target_resource:
+    equals: {network.device.id: 'serial:9:FOC1234X0AB', host.name: sw-core-01.example.net, service.name: senhub-agent}
+    absent: [host.id]
+  points:
+    equals: {network.interface.name: GigabitEthernet1/0/1, network.io.direction: receive, server.address: 10.0.0.12, server.port: 161}
+    absent: [instance, host, ifName]
+verdict: conforming
+---
+id: TGT-002
+rule: tracked-target
+title: An exposed hardware UUID does not change the device identity
+input:
+  config:
+    snmp:
+      targets:
+      - {address: 10.0.0.13}
+  snmp_responses:
+    10.0.0.13: {sysName: rtr-01, entPhysicalUUID_chassis: 1b4e28ba-2fa1-11d2-883f-0016d3cca427, entPhysicalSerialNum_chassis: JN1234567, enterprise: 2636}
+  measurements:
+  - probe: snmp
+    metric: system.network.io
+    value: 1
+    tags: {instance: 10.0.0.13, ifName: ge-0/0/0, direction: transmit}
+expected:
+  target_resource:
+    equals: {network.device.id: 'serial:2636:JN1234567'}
+verdict: conforming
+---
+id: TGT-003
+rule: tracked-target
+title: Fallback order serial > mac > engine > name > mgmt
+input:
+  config:
+    snmp:
+      targets:
+      - {address: 10.0.0.14}
+      - {address: 10.0.0.15}
+      - {address: 10.0.0.16}
+      - {address: 10.0.0.17}
+  snmp_responses:
+    10.0.0.14: {sysName: sw-acc-01, snmpEngineID: 80001F8880C71100000A1B2C3D, lldpLocChassisId: '00:11:22:33:44:55'}
+    10.0.0.15: {sysName: sw-acc-02, snmpEngineID: 80001F8880C71100000A1B2C3E}
+    10.0.0.16: {sysName: sw-acc-03}
+    10.0.0.17: {}
+  measurements:
+  - probe: snmp
+    metric: system.network.io
+    value: 1
+    tags: {instance: 10.0.0.14, ifName: '1', direction: receive}
+  - probe: snmp
+    metric: system.network.io
+    value: 1
+    tags: {instance: 10.0.0.15, ifName: '1', direction: receive}
+  - probe: snmp
+    metric: system.network.io
+    value: 1
+    tags: {instance: 10.0.0.16, ifName: '1', direction: receive}
+  - probe: snmp
+    metric: system.network.io
+    value: 1
+    tags: {instance: 10.0.0.17, ifName: '1', direction: receive}
+expected:
+  target_resources:
+    10.0.0.14:
+      equals: {network.device.id: 'mac:00:11:22:33:44:55'}
+    10.0.0.15:
+      equals: {network.device.id: 'engine:80001F8880C71100000A1B2C3E'}
+    10.0.0.16:
+      equals: {network.device.id: 'name:sw-acc-03'}
+    10.0.0.17:
+      equals: {network.device.id: 'mgmt:10.0.0.17'}
+verdict: conforming
+---
+id: TGT-004
+rule: tracked-target
+title: Modbus PLC gets its own resource, identified by its configured name
+input:
+  config:
+    modbus:
+      targets:
+      - {address: 192.0.2.50, port: 502, name: plc-pump-03}
+  measurements:
+  - probe: modbus
+    metric: senhub.modbus.register.value
+    value: 42
+    tags: {host: 192.0.2.50, register: '40001'}
+expected:
+  target_resource:
+    equals: {network.device.id: 'name:plc-pump-03', host.name: plc-pump-03, service.name: senhub-agent}
+  points:
+    equals: {server.address: 192.0.2.50, server.port: 502}
+    absent: [host, modbus.host]
+verdict: conforming
+---
+id: TGT-005
+rule: tracked-target
+title: 'Sticky identity downward: one incomplete poll does not lower it'
+input:
+  config:
+    snmp:
+      targets:
+      - {address: 10.0.0.12}
+  poll_cycles:
+  - {sysName: sw-core-01, entPhysicalSerialNum_chassis: FOC1234X0AB, enterprise: 9, snmpEngineID: 800000090300AABBCCDDEEFF}
+  - {sysName: sw-core-01, snmpEngineID: 800000090300AABBCCDDEEFF}
+  - {sysName: sw-core-01, entPhysicalSerialNum_chassis: FOC1234X0AB, enterprise: 9, snmpEngineID: 800000090300AABBCCDDEEFF}
+expected:
+  target_resource:
+    equals_every_cycle: {network.device.id: 'serial:9:FOC1234X0AB'}
+verdict: conforming
+---
+id: TGT-006
+rule: contact-point
+title: 'HTTP check: a contact point on the agent resource'
+input:
+  host: {smbios_uuid: 4c4c4544-0042-3510-8051-b4c04f4e3732, fqdn: web-01.example.net}
+  config:
+    http:
+      targets:
+      - {url: 'https://shop.example.net/health'}
+  measurements:
+  - probe: http
+    metric: http.client.request.duration
+    value: 0.083
+    tags: {instance: 'shop.example.net:443', status: '200'}
+expected:
+  resource_count: 1
+  resource:
+    equals: {host.id: 4c4c4544-0042-3510-8051-b4c04f4e3732, host.name: web-01.example.net}
+  points:
+    equals: {server.address: shop.example.net, server.port: 443, http.response.status_code: 200}
+    absent: [instance, url.full]
+verdict: conforming
+---
+id: TGT-007
+rule: contact-point
+title: 'Remote database probe: instance becomes server.address and server.port'
+input:
+  config:
+    mysql:
+      targets:
+      - {address: db.example.net, port: 3306}
+  measurements:
+  - probe: mysql
+    metric: senhub.mysql.connections
+    value: 12
+    tags: {instance: 'db.example.net:3306'}
+expected:
+  points:
+    equals: {server.address: db.example.net, server.port: 3306}
+    absent: [instance]
+verdict: conforming
+---
+id: TGT-008
+rule: remote-syslog
+title: 'Syslog from another machine: sender resource without host.id'
+input:
+  host: {smbios_uuid: 4c4c4544-0042-3510-8051-b4c04f4e3732, fqdn: collector-01.example.net}
+  syslog_messages:
+  - {source_ip: 10.0.1.20, raw: '<11>1 2026-12-14T08:00:00Z db-02.example.net postgres 811 - - could not write block'}
+expected:
+  resource:
+    equals: {host.name: db-02.example.net, service.name: senhub-agent}
+    absent: [host.id]
+  scope: {name: senhub.probe.syslog, version_present: true}
+  log: {severity_number: 17, severity_text: err, body_unchanged: true}
+  log_attributes:
+    equals: {client.address: 10.0.1.20}
+    absent: [host, hostname]
+  no_entity_event: true
+verdict: conforming
+---
+id: TGT-009
+rule: tracked-target
+title: 'Sticky identity upward: a rank that becomes readable does not change it'
+input:
+  config:
+    snmp:
+      targets:
+      - {address: 10.0.0.18}
+  poll_cycles:
+  - {sysName: sw-edge-01, lldpLocChassisId: '00:11:22:33:44:77'}
+  - {sysName: sw-edge-01, lldpLocChassisId: '00:11:22:33:44:77', entPhysicalSerialNum_chassis: FOC9999Z0ZZ, enterprise: 9}
+expected:
+  target_resource:
+    equals_every_cycle: {network.device.id: 'mac:00:11:22:33:44:77'}
+verdict: conforming
