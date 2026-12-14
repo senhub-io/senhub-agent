@@ -121,6 +121,12 @@ type ResolveOptions struct {
 	// are passed through as OTel attributes. Defaults to true via the
 	// zero-value-ResolveOptions caller path.
 	IncludeProbeTags bool
+	// ContractAttributes emits the telemetry contract's point attributes:
+	// the agent's own host, os and platform tags stay off the point (the
+	// resource carries the host's identity), and the probe instance is
+	// senhub.probe.name instead of probe_name and probe_type (section 5).
+	// PRTG, Nagios and Prometheus keep the legacy form.
+	ContractAttributes bool
 }
 
 // DefaultResolveOptions returns the resolver's permissive default

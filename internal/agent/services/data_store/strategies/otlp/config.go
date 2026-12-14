@@ -153,6 +153,7 @@ const (
 	DefaultRetryMax           = 30 * time.Second
 	DefaultRetryMaxElapsed    = 1 * time.Minute
 	DefaultServiceName        = "senhub-agent"
+	DefaultLegacyAttributes   = true
 )
 
 // TLSConfig mirrors the relevant subset of crypto/tls + grpc credentials
@@ -403,6 +404,12 @@ type Config struct {
 	// StalenessTTL evicts series that received no datapoint for this
 	// long (see DefaultStalenessTTL). 0 disables eviction.
 	StalenessTTL time.Duration
+	// LegacyAttributes keeps the pre-contract point attributes (host, os,
+	// platform, probe_name, probe_type) and a single scope. Turning it off
+	// moves every one of them at once, since each renamed label is a new
+	// series: on by default in the release that introduces it, off by
+	// default once the dual-write window closes.
+	LegacyAttributes bool
 	// KeepaliveInterval re-exports a vouched gauge whose last exported
 	// point is older than this (see DefaultKeepaliveInterval). 0
 	// disables it.
@@ -604,6 +611,7 @@ func defaultConfig() Config {
 		MaxStoreSize:            DefaultMaxStoreSize,
 		MaxActiveSeriesPerProbe: DefaultMaxActiveSeriesPerProbe,
 		StalenessTTL:            DefaultStalenessTTL,
+		LegacyAttributes:        DefaultLegacyAttributes,
 		KeepaliveInterval:       DefaultKeepaliveInterval,
 		MemoryLimit: MemoryLimitConfig{
 			SoftMiB:       DefaultMemoryLimitSoftMiB,
@@ -738,6 +746,9 @@ func ParseConfig(params configuration.StorageConfigParams) (Config, error) {
 		cfg.MaxActiveSeriesPerProbe = v
 	}
 
+	if v, ok := params["legacy_attributes"].(bool); ok {
+		cfg.LegacyAttributes = v
+	}
 	if raw, ok := params["staleness_ttl"]; ok {
 		str, isStr := raw.(string)
 		if !isStr {

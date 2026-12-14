@@ -140,6 +140,11 @@ otlp:
   # Cardinality caps and staleness (see "Cardinality controls").
   max_store_size: 50000           # default 50000 series in all; 0 = unbounded
   max_active_series_per_probe: 10000  # default 10000 per probe; 0 = no per-probe cap
+  legacy_attributes: true         # default true; keep the pre-contract point
+                                  # attributes: host, os, platform, probe_name,
+                                  # probe_type, one scope for every probe.
+                                  # false: senhub.probe.name on each point and
+                                  # one scope per probe (senhub.probe.<type>)
   staleness_ttl: 10m              # default 10m; a series silent this long is
                                   # evicted. 0s disables eviction
   keepalive_interval: 4m          # default 4m; a gauge from a probe that
