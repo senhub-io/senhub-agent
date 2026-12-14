@@ -1,9 +1,9 @@
 <img src="../../assets/probe-logos/vsphere_ha.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Pro**: requires a Pro or Enterprise license.
 
-# Overview
+# VMware vSphere HA
 
 The vSphere HA probe monitors VMware vSphere high-availability infrastructure from a single vCenter: **vSAN cluster health** (via the vSAN health API) and, optionally, **NSX-T overlay status** (via the NSX manager REST API). One probe instance monitors one vCenter; add more instances for additional vCenters.
 
@@ -17,9 +17,9 @@ The vSphere HA probe monitors VMware vSphere high-availability infrastructure fr
 
 All metrics are emitted under the `senhub.vsphere_ha.*` namespace. vSAN metrics carry a `cluster` attribute (one series per cluster); NSX edge-cluster health carries an `edge_cluster_id` attribute (one series per edge cluster). Both act as filters in the Sensor URLs tab of the console. NSX-T monitoring is only performed when `nsx_endpoint` and `nsx_username` are configured; a vCenter-only setup collects vSAN metrics alone.
 
-# Quick Start
+## Quick Start
 
-## Basic Configuration (vSAN only)
+### Basic Configuration (vSAN only)
 
 ```yaml
 # probes.d/40-vsphere-ha.yaml — each file under probes.d/ is a YAML array of probes
@@ -35,7 +35,7 @@ All metrics are emitted under the `senhub.vsphere_ha.*` namespace. vSAN metrics 
 
 `vcenter_url` may be given with or without a scheme; `https://` is assumed when none is provided. The `${secret:...}` reference resolves the password from the OS-native secret store (see [Configuration](../configuration.md)).
 
-## With NSX-T Monitoring
+### With NSX-T Monitoring
 
 Add the NSX manager endpoint and credentials to also collect NSX overlay health:
 
@@ -56,7 +56,7 @@ Add the NSX manager endpoint and credentials to also collect NSX overlay health:
 
 When `nsx_endpoint` or `nsx_username` is omitted, the probe collects vSAN metrics only. A vSAN collection failure marks the probe down (`up = 0`); an NSX failure is non-fatal and leaves the vSAN metrics intact.
 
-# Configuration Parameters
+## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
@@ -76,17 +76,17 @@ When `nsx_endpoint` or `nsx_username` is omitted, the probe collects vSAN metric
 
 <!-- schema:params:end -->
 
-# Metrics Collected
+## Metrics Collected
 
 vSAN metrics carry a `cluster` attribute identifying the vSAN cluster; the objects metric splits healthy vs degraded via an OTel attribute rather than separate metric names.
 
-## Overview
+### Overview
 
 | Metric | Unit | Description |
 |--------|------|-------------|
 | `senhub.vsphere_ha.up` | `1` | `1` when the vCenter session was live and vSAN answered this cycle, else `0` |
 
-## vSAN
+### vSAN
 
 | Metric | Unit | Description |
 |--------|------|-------------|
@@ -95,7 +95,7 @@ vSAN metrics carry a `cluster` attribute identifying the vSAN cluster; the objec
 | `senhub.vsphere_ha.vsan.objects` | `{object}` | vSAN object count, split by `senhub.vsphere_ha.vsan.object.state` (`healthy` / `degraded`) |
 | `senhub.vsphere_ha.vsan.resync` | `By` | Total bytes pending vSAN resync on the cluster |
 
-## NSX-T
+### NSX-T
 
 | Metric | Unit | Description |
 |--------|------|-------------|
@@ -105,7 +105,7 @@ vSAN metrics carry a `cluster` attribute identifying the vSAN cluster; the objec
 | `senhub.vsphere_ha.nsx.logical_switches` | `{switch}` | Number of logical switches (segments) |
 | `senhub.vsphere_ha.nsx.edge_cluster.health` | `1` | Per-edge-cluster health (1 = all members UP, else 0), attribute `nsx.edge_cluster.id` |
 
-## Filtering (Sensor URLs tab of the console)
+### Filtering (Sensor URLs tab of the console)
 
 The Sensor URLs tab of the console exposes filters for this probe:
 
@@ -113,13 +113,13 @@ The Sensor URLs tab of the console exposes filters for this probe:
 - **vSAN Cluster** — pick a specific cluster
 - **NSX Edge Cluster** — pick a specific edge cluster
 
-# Requirements
+## Requirements
 
 - **vCenter** reachable from the agent host (HTTPS, default port 443) with vSAN enabled on the monitored clusters.
 - A **vCenter user** with read access to the vSAN cluster health view (a read-only monitoring role is sufficient; no administrative rights are required).
 - For NSX-T monitoring: an **NSX manager** reachable over HTTPS and an NSX user with read access to the manager REST API (`/api/v1/cluster/status`, `/transport-nodes/status`, `/logical-switches`, `/edge-clusters`).
 
-# Outputs
+## Outputs
 
 vSphere HA metrics are available through every configured output — OTLP, Prometheus, and the pull formats (PRTG, Nagios, Web UI). For PRTG and Nagios, query the probe by its configured `name`:
 

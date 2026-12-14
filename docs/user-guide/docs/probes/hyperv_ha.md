@@ -1,9 +1,9 @@
 <img src="../../assets/probe-logos/hyperv_ha.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Pro**: requires a Pro or Enterprise license.
 
-# Overview
+# Hyper-V HA
 
 The Hyper-V HA probe monitors **Hyper-V Replica** and **Windows Failover Cluster** health on a Windows host. It reads two WMI namespaces locally — `root\virtualization\v2` for replica relationships and `root\MSCluster` for cluster node and resource-group state — so no credentials or network endpoint are configured. One probe instance monitors the host it runs on.
 
@@ -23,9 +23,9 @@ The Failover Clustering feature is **optional**: when it is not installed the
 `root\MSCluster` query fails and the probe simply emits no cluster metrics for
 that cycle, without erroring out. Replica metrics are unaffected.
 
-# Quick Start
+## Quick Start
 
-## Basic Configuration
+### Basic Configuration
 
 ```yaml
 # probes.d/40-hyperv-ha.yaml — each file under probes.d/ is a YAML array of probes
@@ -39,7 +39,7 @@ The probe queries WMI on the local host under the agent's service account. There
 is no endpoint, username or password to configure — the agent must run on the
 Hyper-V host itself.
 
-## Longer Interval
+### Longer Interval
 
 Replica and cluster state change slowly; a longer interval keeps WMI load low:
 
@@ -52,7 +52,7 @@ Replica and cluster state change slowly; a longer interval keeps WMI load low:
     timeout: 30
 ```
 
-# Configuration Parameters
+## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
@@ -65,19 +65,19 @@ Replica and cluster state change slowly; a longer interval keeps WMI load low:
 
 <!-- schema:params:end -->
 
-# Metrics Collected
+## Metrics Collected
 
 Every datapoint carries a `metric_type` tag. Per-resource series additionally
 carry the VM, node or group identifier as an OTel attribute so instances stay
 distinct in OTLP/Prometheus.
 
-## Overview
+### Overview
 
 | Metric | Unit | Description |
 |--------|------|-------------|
 | `senhub.hyperv_ha.up` | `1` | `1` when the replica WMI namespace answered this cycle, else `0` |
 
-## Replica
+### Replica
 
 | Metric | Unit | Resource attribute | Description |
 |--------|------|--------------------|-------------|
@@ -85,14 +85,14 @@ distinct in OTLP/Prometheus.
 | `senhub.hyperv_ha.replica.state` | `1` | `vm.name` | Raw replication state numeric value |
 | `senhub.hyperv_ha.replica.lag` | `s` | `vm.name` | Seconds since the last successful replication |
 
-## Cluster
+### Cluster
 
 | Metric | Unit | Resource attribute | Description |
 |--------|------|--------------------|-------------|
 | `senhub.hyperv_ha.cluster.node.state` | `1` | `cluster.node` | Cluster node state (1 = Up, 0 = Down/Paused/Joining) |
 | `senhub.hyperv_ha.cluster.group.state` | `1` | `cluster.group` | Cluster resource-group state (1 = Online, 0 = Offline/Failed/Partial) |
 
-## Filtering (Sensor URLs tab of the console)
+### Filtering (Sensor URLs tab of the console)
 
 The Sensor URLs tab of the console exposes filters for this probe:
 
@@ -100,7 +100,7 @@ The Sensor URLs tab of the console exposes filters for this probe:
 - **Cluster Node** — pick a specific Failover Cluster node
 - **Cluster Group** — pick a specific Failover Cluster resource group
 
-# Requirements
+## Requirements
 
 - The agent must run **on the Hyper-V host** (Windows). WMI is queried locally;
   the probe is refused on non-Windows platforms.
@@ -110,7 +110,7 @@ The Sensor URLs tab of the console exposes filters for this probe:
   when it is installed (`root\MSCluster`); otherwise they are silently skipped.
 - The agent service account needs **WMI read access** to those namespaces.
 
-# Outputs
+## Outputs
 
 Hyper-V HA metrics are available through every configured output — OTLP, Prometheus, and the pull formats (PRTG, Nagios, Web UI). For PRTG and Nagios, query the probe by its configured `name`:
 

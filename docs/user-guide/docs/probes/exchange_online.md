@@ -1,9 +1,9 @@
 <img src="../../assets/probe-logos/exchange_online.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Pro**: requires a Pro or Enterprise license.
 
-# Overview
+# Exchange Online
 
 The Exchange Online probe monitors a Microsoft 365 tenant's Exchange Online service through the Microsoft 365 reporting and Graph APIs, providing mail-flow volumes, mailbox counts and storage, service-health status, and tenant reachability. Authentication uses an Azure AD app registration (client credentials); no user account or password is stored. One probe instance monitors one tenant; add more instances for additional tenants.
 
@@ -20,9 +20,9 @@ All metrics are emitted under the `senhub.exchange_online.*` namespace. Mail-flo
 metrics are cumulative counters over the reporting window; mailbox storage is
 reported in bytes.
 
-# Quick Start
+## Quick Start
 
-## Basic Configuration
+### Basic Configuration
 
 ```yaml
 # probes.d/40-exchange-online.yaml — each file under probes.d/ is a YAML array of probes
@@ -37,7 +37,7 @@ reported in bytes.
 
 The `${secret:...}` reference resolves the client secret from the OS-native secret store (see [Configuration](../configuration.md)). `tenant_id` and `client_id` identify the Azure AD tenant and the app registration used for authentication.
 
-## Multiple Tenants
+### Multiple Tenants
 
 Monitor several tenants with separate probe instances:
 
@@ -60,7 +60,7 @@ Monitor several tenants with separate probe instances:
     interval: 600
 ```
 
-# Configuration Parameters
+## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
@@ -75,16 +75,16 @@ Monitor several tenants with separate probe instances:
 
 <!-- schema:params:end -->
 
-# Metrics Collected
+## Metrics Collected
 
-## Overview
+### Overview
 
 | Metric | Unit | Description |
 |--------|------|-------------|
 | `senhub.exchange_online.up` | `1` | `1` when the Microsoft 365 reporting API answered this cycle, else `0` |
 | `senhub.exchange_online.service.health` | `1` | Exchange service-health status (Healthy=2, Degraded=1, Error/other=0), split by `senhub.exchange_online.service.display_name` |
 
-## Mail Flow
+### Mail Flow
 
 Mail-flow metrics are **cumulative counters** reported over the Microsoft 365 reporting window.
 
@@ -95,7 +95,7 @@ Mail-flow metrics are **cumulative counters** reported over the Microsoft 365 re
 | `senhub.exchange_online.mail.delivered` | `{mail}` | Messages delivered over the reporting window |
 | `senhub.exchange_online.mail.failed` | `{mail}` | Messages that failed delivery over the reporting window |
 
-## Mailboxes
+### Mailboxes
 
 | Metric | Unit | Description |
 |--------|------|-------------|
@@ -104,7 +104,7 @@ Mail-flow metrics are **cumulative counters** reported over the Microsoft 365 re
 | `senhub.exchange_online.mailbox.storage.used` | `By` | Total storage consumed across all mailboxes, in bytes |
 | `senhub.exchange_online.mailbox.quota_exceeded` | `{mailbox}` | Mailboxes that have exceeded their warning quota |
 
-# Requirements
+## Requirements
 
 - An **Azure AD app registration** in the monitored tenant, used for client-credentials (application) authentication.
 - A **client secret** issued for that app registration (referenced via `client_secret`).
@@ -118,7 +118,7 @@ Mail-flow metrics are **cumulative counters** reported over the Microsoft 365 re
     reporting window and publishes with a delay; values reflect the most recent
     window Microsoft has finalized rather than the current instant.
 
-# Outputs
+## Outputs
 
 Exchange Online metrics are available through every configured output — OTLP, Prometheus, and the pull formats (PRTG, Nagios, Web UI). For PRTG and Nagios, query the probe by its configured `name`:
 

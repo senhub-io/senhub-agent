@@ -1,9 +1,9 @@
 <img src="../../assets/probe-logos/netscaler.svg" alt="" class="probe-page-logo probe-page-logo-mdi">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Pro**: requires a Pro or Enterprise license.
 
-# Overview
+# NetScaler
 
 The NetScaler probe collects performance, health, and configuration metrics from Citrix NetScaler Application Delivery Controllers using the NITRO REST API. It provides comprehensive visibility into load balancing, SSL offloading, high availability, and system health.
 
@@ -21,15 +21,15 @@ The NetScaler probe collects performance, health, and configuration metrics from
 
 **API:** NITRO REST API (HTTP/HTTPS)
 
-# Prerequisites
+## Prerequisites
 
-## Required Components
+### Required Components
 
 1. **NetScaler NITRO API** - Enabled by default on all NetScaler appliances
 2. **Network Connectivity** - Agent server must reach NetScaler NSIP (port 443)
 3. **API User Account** - Local or LDAP user with read-only permissions
 
-## API User Requirements
+### API User Requirements
 
 **Option 1: Local NetScaler User (Recommended)**
 
@@ -47,7 +47,7 @@ If using external authentication:
 - Permissions: Read-only access (Command Policy: `read-only`)
 - Session Timeout: 900 seconds minimum (API queries can take time)
 
-## Network Requirements
+### Network Requirements
 
 **Ports:**
 - **443/tcp**: HTTPS (NITRO API)
@@ -56,9 +56,9 @@ If using external authentication:
 **Firewall Rules:**
 - Allow agent server > NetScaler NSIP on port 443
 
-# Quick Start
+## Quick Start
 
-## Minimal Configuration
+### Minimal Configuration
 
 Basic configuration for single NetScaler:
 
@@ -73,7 +73,7 @@ Basic configuration for single NetScaler:
     interval: 60
 ```
 
-## Recommended Production Configuration
+### Recommended Production Configuration
 
 Full configuration for an HA pair, with SSL validation and custom tags:
 
@@ -98,9 +98,9 @@ Full configuration for an HA pair, with SSL validation and custom tags:
 entries: a list is ignored without a warning, and so is a map placed
 outside `params`. Values must be strings.
 
-# Configuration Parameters
+## Configuration Parameters
 
-## Complete Parameter Reference
+### Complete Parameter Reference
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
@@ -120,11 +120,11 @@ outside `params`. Values must be strings.
 
 <!-- schema:params:end -->
 
-# Metrics Overview
+## Metrics Overview
 
 The NetScaler probe collects **33 metrics** across **13 resource types**:
 
-## Critical Metrics (Priority 1)
+### Critical Metrics (Priority 1)
 
 These metrics prevent production outages:
 
@@ -134,7 +134,7 @@ These metrics prevent production outages:
 | **High Availability** | 9 | Detect HA cluster issues, sync failures |
 | **Disk Usage** | 3 per partition | Monitor disk space (prevents silent failures) |
 
-## Performance Metrics
+### Performance Metrics
 
 | Category | Metrics | Purpose |
 |----------|---------|---------|
@@ -144,7 +144,7 @@ These metrics prevent production outages:
 | **Service Groups** | 3+ per group | Service group status and active members |
 | **SSL/TLS** | 2 | Global SSL transaction metrics |
 
-## Complete Metrics List
+### Complete Metrics List
 
 **System Metrics:**
 - `netscaler.system.cpu.usage` - Management CPU utilization (%)
@@ -206,17 +206,17 @@ Tags: `ha_node_id` (0 or 1), `ha_node_ip`, `is_local_node`, `connected_to`
 
 Tags: `partition` (`/`, `/var`, `/flash`)
 
-# High Availability (HA) Monitoring
+## High Availability (HA) Monitoring
 
 The NetScaler probe fully supports **High Availability clusters**:
 
-## HA Architecture
+### HA Architecture
 
 - Connects to **ONE node** (primary or secondary)
 - Collects metrics for **BOTH nodes** (local + remote)
 - Identifies nodes by IP address and node ID
 
-## Per-Node Metrics
+### Per-Node Metrics
 
 | Metric | Description | Values |
 |--------|-------------|--------|
@@ -225,26 +225,26 @@ The NetScaler probe fully supports **High Availability clusters**:
 | `ha.sync_status` | Configuration sync status | 1=SUCCESS, 0=FAILED |
 | `ha.sync_failures` | Sync failure counter | Incremental counter |
 
-## HA Tags
+### HA Tags
 
 - `ha_node_id`: Node ID (0 or 1)
 - `ha_node_ip`: Node IP address (e.g., "192.0.2.7")
 - `is_local_node`: "true" for connected node, "false" for remote
 - `connected_to`: Hostname of connected node
 
-## Recommended Alerting
+### Recommended Alerting
 
 - **WARNING**: `ha.sync_status = 0` (FAILED) - Configuration out of sync, investigate network issues or config conflicts
 - **CRITICAL**: `ha.state = 0` (UNKNOWN - HA broken) - Immediate action required
 - **INFO**: `ha.sync_failures > 0` - Intermittent sync issues, monitor if persistent
 
-# SSL Certificate Monitoring
+## SSL Certificate Monitoring
 
-## Purpose
+### Purpose
 
 Prevent production outages from expired SSL certificates.
 
-## Metrics
+### Metrics
 
 | Metric | Description | Values |
 |--------|-------------|--------|
@@ -253,14 +253,14 @@ Prevent production outages from expired SSL certificates.
 
 Tags: `certname` (e.g., "wildcard_prod_2025")
 
-## Recommended Alert Thresholds
+### Recommended Alert Thresholds
 
 - **30 days**: WARNING - Start renewal process
 - **15 days**: HIGH - Renewal urgent
 - **7 days**: CRITICAL - Imminent expiration
 - **0 days**: EXPIRED - Production outage risk
 
-## PRTG Alert Configuration
+### PRTG Alert Configuration
 
 ```json
 {
@@ -280,9 +280,9 @@ Tags: `certname` (e.g., "wildcard_prod_2025")
 }
 ```
 
-# PRTG Integration
+## PRTG Integration
 
-## Value Lookups
+### Value Lookups
 
 The NetScaler probe includes **PRTG Value Lookups** for human-readable status values.
 
@@ -296,7 +296,7 @@ The NetScaler probe includes **PRTG Value Lookups** for human-readable status va
 - `netscaler.ha.node.state`: UP, DOWN
 - `netscaler.ha.sync_status`: SUCCESS, FAILED
 
-## Installing Lookups
+### Installing Lookups
 
 1. **Download lookups:**
    - Open the SenHub Agent console: `http://localhost:8080/web/{agentkey}/`
@@ -316,7 +316,7 @@ The NetScaler probe includes **PRTG Value Lookups** for human-readable status va
    - Click **"Load Lookups and File Lists"**
    - Verify lookups appear in sensor channel configuration
 
-## PRTG Sensor Configuration
+### PRTG Sensor Configuration
 
 **Sensor 1: Load Balancing**
 
@@ -366,9 +366,9 @@ Key Channels: CPU Usage (%), Memory Usage (%), Network Throughput (Mbps), Disk U
 
 Key Channels: HA State (with lookup), HA Node State (with lookup), HA Sync Status (with lookup), HA Sync Failures (counter)
 
-# Nagios Integration
+## Nagios Integration
 
-## Check Command Configuration
+### Check Command Configuration
 
 **Check 1: Virtual Server Health**
 ```bash
@@ -413,9 +413,9 @@ define service {
 ```
 
 
-## Common Issues
+### Common Issues
 
-### 1. Authentication Failed
+#### 1. Authentication Failed
 
 **Error:**
 ```
@@ -433,7 +433,7 @@ Failed to authenticate with Netscaler
     -d '{"login":{"username":"user","password":"pass"}}'
   ```
 
-### 2. SSL Certificate Verification Failed
+#### 2. SSL Certificate Verification Failed
 
 **Error:**
 ```
@@ -444,7 +444,7 @@ Failed to create NITRO client: x509: certificate signed by unknown authority
 - **Option 1 (Recommended)**: Install NetScaler CA certificate on agent host
 - **Option 2 (Not recommended)**: Set `insecure_skip_verify: true` (testing only)
 
-### 3. Timeout Errors
+#### 3. Timeout Errors
 
 **Error:**
 ```
@@ -456,7 +456,7 @@ Context deadline exceeded
 - Check network latency to NetScaler
 - Verify NetScaler CPU usage is not maxed out
 
-### 4. HA Metrics Missing
+#### 4. HA Metrics Missing
 
 **Error:** No HA metrics collected
 
@@ -465,7 +465,7 @@ Context deadline exceeded
 - This is expected behavior for standalone deployments
 - Check NetScaler: `show ha node` (should return 0 or 2 nodes)
 
-## Debug Logging
+### Debug Logging
 
 Enable debug logging for NetScaler probe:
 
@@ -481,7 +481,7 @@ curl -X POST http://localhost:8080/api/{agentkey}/debug/logs \
 senhub-agent run --filter probe.netscaler
 ```
 
-## Capturing raw NITRO statistics
+### Capturing raw NITRO statistics
 
 When a metric reads 0 or looks wrong, the raw NITRO response shows what the
 appliance really returns. The agent can capture it with the credential of the
@@ -515,7 +515,7 @@ The captures hold the appliance's counters and state names, so review them
 before sharing. Exit code 0 on success, 1 when a query fails, 2 on a usage or
 configuration error.
 
-## License Requirements
+### License Requirements
 
 The NetScaler probe requires a **Pro** or **Enterprise** license.
 
@@ -527,7 +527,7 @@ The NetScaler probe requires a **Pro** or **Enterprise** license.
 
 Contact support@senhub.io for license information.
 
-## Support
+### Support
 
 - **Email**: support@senhub.io
 - **Documentation**: [agent.senhub.io/docs](https://agent.senhub.io/docs)

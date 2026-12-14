@@ -1,9 +1,9 @@
 <img src="../../assets/probe-logos/azure_container_apps.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Pro**: requires a Pro or Enterprise license.
 
-# Overview
+# Microsoft Entra ID
 
 The Microsoft Entra ID probe reports the health of one **Microsoft Entra ID tenant** (the directory behind Microsoft 365 and Azure): when application secrets and certificates expire, whether directory synchronisation with on-premises Active Directory is alive, how many users, groups, devices and licences the directory holds, the state of Microsoft's identity services, and the security posture of the tenant. It reads **Microsoft Graph** with an Entra ID app registration (client credentials): no user sign-in and nothing installed on any machine.
 
@@ -25,7 +25,7 @@ One probe instance covers one tenant; declare one instance per tenant. The colle
 | `apppermissions` | OAuth2 permission grants by consent, category and risk; service principals holding them | No |
 | `pim` | Privileged Identity Management role assignments, eligible and active | No |
 
-# Quick Start
+## Quick Start
 
 ```yaml
 # probes.d/43-entra-id.yaml — each file under probes.d/ is a YAML array of probes
@@ -42,7 +42,7 @@ One probe instance covers one tenant; declare one instance per tenant. The colle
 
 Without `modules` the probe runs `sp`, `sync`, `users`, `licenses` and `health`.
 
-# Requirements
+## Requirements
 
 - An **Entra ID app registration** with a **client secret**.
 - In *App registrations > API permissions*, the Microsoft Graph **Application** permissions (type *Application*, not *Delegated*) of the modules you enable, then **Grant admin consent**. A permission without admin consent is refused like a missing one.
@@ -67,7 +67,7 @@ The permissions are read-only. A minimal setup for the default modules is `Appli
 
 - Outbound HTTPS from the agent host to `login.microsoftonline.com` and `graph.microsoft.com`.
 
-## Shared credentials
+### Shared credentials
 
 To avoid repeating the identity of the app registration in every entry, set it once in the agent's environment. It serves every Azure probe. A probe that sets a key itself keeps its own value for that key.
 
@@ -80,7 +80,7 @@ To avoid repeating the identity of the app registration in every entry, set it o
 
 The secret is taken from the first of these that is set: `client_secret`, `client_secret_file`, `SENHUB_AZURE_CLIENT_SECRET`, `SENHUB_AZURE_CLIENT_SECRET_FILE`. A secret file that cannot be read is an error, not a fallback. The variables are read when the probe is configured, so changing them needs a restart. This probe needs no subscription.
 
-# Configuration Parameters
+## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
@@ -105,13 +105,13 @@ The secret is taken from the first of these that is set: `client_secret`, `clien
 
 Choose `auth_mode` with care: `cert`, `secret` and `certsecret` publish one series per credential, with its identifier, so a tenant with thousands of credentials gets thousands of series. Narrow them with `include` and `exclude`.
 
-# Metrics Collected
+## Metrics Collected
 
 Every metric below is published once, by one module, and carries the attribute `azure.tenant.id`. Counts are published with their state in attributes, and the classes of one attribute are **disjoint**: summing a count over an attribute gives the total of that population. Values of the attributes are lower snake case.
 
 Status metrics (`.status`) publish one point per state: `1` for the current state, `0` for the others.
 
-## Credentials (`sp`) and directory synchronisation (`sync`)
+### Credentials (`sp`) and directory synchronisation (`sync`)
 
 | Metric | Unit | Attributes | Description |
 |---|---|---|---|
@@ -120,7 +120,7 @@ Status metrics (`.status`) publish one point per state: `1` for the current stat
 | `azure.entra.directory_sync.age` | `s` | - | Time since the last successful directory synchronisation; absent for a cloud-only tenant |
 | `azure.entra.directory_sync.status` | `{status}` | `azure.entra.directory_sync.state` | `enabled` or `disabled` |
 
-## Provisioning job (`syncapp`)
+### Provisioning job (`syncapp`)
 
 | Metric | Unit | Attributes | Description |
 |---|---|---|---|
@@ -130,7 +130,7 @@ Status metrics (`.status`) publish one point per state: `1` for the current stat
 | `azure.entra.sync_job.execution.duration` | `s` | `azure.entra.service_principal.id`, `.name` | Duration of the last execution |
 | `azure.entra.sync_job.execution.age` | `s` | `azure.entra.service_principal.id`, `.name` | Time since the last execution finished |
 
-## Users (`users`) and licences (`licenses`)
+### Users (`users`) and licences (`licenses`)
 
 | Metric | Unit | Attributes | Description |
 |---|---|---|---|
@@ -141,14 +141,14 @@ Status metrics (`.status`) publish one point per state: `1` for the current stat
 | `azure.entra.license.limit` | `{license}` | same | Licences purchased, per paid user SKU |
 | `azure.entra.license.utilization` | `1` | same | Licences assigned over licences purchased, 0 to 1 |
 
-## Service health (`health`)
+### Service health (`health`)
 
 | Metric | Unit | Attributes | Description |
 |---|---|---|---|
 | `azure.entra.health.status` | `{status}` | `azure.entra.health.service`, `azure.entra.health.state` | `operational` or `degraded` state of a Microsoft Entra service |
 | `azure.entra.health.issue.count` | `{issue}` | `azure.entra.health.issue.classification` | Unresolved service health issues by classification |
 
-## Security (`security`)
+### Security (`security`)
 
 | Metric | Unit | Attributes | Description |
 |---|---|---|---|
@@ -157,7 +157,7 @@ Status metrics (`.status`) publish one point per state: `1` for the current stat
 | `azure.entra.conditional_access_policy.count` | `{policy}` | `azure.entra.conditional_access_policy.state` | Conditional Access policies by state |
 | `azure.entra.risky_user.count` | `{user}` | `azure.entra.risky_user.level`, `azure.entra.risky_user.state` | Users flagged by Identity Protection, by risk level and state |
 
-## Groups, applications and devices (`groups`, `apps`, `apppermissions`, `devices`)
+### Groups, applications and devices (`groups`, `apps`, `apppermissions`, `devices`)
 
 | Metric | Unit | Attributes | Description |
 |---|---|---|---|
@@ -167,7 +167,7 @@ Status metrics (`.status`) publish one point per state: `1` for the current stat
 | `azure.entra.application.permission.count` | `{permission}` | `azure.entra.permission.type`, `azure.entra.permission.consent`, `azure.entra.permission.category` (`mail`, `directory_write`, `other`), `azure.entra.permission.risk` | OAuth2 delegated permissions granted, one per scope of each grant |
 | `azure.entra.device.count` | `{device}` | `azure.entra.device.os`, `azure.entra.device.compliance`, `azure.entra.device.management`, `azure.entra.device.trust_type`, `azure.entra.device.activity` (`active`, or `stale` when the device has not signed in for 30 days) | Devices |
 
-## Authentication methods (`authmethods`) and PIM (`pim`)
+### Authentication methods (`authmethods`) and PIM (`pim`)
 
 | Metric | Unit | Attributes | Description |
 |---|---|---|---|
@@ -175,13 +175,13 @@ Status metrics (`.status`) publish one point per state: `1` for the current stat
 | `azure.entra.user.authentication_capability.count` | `{user}` | `azure.entra.user.mfa`, `azure.entra.user.passwordless`, `azure.entra.user.sspr`, `azure.entra.user.privilege` | Users by MFA state, passwordless capability, self-service password reset registration and privilege |
 | `azure.entra.pim.assignment.count` | `{assignment}` | `azure.entra.pim.assignment.state` (`eligible`, `active`), `azure.entra.pim.assignment.expiration` (`permanent`, `time_bound`), `azure.entra.directory_role.class` | Role assignments by PIM state, expiration and role class |
 
-## The probe itself
+### The probe itself
 
 | Metric | Unit | Attributes | Description |
 |---|---|---|---|
 | `senhub.probe.check.result` | `{status}` | `senhub.entra_id.module` | Why the last collection of a module failed: `0` ok, `1` target down, `2` authentication denied, `3` timeout, `6` protocol error, `7` permission denied |
 
-# Troubleshooting
+## Troubleshooting
 
 A refusal from Microsoft Graph (HTTP 403) is logged with the module, the call that was refused and what to grant, in this form:
 
@@ -193,7 +193,7 @@ A refusal from Microsoft Graph (HTTP 403) is logged with the module, the call th
 - **`authmethods`.** The refusal message for this module says the exact permission is to be confirmed; grant the first one it names and try the second if the refusal stays.
 - `senhub.probe.check.result` with the value `7` on a module is the same refusal, as a series you can alert on.
 
-# Outputs
+## Outputs
 
 The metrics are available through every configured output. For PRTG and Nagios, query the probe by its configured `name`:
 

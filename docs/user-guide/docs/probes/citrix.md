@@ -1,9 +1,9 @@
 <img src="../../assets/probe-logos/citrix.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Pro**: requires a Pro or Enterprise license.
 
-# Overview
+# Citrix
 
 The Citrix probe monitors Citrix Virtual Apps and Desktops (CVAD) environments through the Director OData API and DDC REST API, providing comprehensive metrics for sessions, infrastructure, logon performance, and connection failures.
 
@@ -19,15 +19,15 @@ The Citrix probe monitors Citrix Virtual Apps and Desktops (CVAD) environments t
 - Citrix Director OData API
 - Delivery Controller REST API (optional, for multi-site)
 
-# Prerequisites
+## Prerequisites
 
-## Required Components
+### Required Components
 
 1. **Citrix Director** - OData API access required
 2. **Network Connectivity** - Agent server must reach Director (port 443)
 3. **Service Account** - Domain account with monitoring permissions
 
-## Service Account Requirements
+### Service Account Requirements
 
 The monitoring account must have:
 
@@ -59,9 +59,9 @@ New-ADUser -Name "svc-monitoring" `
 5. Assign **"Read Only Administrator"** role
 6. Click **OK**
 
-# Quick Start
+## Quick Start
 
-## Basic Configuration (Director Only)
+### Basic Configuration (Director Only)
 
 Minimal configuration for single-site Citrix environment:
 
@@ -86,7 +86,7 @@ Minimal configuration for single-site Citrix environment:
 - `interval`: 120 seconds (2 minutes) balances data freshness with API load
 - Each component (Director, Delivery Controller, License Server) has its own block. An older flat layout (`base_url` with top-level `auth` and `tls`) is still accepted but deprecated; see [Deprecated flat layout](#deprecated-flat-layout).
 
-## Configuration with Site Filtering (Multi-Site)
+### Configuration with Site Filtering (Multi-Site)
 
 For multi-site deployments requiring site-specific metrics:
 
@@ -122,9 +122,9 @@ For multi-site deployments requiring site-specific metrics:
 - Monitor multiple sites with separate probe instances
 - Reduce metric cardinality for large multi-site deployments
 
-# Configuration Parameters
+## Configuration Parameters
 
-## Complete Parameter Reference
+### Complete Parameter Reference
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
@@ -169,7 +169,7 @@ For multi-site deployments requiring site-specific metrics:
 
 <!-- schema:params:end -->
 
-## Deprecated flat layout
+### Deprecated flat layout
 
 Configurations written before the per-component blocks used one URL and one
 account for everything. The probe still accepts that layout, logs a warning
@@ -211,7 +211,7 @@ add a `director` block, `director_url`, `base_url`, top-level `auth` and
       verify_ssl: true
 ```
 
-## Authentication Methods
+### Authentication Methods
 
 Each component uses the method its API requires; nothing is selected by
 configuration:
@@ -225,7 +225,7 @@ configuration:
 The Delivery Controller and the License Server reuse the Director account
 unless their block carries its own `auth`.
 
-## Director URL Format
+### Director URL Format
 
 **Correct formats:**
 ```yaml
@@ -240,14 +240,14 @@ director:
 
 The probe automatically appends required API paths (`/Odata/v4/Data`, `/Controller`, etc.).
 
-# Metrics Collected
+## Metrics Collected
 
 Each metric is listed under the name the OTLP and Prometheus outputs use,
 followed by the PRTG/Nagios channel that carries the same value. Several
 channels collapse into one OTel metric distinguished by an attribute; the
 attribute value is given where that happens.
 
-## Sessions
+### Sessions
 
 | Metric | Attribute | Channel | Unit |
 |---|---|---|---|
@@ -256,7 +256,7 @@ attribute value is given where that happens.
 
 **Tags:** `site`, `delivery_group`
 
-## Logon performance
+### Logon performance
 
 Logon duration is broken down by phase. Every phase shares one metric,
 distinguished by `senhub.citrix.logon.phase`.
@@ -279,7 +279,7 @@ distinguished by `senhub.citrix.logon.phase`.
 
 **Calculation window:** every logon metric uses a complete 2-minute window aligned on minute boundaries, matching Citrix Director's own calculation.
 
-## Machines
+### Machines
 
 | Metric | Attribute | Channel | Unit |
 |---|---|---|---|
@@ -299,7 +299,7 @@ distinguished by `senhub.citrix.logon.phase`.
 
 **Tags:** `site`, `delivery_group`, `machine_catalog`
 
-## Load index
+### Load index
 
 | Metric | Attribute | Channel | Unit |
 |---|---|---|---|
@@ -310,7 +310,7 @@ distinguished by `senhub.citrix.logon.phase`.
 | `senhub.citrix.load_index.ratio` | `load_index.dimension=network` | `load_index_network` | `%` |
 | `senhub.citrix.load_index.ratio` | `load_index.dimension=sessions` | `load_index_sessions` | `%` |
 
-## Connection failures
+### Connection failures
 
 | Metric | Attribute | Channel | Unit |
 |---|---|---|---|
@@ -324,7 +324,7 @@ distinguished by `senhub.citrix.logon.phase`.
 
 **Tags:** `site`
 
-## Licensing
+### Licensing
 
 Collected only when `license_server` is configured.
 
@@ -337,11 +337,11 @@ Collected only when `license_server` is configured.
 | `senhub.citrix.license.grace.active` | `license_grace_period_active` | `#` |
 | `senhub.citrix.license.grace.time_remaining` | `license_grace_hours_left` | `h` |
 
-# Integration with Monitoring Systems
+## Integration with Monitoring Systems
 
-## PRTG Network Monitor
+### PRTG Network Monitor
 
-### Sensor Configuration
+#### Sensor Configuration
 
 **Sensor 1: Session Metrics**
 
@@ -379,9 +379,9 @@ Key Channels: `logon_duration_total`, `logon_gpo`, `logon_profile`, `logon_sessi
 
 Key Channels: `citrix.machines.registered`, `citrix.machines.unregistered`, `citrix.machines.faulty`, `citrix.failures.total`
 
-## Nagios Integration
+### Nagios Integration
 
-### Check Command Configuration
+#### Check Command Configuration
 
 **Check 1: Session Health**
 ```bash
@@ -426,9 +426,9 @@ define service {
 ```
 
 
-## Common Issues
+### Common Issues
 
-### Error: 401 Unauthorized
+#### Error: 401 Unauthorized
 
 **Symptom:**
 ```
@@ -457,7 +457,7 @@ username: "DOMAIN\\user"  # Note: double backslash in YAML
    - User must have "Read Only Administrator" or higher role
    - Check Studio > Configuration > Administrators
 
-### Error: No delivery controllers found
+#### Error: No delivery controllers found
 
 **Symptom:**
 ```
@@ -469,7 +469,7 @@ username: "DOMAIN\\user"  # Note: double backslash in YAML
 1. **Verify `director.url` points to Director** (not StoreFront)
 2. **Check Director is configured** - Director must be installed and configured with a functional database connection
 
-### Error: Connection timeout
+#### Error: Connection timeout
 
 **Symptom:**
 ```
@@ -486,7 +486,7 @@ params:
 
 Possible causes: slow network connectivity, Director server overloaded, large Citrix deployment with slow OData queries.
 
-## Debug Logging
+### Debug Logging
 
 Enable debug logging for Citrix probe:
 
@@ -502,7 +502,7 @@ curl -X POST http://localhost:8080/api/{key}/debug/logs \
 senhub-agent run --filter probe.citrix
 ```
 
-## License Requirements
+### License Requirements
 
 The Citrix probe requires a **Pro** or **Enterprise** license.
 
@@ -514,7 +514,7 @@ The Citrix probe requires a **Pro** or **Enterprise** license.
 
 Contact support@senhub.io for license information.
 
-## Support
+### Support
 
 - **Email**: support@senhub.io
 - **Documentation**: [agent.senhub.io/docs](https://agent.senhub.io/docs)

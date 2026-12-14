@@ -1,9 +1,9 @@
 <img src="../../assets/probe-logos/redfish.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Pro**: requires a Pro or Enterprise license.
 
-# Overview
+# Redfish
 
 The Redfish probe monitors server and storage hardware through the DMTF Redfish API, providing comprehensive health, capacity, and performance metrics. It supports a wide range of hardware platforms including Dell iDRAC, Dell PowerVault ME series, HPE iLO, Lenovo XClarity, and Cisco UCS.
 
@@ -25,9 +25,9 @@ The probe automatically detects the hardware vendor via the Redfish API and adap
 - Cisco UCS (Unified Computing System)
 - Any hardware implementing the DMTF Redfish standard
 
-# Quick Start
+## Quick Start
 
-## Basic Configuration
+### Basic Configuration
 
 ```yaml
 # probes.d/10-redfish.yaml — each file under probes.d/ is a YAML array of probes
@@ -48,7 +48,7 @@ The probe automatically detects the hardware vendor via the Redfish API and adap
   [Interval and the PRTG TTL](#interval-and-the-prtg-ttl).
 - `verify_ssl`: Set to `false` for self-signed certificates commonly used on BMC interfaces
 
-## Choosing what to collect (`collections`)
+### Choosing what to collect (`collections`)
 
 The probe walks several independent subsystems of the BMC. By default it
 collects six of them:
@@ -103,7 +103,7 @@ the final `collections` list, and a collection the detected BMC cannot
 serve (for example `drives` on a generic BMC) is logged as a warning
 instead of yielding nothing quietly.
 
-### Accepted values
+#### Accepted values
 
 | Value | Collects | In the defaults |
 |---|---|---|
@@ -121,7 +121,7 @@ The last three are **never collected unless you list them** — a default
 configuration does not include them. Listing them means also re-listing
 the defaults you want, per the warning above.
 
-## Interval and the PRTG TTL
+### Interval and the PRTG TTL
 
 The PRTG format serves what is in the agent's cache and drops any value
 older than **5 minutes**. That bound is fixed — it is not the
@@ -138,7 +138,7 @@ OTLP, both of which serve the cache without that age limit.
 This applies to the PRTG format only. Nagios and the OTLP push are not
 affected.
 
-## Multiple Servers
+### Multiple Servers
 
 Monitor multiple hardware targets with separate probe instances:
 
@@ -163,7 +163,7 @@ Monitor multiple hardware targets with separate probe instances:
     verify_ssl: false
 ```
 
-# Configuration Parameters
+## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
@@ -182,13 +182,13 @@ Monitor multiple hardware targets with separate probe instances:
 
 The cadence set by `interval` interacts with the PRTG sensor TTL: see [Interval and the PRTG TTL](#interval-and-the-prtg-ttl).
 
-# Metrics Collected
+## Metrics Collected
 
-## Health Metrics
+### Health Metrics
 
 Monitor the health status of hardware components. Health values use a standard scale: 0=OK, 1=Warning, 2=Critical, 3=Unknown.
 
-### Storage Controllers
+#### Storage Controllers
 
 | Metric Name | Description | Type |
 |------------|-------------|------|
@@ -198,7 +198,7 @@ Monitor the health status of hardware components. Health values use a standard s
 | `hardware.storage.redundancy.controllers_min` | Minimum controllers required | Gauge |
 | `hardware.storage.redundancy.controllers_max` | Maximum controllers supported | Gauge |
 
-### Drives
+#### Drives
 
 | Metric Name | Description | Type |
 |------------|-------------|------|
@@ -206,20 +206,20 @@ Monitor the health status of hardware components. Health values use a standard s
 | `hardware.storage.drive.failure_predicted` | Failure prediction (1=failure predicted) | Gauge |
 | `hardware.storage.drive.hotspare` | Hotspare status (1=active hotspare) | Gauge |
 
-### Storage Pools
+#### Storage Pools
 
 | Metric Name | Description | Type |
 |------------|-------------|------|
 | `hardware.storage.pool.health` | Pool health status | Gauge |
 
-### Volumes
+#### Volumes
 
 | Metric Name | Description | Type |
 |------------|-------------|------|
 | `hardware.storage.volume.health` | Volume health status | Gauge |
 | `hardware.storage.volume.encrypted` | Encryption status (1=encrypted) | Gauge |
 
-### Events and Logs
+#### Events and Logs
 
 | Metric Name | Description | Type |
 |------------|-------------|------|
@@ -232,9 +232,9 @@ Monitor the health status of hardware components. Health values use a standard s
 | `hardware.eventservice.health` | Event service health status | Gauge |
 | `hardware.eventservice.subscriptions` | Number of event subscriptions | Gauge |
 
-## Capacity Metrics
+### Capacity Metrics
 
-### Storage Pools
+#### Storage Pools
 
 | Metric Name | Description | Unit |
 |------------|-------------|------|
@@ -250,7 +250,7 @@ Monitor the health status of hardware components. Health values use a standard s
 | `hardware.storage.pool.capacity.committed` | Total committed space | bytes |
 | `hardware.storage.pool.capacity.overcommit` | Over-allocated space (thin provisioning) | bytes |
 
-### Volumes
+#### Volumes
 
 | Metric Name | Description | Unit |
 |------------|-------------|------|
@@ -262,15 +262,15 @@ Monitor the health status of hardware components. Health values use a standard s
 | `hardware.storage.volume.capacity.free` | Free space | bytes |
 | `hardware.storage.volume.capacity.free_percent` | Free space percentage | % |
 
-### Drives
+#### Drives
 
 | Metric Name | Description | Unit |
 |------------|-------------|------|
 | `hardware.storage.drive.capacity.total` | Total drive capacity | bytes |
 
-## Performance Metrics
+### Performance Metrics
 
-### Volume I/O
+#### Volume I/O
 
 | Metric Name | Description | Unit |
 |------------|-------------|------|
@@ -283,7 +283,7 @@ Monitor the health status of hardware components. Health values use a standard s
 | `hardware.storage.volume.io.read.latency` | Read latency | ms |
 | `hardware.storage.volume.io.write.latency` | Write latency | ms |
 
-### Pool I/O
+#### Pool I/O
 
 | Metric Name | Description | Unit |
 |------------|-------------|------|
@@ -292,14 +292,14 @@ Monitor the health status of hardware components. Health values use a standard s
 | `hardware.storage.pool.io.read.bytes` | Data read | bytes |
 | `hardware.storage.pool.io.write.bytes` | Data written | bytes |
 
-## Operations Metrics
+### Operations Metrics
 
 | Metric Name | Description | Type |
 |------------|-------------|------|
 | `hardware.storage.drive.has_operations` | Operations in progress (1=yes) | Gauge |
 | `hardware.storage.drive.operation.progress` | Operation progress | % |
 
-# Tags
+## Tags
 
 All metrics include contextual tags for filtering and grouping.
 
@@ -311,7 +311,7 @@ All metrics include contextual tags for filtering and grouping.
     `, ; ( ) [ ] { } < > | \ " ' ` # & ? =` removed (`Lab drive 1 failure
     predicted`), which is what they always used; they are unchanged.
 
-## Controller Tags
+### Controller Tags
 
 | Tag | Description | Example |
 |-----|-------------|---------|
@@ -324,7 +324,7 @@ All metrics include contextual tags for filtering and grouping.
 | `model` | Controller model | `PERC H740P` |
 | `serial_number` | Controller serial number | `ABC123` |
 
-## Drive Tags
+### Drive Tags
 
 | Tag | Description | Example |
 |-----|-------------|---------|
@@ -343,7 +343,7 @@ All metrics include contextual tags for filtering and grouping.
 | `location_ordinal` | Location ordinal value | `0` |
 | `operation_name` | Current operation name | `Rebuild` |
 
-## Pool Tags
+### Pool Tags
 
 | Tag | Description | Example |
 |-----|-------------|---------|
@@ -354,7 +354,7 @@ All metrics include contextual tags for filtering and grouping.
 | `max_block_size_bytes` | Maximum block size | `512` |
 | `thin_provisioned` | Thin provisioning indicator | `true` |
 
-## Volume Tags
+### Volume Tags
 
 | Tag | Description | Example |
 |-----|-------------|---------|
@@ -367,7 +367,7 @@ All metrics include contextual tags for filtering and grouping.
 | `access_capabilities` | Access capabilities | `Read, Write` |
 | `encryption_type` | Encryption type | `NativeDriveEncryption` |
 
-## Event and Log Tags
+### Event and Log Tags
 
 | Tag | Description | Example |
 |-----|-------------|---------|
@@ -378,9 +378,9 @@ All metrics include contextual tags for filtering and grouping.
 | `log_service_id` | Log service identifier | `Sel` |
 | `log_service_name` | Log service name | `System Event Log` |
 
-# Recommended Alerting
+## Recommended Alerting
 
-## Essential Health Alerts
+### Essential Health Alerts
 
 - Monitor `hardware.storage.controller.health` for controller failures
 - Monitor `hardware.storage.redundancy.health` for redundancy issues
@@ -388,26 +388,26 @@ All metrics include contextual tags for filtering and grouping.
 - Monitor `hardware.storage.drive.has_operations` for ongoing maintenance operations
 - Monitor `hardware.logs.entries.critical` for critical system events
 
-## Capacity Alerts
+### Capacity Alerts
 
 - Monitor `hardware.storage.pool.capacity.free_percent` for available space
 - Monitor `hardware.storage.volume.capacity.used_percent` for volume utilization
 
-## Performance Alerts
+### Performance Alerts
 
 - Monitor `hardware.storage.volume.io.total_ops` for general I/O activity
 - Monitor `hardware.storage.volume.io.read.latency` and `hardware.storage.volume.io.write.latency` for performance issues
 
-## Event Monitoring
+### Event Monitoring
 
 - Monitor `hardware.logs.entries.critical` and `hardware.logs.entries.warning` for system issues
 - Use `hardware.logs.entries.last_24h` to track recent system activity
 - Compare trends between `hardware.logs.entries.last_24h` and `hardware.logs.entries.last_7d` to identify event spikes
 - Use `hardware.eventservice.health` to verify the event service is operating correctly
 
-# Troubleshooting
+## Troubleshooting
 
-## Connection Issues
+### Connection Issues
 
 **Symptom:** Cannot connect to the Redfish endpoint
 
@@ -419,7 +419,7 @@ All metrics include contextual tags for filtering and grouping.
 2. Verify the management interface is powered on and network-connected
 3. Check for firewall rules blocking HTTPS (port 443) between the agent and the BMC
 
-## TLS/SSL Errors
+### TLS/SSL Errors
 
 **Symptom:** TLS handshake failures or certificate errors
 
@@ -433,7 +433,7 @@ params:
 
 If your environment uses properly signed certificates, ensure the CA chain is trusted by the system running the agent.
 
-## Authentication Failures
+### Authentication Failures
 
 **Symptom:** 401 Unauthorized or login failures
 
@@ -443,13 +443,13 @@ If your environment uses properly signed certificates, ensure the CA chain is tr
 3. Verify the account has sufficient privileges for Redfish API access (read-only access is sufficient)
 4. Some BMCs limit concurrent sessions -- ensure the session limit is not reached
 
-## Dell ME Capacity Shows Zero
+### Dell ME Capacity Shows Zero
 
 **Symptom:** Pool or volume capacity metrics return 0
 
 **Explanation:** Dell PowerVault ME series systems may return `CapacityBytes=0` in the standard Redfish response. The agent automatically detects this and uses `Capacity.Data.AllocatedBytes` as the effective capacity. Ensure you are running a recent version of the agent for this workaround to be active.
 
-## Missing channels in PRTG or Nagios
+### Missing channels in PRTG or Nagios
 
 **Symptom:** the sensor works and every channel reads OK, but there are
 far fewer channels than you expect — no temperatures, no fans, no memory,
@@ -478,7 +478,7 @@ Nothing is broken; the probe was told to collect less. Check, in order:
    serve a subsystem at all; enable debug logging below to see which
    Redfish endpoints answered.
 
-## Debug Logging
+### Debug Logging
 
 Enable debug logging for the Redfish probe:
 
@@ -492,7 +492,7 @@ curl -X POST http://localhost:8080/api/{key}/debug/logs \
 senhub-agent run --filter probe.redfish
 ```
 
-## License Requirements
+### License Requirements
 
 The Redfish probe requires a **Pro** or **Enterprise** license.
 

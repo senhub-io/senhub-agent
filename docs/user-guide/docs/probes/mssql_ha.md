@@ -1,9 +1,9 @@
 <img src="../../assets/probe-logos/mssql_ha.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Pro**: requires a Pro or Enterprise license.
 
-# Overview
+# SQL Server AlwaysOn
 
 The SQL Server AlwaysOn probe monitors the health of SQL Server AlwaysOn Availability Groups through the SQL Server Dynamic Management Views (DMVs). It reports per-replica role, synchronization health and connectivity, and per-database lag, queue sizes and throughput rates. One probe instance monitors one SQL Server instance; add more instances for additional servers.
 
@@ -24,9 +24,9 @@ The probe also emits a `db` entity for the monitored SQL Server instance so that
 the topology view can build a node from it — surfaced even when the server is
 unreachable or has no Availability Group configured.
 
-# Quick Start
+## Quick Start
 
-## Basic Configuration
+### Basic Configuration
 
 ```yaml
 # probes.d/20-mssql_ha.yaml — each file under probes.d/ is a YAML array of probes
@@ -45,7 +45,7 @@ unreachable or has no Availability Group configured.
 The `${secret:...}` reference resolves the password from the OS-native secret
 store (see [Configuration](../configuration.md)).
 
-## Multiple Instances
+### Multiple Instances
 
 Monitor several SQL Server instances with separate probe instances:
 
@@ -67,7 +67,7 @@ Monitor several SQL Server instances with separate probe instances:
     encrypt: "disable"   # test/lab instance with no TLS
 ```
 
-# Configuration Parameters
+## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
@@ -86,15 +86,15 @@ Monitor several SQL Server instances with separate probe instances:
 
 <!-- schema:params:end -->
 
-# Metrics Collected
+## Metrics Collected
 
-## Overview
+### Overview
 
 | Metric | Unit | Description |
 |--------|------|-------------|
 | `senhub.mssql_ha.up` | `1` | `1` when the last ping reached the server this cycle, else `0` |
 
-## Replicas
+### Replicas
 
 Each replica series carries an `ag.name` (availability group) and `replica.name`
 attribute.
@@ -105,7 +105,7 @@ attribute.
 | `senhub.mssql_ha.replica.health` | `1` | Synchronization health (Healthy=1, otherwise 0) |
 | `senhub.mssql_ha.replica.connected` | `1` | Connectivity state (Connected=1, Disconnected=0) |
 
-## Databases
+### Databases
 
 Each database series carries an `ag.name` (availability group) and
 `database.name` attribute.
@@ -118,7 +118,7 @@ Each database series carries an `ag.name` (availability group) and
 | `senhub.mssql_ha.log_send_rate` | `By/s` | Rate at which log is sent from the primary to the secondary |
 | `senhub.mssql_ha.redo_rate` | `By/s` | Rate at which received log is redone on the secondary |
 
-## Filtering (Sensor URLs tab of the console)
+### Filtering (Sensor URLs tab of the console)
 
 The Sensor URLs tab of the console exposes filters for this probe:
 
@@ -127,7 +127,7 @@ The Sensor URLs tab of the console exposes filters for this probe:
 - **Replica** — pick a specific replica
 - **Database** — pick a specific availability database
 
-# Requirements
+## Requirements
 
 - **SQL Server with AlwaysOn Availability Groups** enabled and reachable from the agent host (default TCP port 1433).
 - A **SQL Server login** with permission to read the AlwaysOn DMVs — `VIEW SERVER STATE` is sufficient. A minimal-privilege account is recommended over `sa`.
@@ -139,7 +139,7 @@ The Sensor URLs tab of the console exposes filters for this probe:
     per-database I/O), use the [SQL Server](mssql.md) probe — the two are
     complementary and can run side by side against the same instance.
 
-# Outputs
+## Outputs
 
 SQL Server AlwaysOn metrics are available through every configured output — OTLP, Prometheus, and the pull formats (PRTG, Nagios, Web UI). For PRTG and Nagios, query the probe by its configured `name`:
 

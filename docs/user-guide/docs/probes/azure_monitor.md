@@ -1,11 +1,11 @@
 <img src="../../assets/probe-logos/azure_monitor.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Pro**: requires a Pro or Enterprise license.
 
     Shipped in the `senhub-agent` edition only (package or MSI); the `senhub-agent-oss` edition does not contain this probe, nor `senhub-agent check azure`, which answers `unknown command or flag "check"` there.
 
-# Overview
+# Azure Monitor
 
 The Azure Monitor probe finds the Azure resources of one or more subscriptions and publishes their platform metrics, as Azure Monitor holds them, without a list to maintain. Resources are discovered through **Azure Resource Graph**, filtered by ARM type, resource group and tag; the metrics of each resource are then read through the Azure Monitor metrics API of Azure Resource Manager. Authentication is an Entra ID app registration (client credentials): nothing is installed on the monitored resources.
 
@@ -20,7 +20,7 @@ One probe instance covers one app registration and one or more subscriptions. A 
 - The number of resources a discovery filter left out
 - Optionally, one `cloud.resource` entity per discovered resource (see [Entities](#entities))
 
-# Quick Start
+## Quick Start
 
 ```yaml
 # probes.d/41-azure-monitor.yaml — each file under probes.d/ is a YAML array of probes
@@ -45,7 +45,7 @@ One probe instance covers one app registration and one or more subscriptions. A 
 
 Without a `discovery` block the probe follows every resource of the subscription it can read, up to `max_resources` (500).
 
-# Requirements
+## Requirements
 
 - An **Entra ID app registration** with a **client secret**.
 - Azure roles, assigned to the app registration on each subscription (or on the resource groups to cover):
@@ -60,7 +60,7 @@ Without a `discovery` block the probe follows every resource of the subscription
 
 Azure returns, from a subscription-wide listing, only the resources the identity is allowed to read. Granting the roles on one resource group therefore bounds the probe to that group, with no list to write.
 
-## Shared credentials
+### Shared credentials
 
 To avoid repeating the identity of the app registration in every entry, set it once in the agent's environment. It serves every Azure probe (`azure_monitor`, `azure_log_query`, `entra_id`, `azure_container_apps`, `azure_container_app_jobs`). A probe that sets a key itself keeps its own value for that key.
 
@@ -74,7 +74,7 @@ To avoid repeating the identity of the app registration in every entry, set it o
 
 The secret is taken from the first of these that is set: `client_secret`, `client_secret_file`, `SENHUB_AZURE_CLIENT_SECRET`, `SENHUB_AZURE_CLIENT_SECRET_FILE`. A secret file that cannot be read is an error, not a fallback. The variables are read when the probe is configured, so changing them needs a restart.
 
-# Configuration Parameters
+## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
@@ -119,7 +119,7 @@ The secret is taken from the first of these that is set: `client_secret`, `clien
 
 `resources` entries must be full ARM ids (`/subscriptions/.../resourceGroups/.../providers/...`); anything else is refused when the probe is configured.
 
-## Choosing metrics
+### Choosing metrics
 
 By default every metric of every resource is read, except those that require a dimension. To narrow one type, or to split chosen metrics by a dimension:
 
@@ -133,9 +133,9 @@ By default every metric of every resource is read, except those that require a d
 
 The dimension value is published as the attribute `azure.monitor.dimension.<dimension in snake_case>`.
 
-# Metrics Collected
+## Metrics Collected
 
-## Tier 1: every platform metric
+### Tier 1: every platform metric
 
 Each platform metric of a discovered resource is published, with its primary aggregation, as a **gauge** (a per-grain total is not a counter).
 
@@ -175,7 +175,7 @@ Example: the `Percentage CPU` metric of a virtual machine is `azure.vm.percentag
 | `Microsoft.OperationalInsights/workspaces` | `azure.log_analytics.workspace.*` |
 | `Microsoft.Insights/components` | `azure.application_insights.*` |
 
-## Tier 2: curated names
+### Tier 2: curated names
 
 For a few conventional measures the probe also emits a stable name, scaled to a 0-1 ratio where Azure reports a percentage. They are meant for alert rules; the tier 1 series is still published next to them.
 
@@ -188,7 +188,7 @@ For a few conventional measures the probe also emits a stable name, scaled to a 
 | `azure.sql.database.cpu.utilization` | `1` | SQL database, `cpu_percent` (divided by 100) |
 | `azure.sql.database.storage.utilization` | `1` | SQL database, `storage_percent` (divided by 100) |
 
-## Resource attributes
+### Resource attributes
 
 Every series of a resource carries:
 
@@ -206,20 +206,20 @@ Every series of a resource carries:
 | `cloud.platform` | Only for virtual machines, App Service, Functions, AKS, Container Apps and Container Instances |
 | `azure.resource.tag.<name>` | Only the tags listed in `tags_allow` |
 
-## State
+### State
 
 | Metric | Unit | Attribute | Description |
 |---|---|---|---|
 | `azure.resource.provisioning.status` | `1` | `azure.resource.provisioning.state` | One point per state (ARM values, lower case); `1` for the current state, `0` for the others |
 | `azure.resource.status` | `1` | `azure.resource.state` | One point per product state (power state of a VM, for example, without the `PowerState/` prefix); `1` for the current one. A state that was left reads `0` instead of vanishing |
 
-## Discovery
+### Discovery
 
 | Metric | Unit | Attributes | Description |
 |---|---|---|---|
 | `azure.monitor.discovery.excluded.count` | `{resource}` | `cloud.account.id`, `azure.resource.type` | Resources a filter left out, per subscription and ARM type. A filter is never silent |
 
-## Plugins
+### Plugins
 
 | Metric | Unit | Attributes | Description |
 |---|---|---|---|
@@ -228,7 +228,7 @@ Every series of a resource carries:
 | `azure.app_service.plan.limit` | per usage | `azure.app_service.plan.usage.name` | Limit of that usage, when the plan reports one |
 | `azure.vm.disk.free` | `By` | `host.name`, `azure.vm.disk.mount` | Free space per disk, from the `InsightsMetrics` table of the workspace; for machines that report to Log Analytics through VM Insights. Needs `Log Analytics Reader` on the workspace |
 
-# Entities
+## Entities
 
 Entity emission is **off by default**. With `entities.enabled: true` the probe publishes one entity of type `cloud.resource` per discovered resource, after the first successful discovery. Turn it on only when the topology backend you send to registers the `cloud.resource` entity type: a backend that does not know the type refuses the records. For Toise, that is version 0.23 or later. A refused record is not retried: it is counted in `senhub.agent.export.rejected` (signal `logs`) and reported in the agent log, and the probe's metrics are not affected.
 
@@ -242,7 +242,7 @@ In this version a resource is linked only to the agent that discovers it (a `mon
 
 Subscription and resource group are attributes, not entities.
 
-# Troubleshooting
+## Troubleshooting
 
 A refusal from Azure (HTTP 403) is logged with the role that call needs: `the application lacks the role needed here: <role>`. The roles it names:
 
@@ -258,7 +258,7 @@ Each failure is logged once when it starts, not at every cycle. A resource that 
 
 If nothing is discovered, check that the role is assigned to the app registration's **service principal** at the scope of the subscription, and that the subscription IDs are the ones the identity can read. When `max_resources` truncates the list, the log says how many resources were left out.
 
-# Outputs
+## Outputs
 
 The metrics are available through every configured output. For PRTG and Nagios, query the probe by its configured `name`:
 
