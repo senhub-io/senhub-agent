@@ -53,10 +53,9 @@ Expected response:
 ```json
 {
   "status": "ok",
-  "version": "0.6.0",
-  "uptime": "2h30m15s",
-  "probes_active": 4,
-  "metrics_cached": 156
+  "timestamp": "2026-12-14T10:42:07+01:00",
+  "memory_mb": 104.8,
+  "version": "0.7.3"
 }
 ```
 
