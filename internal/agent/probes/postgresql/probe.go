@@ -629,7 +629,7 @@ type pgTLSConfig struct {
 // whole query. A zero versionNum (unknown) takes the modern form.
 func backendsQuery(versionNum int) string {
 	if versionNum > 0 && versionNum < 100000 {
-		return `SELECT state, COUNT(*) FROM pg_stat_activity WHERE query NOT LIKE 'autovacuum:%' GROUP BY state`
+		return `SELECT state, COUNT(*) FROM pg_stat_activity WHERE COALESCE(query, '') NOT LIKE 'autovacuum:%' GROUP BY state`
 	}
 	return `SELECT state, COUNT(*) FROM pg_stat_activity WHERE backend_type = 'client backend' GROUP BY state`
 }
