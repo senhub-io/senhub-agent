@@ -1,9 +1,9 @@
 <img src="../../assets/probe-logos/ad_hybrid.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Pro**: requires a Pro or Enterprise license.
 
-# Overview
+# Azure AD Connect Health
 
 The Azure AD Connect Health probe monitors the health of your **hybrid identity directory synchronization** — the process that keeps an on-premises Active Directory in sync with Microsoft Entra ID (Azure AD). It polls the Azure AD Connect Health service through the Azure management API, using an Entra ID app registration for authentication, and reports whether directory sync is healthy, whether the sync agents are online, and how recently each agent last reported.
 
@@ -19,9 +19,9 @@ The probe authenticates as a service principal (app registration) with the clien
 
 All metrics are emitted under the `senhub.ad_hybrid.*` namespace. Sync-service and per-agent series carry attributes (`service.name`, `agent.server`, `error.bucket`) that keep instances distinct in OTLP/Prometheus and act as filters in the Sensor URLs tab of the console.
 
-# Quick Start
+## Quick Start
 
-## Basic Configuration
+### Basic Configuration
 
 ```yaml
 # probes.d/40-ad-hybrid.yaml — each file under probes.d/ is a YAML array of probes
@@ -36,7 +36,7 @@ All metrics are emitted under the `senhub.ad_hybrid.*` namespace. Sync-service a
 
 The `${secret:...}` reference resolves the app registration's client secret from the OS-native secret store (see [Configuration](../configuration.md)). The `tenant_id`, `client_id` and `client_secret` come from the Entra ID app registration (see [Requirements](#requirements)).
 
-## Multiple Tenants
+### Multiple Tenants
 
 Monitor several tenants with separate probe instances:
 
@@ -59,7 +59,7 @@ Monitor several tenants with separate probe instances:
     interval: 600
 ```
 
-# Configuration Parameters
+## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
@@ -75,17 +75,17 @@ Monitor several tenants with separate probe instances:
 
 <!-- schema:params:end -->
 
-# Metrics Collected
+## Metrics Collected
 
 Sync and agent series carry attributes identifying the sync service (`senhub.ad_hybrid.service.name`) and, where applicable, the reporting agent server (`senhub.ad_hybrid.agent.server`) or the error bucket (`senhub.ad_hybrid.error.bucket`).
 
-## Overview
+### Overview
 
 | Metric | Unit | Description |
 |--------|------|-------------|
 | `senhub.ad_hybrid.up` | `1` | `1` when the Azure AD Connect Health API answered this cycle, else `0` |
 
-## Sync
+### Sync
 
 | Metric | Unit | Description |
 |--------|------|-------------|
@@ -94,20 +94,20 @@ Sync and agent series carry attributes identifying the sync service (`senhub.ad_
 | `senhub.ad_hybrid.sync.agent.count` | `{agent}` | Total number of registered sync agents, per `service.name` |
 | `senhub.ad_hybrid.sync.export_errors` | `{error}` | Directory-sync export error count, per `service.name` and `error.bucket` |
 
-## Agents
+### Agents
 
 | Metric | Unit | Description |
 |--------|------|-------------|
 | `senhub.ad_hybrid.agent.last_seen` | `s` | Seconds since the sync agent last reported to Azure AD Connect Health, per `service.name` and `agent.server` |
 
-# Requirements
+## Requirements
 
 - **Azure AD Connect Health** enabled for the tenant (part of Microsoft Entra ID P1/P2 licensing), with the Health agents installed and reporting on your directory-sync servers.
 - An **Entra ID app registration** (service principal) with a **client secret**, used for the client-credentials flow.
 - The app registration must have **read access to Azure AD Connect Health** — grant it a directory read role (for example the *Global Reader* or *Reports Reader* role, or an equivalent role with read access to the Azure AD Hybrid Health service resource) so it can list sync services and agents through the Azure management API.
 - Outbound HTTPS (port 443) from the agent host to the Azure management endpoint (`management.azure.com`) and the Entra ID login endpoint (`login.microsoftonline.com`).
 
-# Outputs
+## Outputs
 
 Azure AD Connect Health metrics are available through every configured output — OTLP, Prometheus, and the pull formats (PRTG, Nagios, Web UI). For PRTG and Nagios, query the probe by its configured `name`:
 

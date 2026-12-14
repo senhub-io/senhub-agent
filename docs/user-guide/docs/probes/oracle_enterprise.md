@@ -1,9 +1,9 @@
 <img src="../../assets/probe-logos/oracle_enterprise.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Pro**: requires a Pro or Enterprise license.
 
-# Overview
+# Oracle Database (Enterprise)
 
 The Oracle Enterprise probe monitors Oracle Database instances that run **Enterprise Edition with the Diagnostics Pack**, collecting performance and availability metrics from the in-memory diagnostic views: `v$sysmetric` (AWR-equivalent 1-minute rates), `v$active_session_history` (ASH), the `gv$` cluster views for **Real Application Clusters (RAC)**, and `v$dataguard_stats` for **Data Guard** standby lag.
 
@@ -26,9 +26,9 @@ One probe instance monitors one Oracle service (SID / PDB); add more instances f
 
 All metrics are emitted under the `senhub.oracle_enterprise.*` namespace. Wait-class and per-RAC-instance series carry attributes (`wait_class`, `rac.instance`) that keep instances distinct in OTLP/Prometheus and act as filters in the Sensor URLs tab of the console.
 
-# Quick Start
+## Quick Start
 
-## Basic Configuration
+### Basic Configuration
 
 ```yaml
 # probes.d/40-oracle-enterprise.yaml — each file under probes.d/ is a YAML array of probes
@@ -43,7 +43,7 @@ All metrics are emitted under the `senhub.oracle_enterprise.*` namespace. Wait-c
 
 The `dsn` is a standard Oracle connection URL — `oracle://user:password@host:port/service`. The `${secret:...}` reference resolves the password from the OS-native secret store (see [Configuration](../configuration.md)); inline plaintext is auto-sealed on install.
 
-## Single-instance database (no RAC)
+### Single-instance database (no RAC)
 
 Disable the `gv$` cluster queries on a non-clustered instance to avoid needless work:
 
@@ -57,7 +57,7 @@ Disable the `gv$` cluster queries on a non-clustered instance to avoid needless 
     collect_rac: false
 ```
 
-# Configuration Parameters
+## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
@@ -72,17 +72,17 @@ Disable the `gv$` cluster queries on a non-clustered instance to avoid needless 
 
 <!-- schema:params:end -->
 
-# Metrics Collected
+## Metrics Collected
 
 All metrics carry `engine`, `instance`, `server.address`, `server.port` and `service` attributes identifying the database. Families that split by a dimension (wait class, RAC instance) use an OTel attribute rather than separate metric names.
 
-## Overview
+### Overview
 
 | Metric | Unit | Description |
 |--------|------|-------------|
 | `senhub.oracle_enterprise.up` | `1` | `1` when the instance answered this cycle, else `0` |
 
-## AWR (v$sysmetric)
+### AWR (v$sysmetric)
 
 | Metric | Unit | Description |
 |--------|------|-------------|
@@ -95,14 +95,14 @@ All metrics carry `engine`, `instance`, `server.address`, `server.port` and `ser
 | `senhub.oracle_enterprise.awr.physical_writes` | `{write}/s` | Physical writes per second |
 | `senhub.oracle_enterprise.awr.executions` | `{execution}/s` | SQL executions per second |
 
-## ASH (v$active_session_history)
+### ASH (v$active_session_history)
 
 | Metric | Unit | Description |
 |--------|------|-------------|
 | `senhub.oracle_enterprise.ash.active_sessions` | `{session}` | Active sessions over the last 5 minutes, split by `wait_class` |
 | `senhub.oracle_enterprise.ash.cpu_sessions` | `{session}` | Active sessions on CPU over the last 5 minutes |
 
-## RAC (gv$ views — when `collect_rac: true`)
+### RAC (gv$ views — when `collect_rac: true`)
 
 | Metric | Unit | Description |
 |--------|------|-------------|
@@ -112,7 +112,7 @@ All metrics carry `engine`, `instance`, `server.address`, `server.port` and `ser
 
 `rac.network.io` and `rac.gc.blocks_received` are cumulative **counters** — consumers should apply a `rate()` (or PRTG delta) to read per-second throughput.
 
-## Data Guard (v$dataguard_stats)
+### Data Guard (v$dataguard_stats)
 
 | Metric | Unit | Description |
 |--------|------|-------------|
@@ -126,13 +126,13 @@ All metrics carry `engine`, `instance`, `server.address`, `server.port` and `ser
     a primary-only instance simply reports no Data Guard series. Each family is
     independent — a failure in one does not prevent the others from emitting.
 
-# Requirements
+## Requirements
 
 - **Oracle Database Enterprise Edition** with the **Diagnostics Pack** option licensed (required for `v$sysmetric` and `v$active_session_history`).
 - A **database user** with `CREATE SESSION` and `SELECT` on the diagnostic views: `v$sysmetric`, `v$active_session_history`, `v$version`, `v$instance`, `v$database`, `v$dataguard_stats`, and — for RAC — `gv$instance` and `gv$sysstat`. Granting `SELECT_CATALOG_ROLE` (or `SELECT ANY DICTIONARY`) covers all of them; no administrative rights are required.
 - Network path from the agent host to the database listener (default TCP port 1521).
 
-# Outputs
+## Outputs
 
 Oracle Enterprise metrics are available through every configured output — OTLP, Prometheus, and the pull formats (PRTG, Nagios, Web UI). For PRTG and Nagios, query the probe by its configured `name`:
 

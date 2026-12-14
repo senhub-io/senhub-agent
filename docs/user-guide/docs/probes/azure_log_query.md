@@ -1,11 +1,11 @@
 <img src="../../assets/probe-logos/azure_log_query.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Pro**: requires a Pro or Enterprise license.
 
     Shipped in the `senhub-agent` edition only (package or MSI); the `senhub-agent-oss` edition does not contain this probe, nor `senhub-agent check azure`, which answers `unknown command or flag "check"` there.
 
-# Overview
+# Azure Log Query
 
 The Azure Log Query probe runs one **KQL query** on one **Azure Log Analytics workspace** at each cycle and publishes every row of the result as a gauge metric. It turns any question you can ask a workspace (a count of failed sign-ins, the free space of a disk reported by VM Insights, the backlog of an application's own log table) into a metric, without installing anything next to the data.
 
@@ -16,7 +16,7 @@ Authentication is an Entra ID app registration (client credentials). One probe i
 - One gauge per result row, named after the row's `channel`
 - `senhub.azure_log_query.rows`: the number of rows the last query returned
 
-# Quick Start
+## Quick Start
 
 ```yaml
 # probes.d/42-azure-log-query.yaml — each file under probes.d/ is a YAML array of probes
@@ -38,7 +38,7 @@ Authentication is an Entra ID app registration (client credentials). One probe i
                 unit = "{count}"
 ```
 
-# The query contract
+## The query contract
 
 The result of the query must contain three columns, whatever the rest of the query does. Column names are matched without regard to case.
 
@@ -52,7 +52,7 @@ If a column is missing, the probe publishes nothing for that cycle and logs once
 
 Write the query so that it returns a bounded number of rows. At most `max_rows` rows (200 by default) are processed per cycle; the rest are ignored and counted in the log. The query time span is set by `timespan`, not by the query.
 
-# Naming and normalisation
+## Naming and normalisation
 
 The metric name is `azure.log_query.<channel>`, where the channel is normalised: lower-cased, accents folded to ASCII (`é` becomes `e`), every character that is not a letter, a digit or a dot replaced by `_`, runs of `_` and of `.` collapsed, separators at the edges removed, and the result cut at 100 characters. A row whose channel is empty once normalised is skipped. The name is never bare: it always carries the `azure.log_query.` prefix.
 
@@ -63,17 +63,17 @@ The metric name is `azure.log_query.<channel>`, where the channel is normalised:
 
 The channel as returned, before normalisation, is kept in the attribute `azure.log_query.channel` (cut at 128 characters). When two rows of one cycle give the same name and the same attributes, the last one wins.
 
-## Units
+### Units
 
 The `unit` column should be a UCUM unit: `1`, `%`, `By`, `bit`, `s`, `ms`, `us`, `ns`, `min`, `h`, `d`, `Cel`, `Hz`, `By/s`, `bit/s`, the usual prefixed byte units (`kBy`, `MBy`, `GBy`, `TBy`, `KiBy`, `MiBy`, `GiBy`), or an annotation in braces such as `{request}`. A few common words are translated: `Percent` to `%`, `Bytes` to `By`, `Seconds` to `s`, `MilliSeconds` to `ms`, `Count` to `{count}`, `BytesPerSecond` to `By/s`, `Cores` to `{core}`, `Unspecified` and `None` to `1`. Any other unit is replaced by `1` and logged once per cycle with an example.
 
-# Requirements
+## Requirements
 
 - An **Entra ID app registration** with a **client secret**.
 - The role **`Log Analytics Reader`** assigned to the app registration on the Log Analytics workspace (or on its resource group or subscription).
 - Outbound HTTPS from the agent host to `login.microsoftonline.com` and `api.loganalytics.io`.
 
-## Shared credentials
+### Shared credentials
 
 To avoid repeating the identity of the app registration in every entry, set it once in the agent's environment. It serves every Azure probe. A probe that sets a key itself keeps its own value for that key.
 
@@ -86,7 +86,7 @@ To avoid repeating the identity of the app registration in every entry, set it o
 
 The secret is taken from the first of these that is set: `client_secret`, `client_secret_file`, `SENHUB_AZURE_CLIENT_SECRET`, `SENHUB_AZURE_CLIENT_SECRET_FILE`. A secret file that cannot be read is an error, not a fallback. The variables are read when the probe is configured, so changing them needs a restart. This probe needs no subscription.
 
-# Configuration Parameters
+## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
@@ -112,14 +112,14 @@ The secret is taken from the first of these that is set: `client_secret`, `clien
 
 Extra columns are not published unless named in `attribute_columns`: each distinct value of an attribute is a distinct series, so name only columns of bounded cardinality. A value is cut at 128 characters, and the column name is normalised like a channel.
 
-# Metrics Collected
+## Metrics Collected
 
 | Metric | Unit | Attributes | Description |
 |---|---|---|---|
 | `azure.log_query.<channel>` | from `unit` | Attributes `azure.tenant.id`, `cloud.provider`, `azure.log_analytics.workspace.id`, `azure.log_query.channel`, and the chosen `azure.log_query.attribute.<column>` | One gauge per result row |
 | `senhub.azure_log_query.rows` | `{row}` | - | Rows the last query returned, before the `max_rows` cap. `0` when the query returned nothing, in which case no other series is published |
 
-# Troubleshooting
+## Troubleshooting
 
 | Symptom | Cause |
 |---|---|
@@ -132,7 +132,7 @@ Extra columns are not published unless named in `attribute_columns`: each distin
 
 Each condition is logged once when it starts and once when it ends, not at every cycle. A role assigned a few minutes ago can take that long to be honoured by Azure.
 
-# Outputs
+## Outputs
 
 The metrics are available through every configured output. For PRTG and Nagios, query the probe by its configured `name`:
 

@@ -1,9 +1,9 @@
 <img src="../../assets/probe-logos/ibmi.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Pro**: requires a Pro or Enterprise license.
 
-# Overview
+# IBM i / AS400
 
 The IBM i probe monitors IBM i / Power Systems partitions (formerly OS/400, AS/400) through the Db2 for i SQL services (`QSYS2`, `SYSTOOLS`, `TABLE()` functions). It provides a broad partition health picture — CPU and memory pools, ASP and disk storage, jobs and subsystems, job/output queues, spool, database tables and index advisories, journals, network listeners, HTTP servers, hardware resources, user profiles, system values and compliance. One probe instance monitors one partition; add more instances for additional LPARs.
 
@@ -24,9 +24,9 @@ The IBM i probe monitors IBM i / Power Systems partitions (formerly OS/400, AS/4
 
 All metrics are emitted under the `senhub.ibmi.*` namespace. Partition-level aggregates are complemented by **per-resource series** (per ASP, disk unit, job, queue, memory pool, table, journal, interface, HTTP server, …), each carrying an `ibmi.*` attribute that also acts as a filter in the Sensor URLs tab of the console.
 
-# Quick Start
+## Quick Start
 
-## Basic Configuration
+### Basic Configuration
 
 ```yaml
 # probes.d/40-ibmi.yaml — each file under probes.d/ is a YAML array of probes
@@ -42,7 +42,7 @@ All metrics are emitted under the `senhub.ibmi.*` namespace. Partition-level agg
 
 The probe talks to Db2 for i over the JTOpen (JT400) toolbox. Point `bridge_runner_dir` at the directory that holds the bundled `Jt400Runner.class` and `jt400.jar`; the probe launches the bridge with the JRE on the agent host (override with `java_home` if needed). The `${secret:...}` reference resolves the password from the OS-native secret store (see [Configuration](../configuration.md)).
 
-## Native runner (no JRE)
+### Native runner (no JRE)
 
 Deployments that don't want a JRE on the runtime path can use a GraalVM native-image build of the bridge. When `native_runner` is set, `bridge_runner_dir` and `java_home` become optional:
 
@@ -58,7 +58,7 @@ Deployments that don't want a JRE on the runtime path can use a GraalVM native-i
     native_runner: "/opt/senhub/ibmi-bridge/jt400runner"
 ```
 
-## Multiple Partitions
+### Multiple Partitions
 
 Monitor several LPARs with separate probe instances:
 
@@ -84,7 +84,7 @@ Monitor several LPARs with separate probe instances:
     disabled_collectors: ["index_advisor", "sys_table_stats"]   # skip heavy DB queries in QA
 ```
 
-# Configuration Parameters
+## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
@@ -115,7 +115,7 @@ Monitor several LPARs with separate probe instances:
 
 <!-- schema:params:end -->
 
-## Collector names
+### Collector names
 
 `enabled_collectors` and `disabled_collectors` take the names below, exactly as written. A name that is not in this list is ignored without a warning, so a typo silently leaves the collector in its default state.
 
@@ -129,11 +129,11 @@ Off by default, turned on only by listing them in `enabled_collectors`:
 
 When `enabled_collectors` is set, only the listed collectors run; the default set is not added to it.
 
-# Metrics Collected
+## Metrics Collected
 
 All metrics carry the standard host / probe attributes. Metric families that split by resource (ASP, disk unit, job, queue, pool, table, journal, interface, …) or by state carry an `ibmi.*` OTel attribute rather than exposing separate metric names. Metrics defined with a probe-side unit of `%`, `KB`/`MB`/`GB`/`B` or `ms` are converted by the OTel mapper to a `0..1` ratio, `By` and `s` respectively; the PRTG/Nagios pull views display ratios as percentages.
 
-## System — CPU
+### System — CPU
 
 | Metric | Unit | Description |
 |--------|------|-------------|
@@ -141,7 +141,7 @@ All metrics carry the standard host / probe attributes. Metric families that spl
 | `senhub.ibmi.cpu.configured` | `{cpu}` | Number of configured virtual CPUs |
 | `senhub.ibmi.cpu.capacity` | `{cpu}` | Current processing capacity |
 
-## Memory & Pools
+### Memory & Pools
 
 | Metric | Unit | Resource attribute | Description |
 |--------|------|--------------------|-------------|
@@ -150,7 +150,7 @@ All metrics carry the standard host / probe attributes. Metric families that spl
 | `senhub.ibmi.memory_pool.threads` | `{thread}` | `ibmi.pool.name` | Current threads in the pool |
 | `senhub.ibmi.memory_pool.ineligible_threads` | `{thread}` | `ibmi.pool.name` | Ineligible threads waiting for activity level |
 
-## Storage — ASP, disk & user storage
+### Storage — ASP, disk & user storage
 
 | Metric | Unit | Resource attribute | Description |
 |--------|------|--------------------|-------------|
@@ -170,7 +170,7 @@ All metrics carry the standard host / probe attributes. Metric families that spl
 | `senhub.ibmi.user_storage.utilization` | `1` | `ibmi.user.name` | Quota usage ratio per user profile |
 | `senhub.ibmi.user_storage.over_threshold` | `{user}` | - | Users over 80% of their storage quota |
 
-## Jobs — aggregate & per-job
+### Jobs — aggregate & per-job
 
 | Metric | Unit | Resource attribute | Description |
 |--------|------|--------------------|-------------|
@@ -203,7 +203,7 @@ The relayed events (QSYSOPR messages, QHST and audit entries, MSGW jobs) are
 kept out of PRTG for the same reason; the number of jobs waiting on a
 message remains visible there through the jobs-by-status count.
 
-## Job queues & scheduled jobs
+### Job queues & scheduled jobs
 
 | Metric | Unit | Resource attribute | Description |
 |--------|------|--------------------|-------------|
@@ -216,7 +216,7 @@ message remains visible there through the jobs-by-status count.
 | `senhub.ibmi.scheduled_job.count` | `{job}` | - | Scheduled jobs total |
 | `senhub.ibmi.scheduled_job.last_run_age` | `s` | `ibmi.job.name` | Age since a scheduled job last ran |
 
-## Subsystems, output queues & spool
+### Subsystems, output queues & spool
 
 | Metric | Unit | Resource attribute | Description |
 |--------|------|--------------------|-------------|
@@ -226,7 +226,7 @@ message remains visible there through the jobs-by-status count.
 | `senhub.ibmi.spooled_file.count` | `{file}` | - | Spooled files total |
 | `senhub.ibmi.spooled_file.oldest_age` | `s` | - | Age of the oldest spooled file |
 
-## Database — tables, index advisor, journals
+### Database — tables, index advisor, journals
 
 | Metric | Unit | Resource attribute | Description |
 |--------|------|--------------------|-------------|
@@ -245,7 +245,7 @@ message remains visible there through the jobs-by-status count.
 | `senhub.ibmi.journal_receiver.size` | `By` | `ibmi.receiver.name` | Journal receiver size; sent only with `journal_receiver_series: true` |
 | `senhub.ibmi.journal_receiver.attached` | `{receiver}` | - | Attached receivers total |
 
-## Network — TCP, listeners, interfaces, HTTP
+### Network — TCP, listeners, interfaces, HTTP
 
 | Metric | Unit | Resource attribute | Description |
 |--------|------|--------------------|-------------|
@@ -260,7 +260,7 @@ message remains visible there through the jobs-by-status count.
 | `senhub.ibmi.http_server.threads.active` / `.idle` | `{thread}` | `ibmi.http.server_name` | HTTP server active / idle threads |
 | `senhub.ibmi.http_server.responses` | `{response}` | `ibmi.http.server_name` | HTTP responses served (counter) |
 
-## Hardware
+### Hardware
 
 | Metric | Unit | Resource attribute | Description |
 |--------|------|--------------------|-------------|
@@ -268,7 +268,7 @@ message remains visible there through the jobs-by-status count.
 | `senhub.ibmi.hardware.resource.count` | `{resource}` | - | Total hardware resources |
 | `senhub.ibmi.hardware.non_operational` | `{resource}` | - | Resources in any non-OPERATIONAL status |
 
-## Security & compliance
+### Security & compliance
 
 | Metric | Unit | Resource attribute | Description |
 |--------|------|--------------------|-------------|
@@ -285,7 +285,7 @@ message remains visible there through the jobs-by-status count.
 | `senhub.ibmi.ptf_group.level` | `1` | `ibmi.ptf.group` | Installed PTF group level |
 | `senhub.ibmi.watch.session_active` | `1` | `ibmi.watch.session_id` | Watch session active state |
 
-## Probe self-observability
+### Probe self-observability
 
 | Metric | Unit | Resource attribute | Description |
 |--------|------|--------------------|-------------|
@@ -340,14 +340,14 @@ message remains visible there through the jobs-by-status count.
     SV and ZC only, with the severity 60 for AF and PW, 50 for SV, CA and OW, and
     30 otherwise.
 
-# Requirements
+## Requirements
 
 - **Db2 for i SQL services** reachable from the agent host over the JT400 (JTOpen) toolbox — the database host server must be started (`STRHOSTSVR SERVER(*DATABASE)`).
 - An **IBM i user profile** for the probe with read access to the SQL services used (system, jobs, storage, database, network and message catalogs under `QSYS2` / `SYSTOOLS`). A profile with `*USE` authority to those services is sufficient; `*ALLOBJ` is not required. Give it a non-expiring password and no interactive display sessions. When IBM i refuses the password, the probe is not retried on its own: each retry would be another invalid sign-on, and the system disables a profile after a few (`QMAXSIGN`). The agent log says so; fix the password, then reload the configuration or restart the agent.
 - The **JT400 bridge**: either the bundled `Jt400Runner.class` + `jt400.jar` under `bridge_runner_dir` with a JRE on the agent host, or a GraalVM native-image `jt400runner` binary referenced via `native_runner`.
 - Network path from the agent host to the partition (default database host-server port `8471`, plus the port-mapper on `449`).
 
-# Outputs
+## Outputs
 
 IBM i metrics are available through every configured output — OTLP, Prometheus, and the pull formats (PRTG, Nagios, Web UI). For PRTG and Nagios, query the probe by its configured `name`:
 

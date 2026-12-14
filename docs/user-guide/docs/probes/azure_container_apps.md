@@ -1,11 +1,11 @@
 <img src="../../assets/probe-logos/azure_container_apps.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Pro**: requires a Pro or Enterprise license.
 
     Shipped in the `senhub-agent` edition only (package or MSI); the `senhub-agent-oss` edition does not contain this probe, nor `senhub-agent check azure`, which answers `unknown command or flag "check"` there.
 
-# Overview
+# Azure Container Apps
 
 The Azure Container Apps probe reads the console log stream of an application hosted on Azure Container Apps: the standard output and standard error of every container of every replica, as they are written. It is the same stream `az containerapp logs show --follow` reads, obtained through Azure Resource Manager with an Entra ID app registration. Nothing changes in the container: no volume, no sidecar, no logging library.
 
@@ -20,7 +20,7 @@ Replicas that appear with a scale-out or a new revision are attached on the next
 - Every stdout and stderr line of every replica and container of the application, as log records
 - The probe's own state as metrics: control-plane reachability, replicas seen, streams attached, records emitted, streams re-attached after a drop, and the reads left in the subscription's Azure Resource Manager budget
 
-# Quick Start
+## Quick Start
 
 ```yaml
 # probes.d/40-azure-container-apps.yaml — each file under probes.d/ is a YAML array of probes
@@ -49,7 +49,7 @@ Replicas that appear with a scale-out or a new revision are attached on the next
 
 The `governance` block is the agent's per-probe governance (see [Configuration](../configuration.md#governance-per-probe)); its label `application` is stamped on every log record and on the application entity, which is how a consumer finds everything of one application chain.
 
-# Following a whole subscription
+## Following a whole subscription
 
 Naming applications one by one stops working at the scale of a tenant: the list has to be maintained, and an application created last week is collected only once somebody remembers it. A `discovery` block replaces the list with a question asked of Azure.
 
@@ -88,7 +88,7 @@ An application that appears is picked up at the next discovery; one that disappe
 
 When several applications are followed, what describes an application is published per application, carrying its name and its resource group, while the collector's own counters stay whole: an operator watching the collector should not have to sum, and a series about an application must be readable back to it.
 
-# From environment variables
+## From environment variables
 
 Where placing a file is harder than setting a variable (a container platform, a Helm chart), the probe is declared by the agent's [environment rule](../configuration.md#configuring-probes-from-environment-variables). The probe name is yours; the examples call it `CA` (Container App), and its jobs counterpart `CAJ` (Container App Job). The application name goes in `APP`, and a name with a hyphen (`squash-tm`) is a value there, not part of a variable.
 
@@ -126,7 +126,7 @@ The jobs of the same subscription are then followed too, by an added `jobs` prob
 
 A `${env:...}` written inside one of these values is not expanded, and `SENHUB_PROBE_CA_CLIENT_SECRET=${env:AZ_SECRET}` would reach the probe as that literal text. To share one credential between probes, give each the same `..._CLIENT_SECRET_FILE`, or declare the probes in `SENHUB_PROBES`, where `${env:AZ_SECRET}` is resolved; see [the environment rule](../configuration.md#no-env-inside-a-value). The variables overlay the probes of the files and of `SENHUB_PROBES`, key by key, and win.
 
-# Configuration Parameters
+## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
@@ -171,7 +171,7 @@ A `${env:...}` written inside one of these values is not expanded, and `SENHUB_P
 
 The `parser` and `multiline` blocks are the same ones [File Tail](filetail.md) documents, with the same fields and the same meaning.
 
-# Log Records
+## Log Records
 
 Each record's body is the line (or the folded multiline record). Attributes:
 
@@ -188,7 +188,7 @@ Each record's body is the line (or the folded multiline record). Attributes:
 
 Fields lifted by the `json`, `regex` and `logfmt` parsers are added as attributes; a `message`, `level` or configured timestamp field is promoted the same way as in `filetail`.
 
-# Metrics Collected
+## Metrics Collected
 
 | Metric | Unit | Description |
 |--------|------|-------------|
@@ -218,7 +218,7 @@ Four of them answer a question the others cannot:
 
 `stream.reconnects` is expected to climb on its own. Azure closes every console stream about every ten minutes and the probe re-attaches; `stream.attach_throttled` is the one that says the pace is too fast for the environment.
 
-# Requirements
+## Requirements
 
 - An **Entra ID app registration** with a **client secret**.
 - A role assignment on the Container App (or its resource group) that includes `Microsoft.App/containerApps/read`, `Microsoft.App/containerApps/revisions/read`, `Microsoft.App/containerApps/revisions/replicas/read` and the action `Microsoft.App/containerApps/getAuthtoken/action`. **Reader is not enough**: it lacks the last one. Contributor covers all four; a custom role with those four is the least privilege.
@@ -260,7 +260,7 @@ Four of them answer a question the others cannot:
 !!! note "A live stream, not an archive"
     The stream carries lines as they are written. While the agent is stopped, lines are not kept for it: on restart the probe re-reads the last `tail_lines` of each container, skips the ones its bookmark says were published, and resumes. Lines written beyond that window while the agent was down are lost to it. An application that needs every line kept keeps Azure's own Log Analytics as well; this probe is the low-latency path.
 
-# Outputs
+## Outputs
 
 Log records are delivered to the outputs that consume logs, OTLP first; restrict them with the per-probe `log_strategies` key if needed. The state metrics are available through every configured output; for PRTG and Nagios, query the probe by its configured `name`:
 
@@ -269,11 +269,11 @@ curl "http://localhost:8080/api/{agentkey}/prtg/metrics/ca"
 curl "http://localhost:8080/api/{agentkey}/nagios/metrics/ca"
 ```
 
-## Sizing
+### Sizing
 
 Measured on 0.6.3 with one collector following 26 Container Apps (4 of them writing logs) and 3 jobs: about 0.01 vCPU (peak 0.02) and 150 MiB of working set, as Azure counts it. A container sized at 0.25 vCPU and 512 MiB leaves a wide margin. The state kept on the share is a few KiB, plus the logs queue during a backend outage.
 
-## Shared credentials
+### Shared credentials
 
 To avoid repeating the identity of the app registration in every entry, set it once in the agent's environment. It serves both Azure probes (`azure_container_apps` and `azure_container_app_jobs`). A probe that sets a key itself keeps its own value for that key.
 
@@ -297,7 +297,7 @@ probes:
     discovery: {}
 ```
 
-## Checking the setup
+### Checking the setup
 
 `senhub-agent check azure` (in the `senhub-agent` edition only, like the Azure probes) verifies, without changing anything, that the credentials of the configured Azure probes (`azure_container_apps` and `azure_container_app_jobs`) can do what the probes need. It prints one verdict per line and never prints a secret. It reads the installed configuration and the sealed secrets it references, so run it with `sudo` (or as the agent's service account) on Linux, and from an administrator prompt on Windows.
 
@@ -320,7 +320,7 @@ The actions checked are `Microsoft.App/containerApps/read`, `.../revisions/read`
 
 The command exits with `0` when every required item passes and `1` when one fails (or when no Azure probe is configured), so it can gate a deployment script. Like the other commands, it runs as root or administrator.
 
-## Dashboards
+### Dashboards
 
 A ready-made Grafana dashboard for this probe, `azure-container-apps.json`, is provided in [`docs/grafana/`](https://github.com/senhub-io/senhub-agent/tree/master/docs/grafana) (see its README for the data path it expects). It covers coverage (applications followed out of found), per-application health, scan failures by reason, record volume and logs filtered by application and severity.
 
