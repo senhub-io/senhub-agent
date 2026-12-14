@@ -6,7 +6,7 @@ site_description: >-
 copyright: © 2026 SenHub Agent contributors · Apache 2.0 · Built by Sensor Factory
 repo_url: https://github.com/senhub-io/senhub-agent
 repo_name: senhub-io/senhub-agent
-edit_uri: edit/dev/docs/user-guide/docs/
+edit_uri: edit/master/docs/user-guide/docs/
 
 theme:
   name: material
