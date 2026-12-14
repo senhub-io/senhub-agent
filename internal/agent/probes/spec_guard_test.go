@@ -70,7 +70,10 @@ var guardAllowList = map[string]map[string]string{
 		"facility": "parsed message field", "hostname": "parsed message field", "message": "parsed message field",
 		"priority": "parsed message field", "severity": "parsed message field", "tag": "parsed message field",
 		"timestamp": "parsed message field", "host": "log field name, not a setting",
+		"match": logparseKey, "multiline": logparseKey, "negate": logparseKey, "parser": logparseKey,
+		"pattern": logparseKey, "timestamp_field": logparseKey, "timestamp_format": logparseKey, "type": logparseKey,
 	},
+	"linux_logs": logparseOnlyForMessageLevel,
 	"event": {
 		// Fields of the decoded JSON body of a posted event, not settings.
 		"host": "event body field", "message": "event body field", "severity": "event body field", "timestamp": "event body field",
@@ -80,6 +83,16 @@ var guardAllowList = map[string]map[string]string{
 		"hits":    "field of the decoded /admin/metrics response, not a setting",
 		"inserts": "field of the decoded /admin/metrics response, not a setting",
 	},
+}
+
+// linux_logs and syslog import logparse only for MessageLevel, to read a
+// structured level from a message; the parser settings logparse reads for
+// filetail and kubernetes_logs are not settings of these two probes.
+const logparseKey = "logparse parser setting, not read by this probe"
+
+var logparseOnlyForMessageLevel = map[string]string{
+	"match": logparseKey, "multiline": logparseKey, "negate": logparseKey, "parser": logparseKey,
+	"pattern": logparseKey, "timestamp_field": logparseKey, "timestamp_format": logparseKey, "type": logparseKey,
 }
 
 func guardAllowed(probeType, key string) bool {

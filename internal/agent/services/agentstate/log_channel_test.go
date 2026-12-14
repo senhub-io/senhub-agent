@@ -349,7 +349,7 @@ func TestEnrichLogAttributes_NoCustomReturnsInputMap(t *testing.T) {
 func TestSyslogPriorityToSeverity_Mapping(t *testing.T) {
 	// Smoke-test the standard mapping. Out-of-range returns Unspecified.
 	cases := map[int]LogSeverity{
-		0:  24,               // FATAL4
+		0:  LogSeverityFatal, // emerg
 		3:  LogSeverityError, // ERROR
 		4:  LogSeverityWarn,  // WARN
 		6:  LogSeverityInfo,  // INFO
@@ -365,8 +365,8 @@ func TestSyslogPriorityToSeverity_Mapping(t *testing.T) {
 }
 
 func TestSyslogPriorityToText_Mapping(t *testing.T) {
-	if got := SyslogPriorityToText(3); got != "ERROR" {
-		t.Errorf("pri=3 text=%q, want ERROR", got)
+	if got := SyslogPriorityToText(3); got != "err" {
+		t.Errorf("pri=3 text=%q, want err", got)
 	}
 	if got := SyslogPriorityToText(99); got != "" {
 		t.Errorf("pri=99 text=%q, want empty", got)

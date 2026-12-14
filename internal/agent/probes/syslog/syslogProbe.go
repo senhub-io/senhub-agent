@@ -11,6 +11,7 @@ import (
 
 	"gopkg.in/mcuadros/go-syslog.v2"
 
+	"senhub-agent.go/internal/agent/probes/logparse"
 	"senhub-agent.go/internal/agent/probes/types"
 	"senhub-agent.go/internal/agent/services/agentstate"
 	"senhub-agent.go/internal/agent/services/configuration"
@@ -328,11 +329,17 @@ func (p *SyslogProbe) processLogMessage(logParts map[string]interface{}) {
 	// and the OTLP strategy ships them as OTel logs. The former metric
 	// DataPoint → data_store → event strategy path was dropped — it was a
 	// duplicate of the same message ("a log, not a metric").
+	// The level the message states in a structured field wins over the
+	// header severity; the event rail keeps reading syslog.severity_code.
+	sev, sevText := agentstate.SyslogPriorityToSeverity(severity), agentstate.SyslogPriorityToText(severity)
+	if msgSev, msgText, ok := logparse.MessageLevel(content); ok {
+		sev, sevText = msgSev, msgText
+	}
 	agentstate.PublishLog(agentstate.LogRecord{
 		TargetStrategies:  p.LogTargets(),
 		Timestamp:         timestamp,
-		Severity:          agentstate.SyslogPriorityToSeverity(severity),
-		SeverityText:      agentstate.SyslogPriorityToText(severity),
+		Severity:          sev,
+		SeverityText:      sevText,
 		Body:              content,
 		Attributes:        attributes,
 		ProducerProbeName: p.GetName(),

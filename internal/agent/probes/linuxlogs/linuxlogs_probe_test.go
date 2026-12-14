@@ -147,7 +147,7 @@ func TestParseEntry_PopulatesFields(t *testing.T) {
 	if got.Severity != agentstate.LogSeverityWarn {
 		t.Errorf("Severity=%d", got.Severity)
 	}
-	if got.SeverityText != "WARN" {
+	if got.SeverityText != "warning" {
 		t.Errorf("SeverityText=%q", got.SeverityText)
 	}
 	if got.Attributes["systemd.hostname"] != "edge-01" {

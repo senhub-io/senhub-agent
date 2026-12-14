@@ -76,114 +76,25 @@ func ParseLine(pc ParserConfig, line string, readTime time.Time, probeName, prob
 	case ParserRaw:
 		// body already set
 	}
-	if rec.Severity == agentstate.LogSeverityUnspecified {
-		if sev, text := SniffSeverity(line); sev != agentstate.LogSeverityUnspecified {
-			rec.Severity, rec.SeverityText = sev, text
-		}
+	if rec.Severity == agentstate.LogSeverityUnspecified && rec.SeverityText == "" {
+		rec.Severity, rec.SeverityText = SniffSeverity(line)
 	}
 
 	return rec, true
 }
 
-// levelToken matches one level word in the first sniffHead bytes of a raw
-// line. Named groups identify the form so the klog single-letter prefix
-// can be mapped before severityFromText.
-var levelToken = regexp.MustCompile(
-	`^(?P<klog>[IWEF])[0-9]{4} [0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?` +
-		`|"(?:level|severity|lvl)"\s*:\s*"(?P<json>[^"]*)"` +
-		`|\[[^\[\]:]+:(?P<apache>(?i:trace|debug|info|notice|warn|warning|error|err|fatal|critical|crit|panic|inf|wrn|dbg|trc|ftl|crt|severe|config|fine|finer|finest|log|note|system))\]` +
-		`|\[(?P<bracket>(?i:trace|debug|info|notice|warn|warning|error|err|fatal|critical|crit|panic|inf|wrn|dbg|trc|ftl|crt|note|system))\]` +
-		`|(?:^|\s)(?P<colon>SEVERE|FINE|FINER|FINEST|CONFIG|LOG):` +
-		`|(?:^|\s)(?P<bare>TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|ERR|FATAL|CRITICAL|CRIT|PANIC|INF|WRN|DBG|TRC|FTL|CRT)(?:[\s:]|$)` +
-		`|(?:^|\s)(?i:level|lvl|severity)="?(?P<logfmt>(?i:trace|debug|info|notice|warn|warning|error|err|fatal|critical|crit|panic|inf|wrn|dbg|trc|ftl|crt))(?:"|\s|$)` +
-		`|^(?:\S+\s+){0,2}(?P<first>(?i:trace|debug|info|notice|warn|warning|error|err|fatal|critical|crit|panic))(?:[\s:]|$)`,
-)
-
-// accessLogShape matches the strict HTTP access-log shape. It is only
-// run after levelToken finds no level word, so a stated level wins.
-var accessLogShape = regexp.MustCompile(
-	`^(?:\S+) (?:\S+) (?:\S+) \[[^\]]+\] "(?:\\.|[^"\\])*" ` +
-		`(?P<status>[1-5]\d{2}) (?:\d+|-)(?: "(?:\\.|[^"\\])*" "(?:\\.|[^"\\])*")?(?: .*)?$`,
-)
-
 const sniffHead = 160
 
-// SniffSeverity reads the level word at the head of a line that no
-// structured parser handled, so a raw application log still carries a
-// severity a consumer can filter and colour on. Unspecified when none.
-func SniffSeverity(line string) (agentstate.LogSeverity, string) {
-	head := line
-	if len(head) > sniffHead {
-		head = head[:sniffHead]
-	}
-	m := levelToken.FindStringSubmatch(head)
-	if m == nil {
-		return sniffAccessLogSeverity(line)
-	}
-	for i, name := range levelToken.SubexpNames() {
-		if i == 0 || name == "" || m[i] == "" {
-			continue
-		}
-		word := m[i]
-		switch name {
-		case "klog":
-			switch word {
-			case "I":
-				word = "INFO"
-			case "W":
-				word = "WARN"
-			case "E":
-				word = "ERROR"
-			case "F":
-				word = "FATAL"
-			}
-		}
-		if sev, text := severityFromText(word); sev != agentstate.LogSeverityUnspecified {
-			return sev, text
-		}
-		// java.util.logging and PostgreSQL words stay out of the short
-		// table, which also names the text a structured parser keeps.
-		if sev := agentstate.SeverityFromText(word); sev != agentstate.LogSeverityUnspecified {
-			return sev, word
-		}
-		return agentstate.LogSeverityUnspecified, ""
-	}
-	return agentstate.LogSeverityUnspecified, ""
-}
+var klogLevels = map[string]string{"I": "INFO", "W": "WARN", "E": "ERROR", "F": "FATAL"}
 
-// sniffAccessLogSeverity checks the HTTP access-log shape only after the
-// level-word sniff found nothing. The cheap prefix check keeps the
-// anchored regexp from running on every ordinary line.
-func sniffAccessLogSeverity(line string) (agentstate.LogSeverity, string) {
-	head := line
-	if len(head) > 120 {
-		head = head[:120]
+// severityOf maps a structured level value to its OTel number: the short
+// table first, then the wider spellings (java.util.logging, PostgreSQL,
+// numeric Bunyan/Pino levels).
+func severityOf(level string) agentstate.LogSeverity {
+	if sev, _ := severityFromText(level); sev != agentstate.LogSeverityUnspecified {
+		return sev
 	}
-	lb := strings.Index(head, " [")
-	rb := strings.Index(head, "] \"")
-	if lb < 0 || rb < lb {
-		return agentstate.LogSeverityUnspecified, ""
-	}
-
-	m := accessLogShape.FindStringSubmatch(line)
-	if m == nil {
-		return agentstate.LogSeverityUnspecified, ""
-	}
-	status := m[accessLogShape.SubexpIndex("status")]
-	if status == "" {
-		return agentstate.LogSeverityUnspecified, ""
-	}
-
-	switch status[0] {
-	case '5':
-		return agentstate.LogSeverityError, "ERROR"
-	case '4':
-		return agentstate.LogSeverityWarn, "WARN"
-	case '1', '2', '3':
-		return agentstate.LogSeverityInfo, "INFO"
-	default:
-		return agentstate.LogSeverityUnspecified, ""
-	}
+	return agentstate.SeverityFromText(level)
 }
 
 func applyRegex(pc ParserConfig, line string, rec *agentstate.LogRecord) {
@@ -245,15 +156,8 @@ func liftFields(pc ParserConfig, fields map[string]string, rec *agentstate.LogRe
 		rec.Body = body
 	}
 	if lvl, ok := firstNonEmpty(fields, "level", "severity", "lvl"); ok {
-		if sev, text := severityFromText(lvl); sev != agentstate.LogSeverityUnspecified {
-			rec.Severity = sev
-			rec.SeverityText = text
-		} else if sev := agentstate.SeverityFromText(lvl); sev != agentstate.LogSeverityUnspecified {
-			// A spelling outside the short table: the number is derived,
-			// the text stays what the source wrote.
-			rec.Severity = sev
-			rec.SeverityText = strings.TrimSpace(lvl)
-		}
+		rec.Severity = severityOf(lvl)
+		rec.SeverityText = strings.TrimSpace(lvl)
 	}
 
 	if pc.TimestampField != "" {
@@ -385,3 +289,134 @@ func parseLogfmt(line string) map[string]string {
 	}
 	return out
 }
+
+// MessageLevel reports the level a log message states when the whole
+// message is a structured record: a JSON object, a logfmt line whose first
+// token is a key=value pair, or a klog line. A source that also carries a
+// transport priority (journald PRIORITY, the syslog header) lets this level
+// win when it is known: the application said what it meant, the transport
+// only relayed it (telemetry contract, rule LOG-010).
+//
+// The whole-message requirement keeps a free-text message from choosing
+// its own severity: "Failed password for level=info from …" starts with
+// prose, so a user-controlled fragment cannot lower an authentication
+// failure. ok is false when the message is not structured or states no
+// known level.
+func MessageLevel(body string) (agentstate.LogSeverity, string, bool) {
+	level, ok := structuredLevel(strings.TrimSpace(body))
+	if !ok {
+		return agentstate.LogSeverityUnspecified, "", false
+	}
+	sev := severityOf(level)
+	return sev, strings.TrimSpace(level), sev != agentstate.LogSeverityUnspecified
+}
+
+// SniffSeverity reads the level a line states in a structured field when
+// no configured parser set one. Only the klog prefix is looked up within
+// the first sniffHead bytes; JSON and logfmt are decided on the whole
+// line by structuredLevel. The returned text is the value the source
+// wrote (the klog letter for a klog line); the number is Unspecified when
+// that value is not a known level.
+func SniffSeverity(line string) (agentstate.LogSeverity, string) {
+	head := line
+	if len(head) > sniffHead {
+		head = head[:sniffHead]
+	}
+	if klogLead.MatchString(head) {
+		sev, _ := severityFromText(klogLevels[head[:1]])
+		return sev, head[:1]
+	}
+	v, ok := structuredLevel(line)
+	if !ok {
+		return agentstate.LogSeverityUnspecified, ""
+	}
+	return severityOf(v), strings.TrimSpace(v)
+}
+
+// structuredLevel decodes the whole message and reads only its top-level
+// level field, so a level-looking fragment inside a quoted value is never
+// taken for the record's level.
+func structuredLevel(t string) (string, bool) {
+	switch {
+	case strings.HasPrefix(t, "{"):
+		var obj map[string]interface{}
+		if json.Unmarshal([]byte(t), &obj) != nil {
+			return "", false
+		}
+		fields := make(map[string]string, 3)
+		for _, k := range []string{"level", "severity", "lvl"} {
+			if v, ok := obj[k]; ok {
+				fields[k] = stringifyJSONValue(v)
+			}
+		}
+		return firstNonEmpty(fields, "level", "severity", "lvl")
+	case klogLead.MatchString(t):
+		return klogLevels[t[:1]], true
+	case logfmtLead.MatchString(t):
+		// Strict logfmt only: a bare word means prose slipped in unquoted
+		// ("msg=Failed password for level=info"), and a second level key
+		// means one of them came from a value. An empty value (msg="" or
+		// err=) is a legitimate field, not prose.
+		if logfmtHasBareWord(t) || len(logfmtLevelKey.FindAllStringIndex(t, -1)) != 1 {
+			return "", false
+		}
+		fields := map[string]string{}
+		levels := 0
+		for k, v := range parseLogfmt(t) {
+			switch k = strings.ToLower(k); k {
+			case "level", "severity", "lvl":
+				fields[k] = v
+				levels++
+			}
+		}
+		if levels != 1 {
+			return "", false
+		}
+		return firstNonEmpty(fields, "level", "severity", "lvl")
+	default:
+		return "", false
+	}
+}
+
+// logfmtHasBareWord reports whether the line contains a token without
+// '=', walking quoted values (and the \" escape inside them) as single
+// tokens.
+func logfmtHasBareWord(line string) bool {
+	i, n := 0, len(line)
+	for i < n {
+		for i < n && (line[i] == ' ' || line[i] == '\t') {
+			i++
+		}
+		if i >= n {
+			break
+		}
+		for i < n && line[i] != '=' && line[i] != ' ' && line[i] != '\t' {
+			i++
+		}
+		if i >= n || line[i] != '=' {
+			return true
+		}
+		i++
+		if i < n && line[i] == '"' {
+			i++
+			for i < n && line[i] != '"' {
+				if line[i] == '\\' && i+1 < n {
+					i++
+				}
+				i++
+			}
+			i++
+			continue
+		}
+		for i < n && line[i] != ' ' && line[i] != '\t' {
+			i++
+		}
+	}
+	return false
+}
+
+var (
+	logfmtLead     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.\-]*=`)
+	logfmtLevelKey = regexp.MustCompile(`(?i)(?:^|\s)(?:level|lvl|severity)=`)
+	klogLead       = regexp.MustCompile(`^[IWEF][0-9]{4} [0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?\s+[0-9]+ [^ :\]]+:[0-9]+\] `)
+)

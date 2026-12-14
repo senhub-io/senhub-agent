@@ -17,8 +17,8 @@ func TestParseEntry_AlwaysSetsASeverityNumber(t *testing.T) {
 	}
 	for _, p := range []string{"", "abc"} {
 		rec := parseEntry(journalEntry{Priority: p, Message: "m"}, "j")
-		if rec.Severity != agentstate.LogSeverityInfo || rec.SeverityText != "INFO" {
-			t.Errorf("priority %q: severity %d %q, want INFO", p, rec.Severity, rec.SeverityText)
+		if rec.Severity != agentstate.LogSeverityInfo || rec.SeverityText != "info" {
+			t.Errorf("priority %q: severity %d %q, want info", p, rec.Severity, rec.SeverityText)
 		}
 	}
 }
