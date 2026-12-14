@@ -2,6 +2,61 @@
 
 SenHub Agent is a monitoring collector that runs on your infrastructure and collects metrics from various sources (servers, applications, network devices). It installs as a system service and runs in the background.
 
+## Quick install
+
+Install the open source edition from the package repositories on a supported platform.
+
+=== "Debian / Ubuntu"
+
+    ```bash
+    sudo install -d -m 0755 /etc/apt/keyrings
+    curl -fsSL https://packages.senhub.io/gpg.key | sudo gpg --dearmor --yes -o /etc/apt/keyrings/senhub.gpg
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/senhub.gpg] https://packages.senhub.io/apt stable main" | sudo tee /etc/apt/sources.list.d/senhub.list
+    sudo apt update && sudo apt install senhub-agent-oss
+    ```
+
+    The package enables and starts the service on first install and generates the agent key. The HTTP endpoints listen on `127.0.0.1` only by default.
+
+    ```bash
+    curl http://localhost:8080/health
+    sudo senhub-agent key show
+    ```
+
+=== "RHEL"
+
+    RHEL, Rocky Linux and AlmaLinux:
+
+    ```bash
+    sudo curl -fsSLo /etc/yum.repos.d/senhub.repo https://packages.senhub.io/rpm/stable/senhub.repo
+    sudo dnf install senhub-agent-oss
+    ```
+
+    The package enables and starts the service on first install and generates the agent key. The HTTP endpoints listen on `127.0.0.1` only by default.
+
+    ```bash
+    curl http://localhost:8080/health
+    sudo senhub-agent key show
+    ```
+
+=== "Windows"
+
+    Download `senhub-agent-oss-<version>-amd64.msi` from the [latest release](https://github.com/senhub-io/senhub-agent/releases/latest), then run in an administrator prompt:
+
+    ```powershell
+    msiexec /i senhub-agent-oss-<version>-amd64.msi /qn
+    ```
+
+    The MSI installs into `C:\Program Files\SenHub Agent\`, registers the service and starts it. The HTTP endpoints listen on `127.0.0.1` only by default.
+
+    ```powershell
+    Invoke-WebRequest -Uri "http://localhost:8080/health"
+    & "C:\Program Files\SenHub Agent\senhub-agent.exe" key show
+    ```
+
+To run the agent in a container, see [Running the agent in a container](container.md).
+
+For channel details and the full edition (`senhub-agent`, with paid probes), see [Install from the package repositories](#install-from-the-package-repositories).
+
 ## System Requirements
 
 | Platform | Versions | Architecture |
@@ -418,7 +473,7 @@ The package creates the `senhub` service user, installs the binary at `/usr/bin/
 
 #### Install from the package repositories
 
-Signed APT and YUM/DNF/Zypper repositories are served at `https://packages.senhub.io`. They go live with the first published beta: until then, install from the downloaded file as above. Two channels exist, `stable` (final releases) and `beta` (pre-releases, `X.Y.Z~beta.N`); pick one per machine, and replace `beta` by `stable` in the commands below to follow final releases. The same page, <https://packages.senhub.io>, carries these commands for both channels. The package names are the ones of the table above: `senhub-agent-oss` (open source edition) and `senhub-agent` (full edition).
+Signed APT and YUM/DNF/Zypper repositories are served at `https://packages.senhub.io`. Two channels exist, `stable` (final releases) and `beta` (pre-releases, `X.Y.Z~beta.N`); pick one per machine. The commands below follow `stable`; replace `stable` by `beta` in them to follow pre-releases. The same page, <https://packages.senhub.io>, carries these commands for both channels. The package names are the ones of the table above: `senhub-agent-oss` (open source edition) and `senhub-agent` (full edition).
 
 The signing key is served at `https://packages.senhub.io/gpg.key`; its fingerprint is printed on the repository page. The repository metadata and every package are signed with it, and the clients check both.
 
@@ -427,7 +482,7 @@ Debian, Ubuntu:
 ```bash
 sudo install -d -m 0755 /etc/apt/keyrings
 curl -fsSL https://packages.senhub.io/gpg.key | sudo gpg --dearmor --yes -o /etc/apt/keyrings/senhub.gpg
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/senhub.gpg] https://packages.senhub.io/apt beta main" | sudo tee /etc/apt/sources.list.d/senhub.list
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/senhub.gpg] https://packages.senhub.io/apt stable main" | sudo tee /etc/apt/sources.list.d/senhub.list
 sudo apt update
 sudo apt install senhub-agent-oss
 ```
@@ -435,7 +490,7 @@ sudo apt install senhub-agent-oss
 RHEL, Rocky Linux, AlmaLinux, Fedora:
 
 ```bash
-sudo curl -fsSLo /etc/yum.repos.d/senhub.repo https://packages.senhub.io/rpm/beta/senhub.repo
+sudo curl -fsSLo /etc/yum.repos.d/senhub.repo https://packages.senhub.io/rpm/stable/senhub.repo
 sudo dnf install senhub-agent-oss
 ```
 
@@ -443,7 +498,7 @@ openSUSE, SLES:
 
 ```bash
 sudo rpm --import https://packages.senhub.io/gpg.key
-sudo curl -fsSLo /etc/zypp/repos.d/senhub.repo https://packages.senhub.io/rpm/beta/senhub-zypper.repo
+sudo curl -fsSLo /etc/zypp/repos.d/senhub.repo https://packages.senhub.io/rpm/stable/senhub-zypper.repo
 sudo zypper refresh
 sudo zypper install senhub-agent-oss
 ```
