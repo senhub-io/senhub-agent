@@ -286,48 +286,68 @@ func (s clusterState) String() string {
 	}
 }
 
-// classifyUnavailable tells a worker from a node outside any swarm after
-// GET /swarm answered 503. The body cannot be trusted for it: the Engine
-// says "This node is not a swarm manager" in both cases, suggesting
-// "docker swarm init" to the node that is in no swarm. GET /info states it
-// (Swarm.LocalNodeState, Swarm.ControlAvailable); the body is the fallback.
-func (p *swarmProbe) classifyUnavailable(body []byte) clusterState {
-	if infoBody, status, err := p.get("/info"); err == nil && status == http.StatusOK {
-		var info struct {
-			Swarm struct {
-				LocalNodeState   string `json:"LocalNodeState"`
-				ControlAvailable bool   `json:"ControlAvailable"`
-			} `json:"Swarm"`
-		}
-		if json.Unmarshal(infoBody, &info) == nil && info.Swarm.LocalNodeState != "" {
-			if info.Swarm.LocalNodeState == "active" && !info.Swarm.ControlAvailable {
-				return stateWorker
-			}
-			return stateNotInSwarm
-		}
+// nodeRole reads the node's swarm role from GET /info. ok is false when
+// /info did not answer usefully; the caller then asks /swarm directly.
+func (p *swarmProbe) nodeRole() (state clusterState, ok bool) {
+	infoBody, status, err := p.get("/info")
+	if err != nil || status != http.StatusOK {
+		return stateUnreachable, false
 	}
-	msg := strings.ToLower(string(body))
-	if strings.Contains(msg, "worker nodes") {
+	var info struct {
+		Swarm struct {
+			LocalNodeState   string `json:"LocalNodeState"`
+			ControlAvailable bool   `json:"ControlAvailable"`
+		} `json:"Swarm"`
+	}
+	if json.Unmarshal(infoBody, &info) != nil || info.Swarm.LocalNodeState == "" {
+		return stateUnreachable, false
+	}
+	// Only the two settled states skip GET /swarm; pending, locked and
+	// error keep the previous path, which asks /swarm and reads its answer.
+	switch {
+	case info.Swarm.LocalNodeState == "active" && info.Swarm.ControlAvailable:
+		return stateManager, true
+	case info.Swarm.LocalNodeState == "active":
+		return stateWorker, true
+	case info.Swarm.LocalNodeState == "inactive":
+		return stateNotInSwarm, true
+	default:
+		return stateUnreachable, false
+	}
+}
+
+// classifyUnavailable tells a worker from a node outside any swarm after
+// GET /swarm answered 503, when /info could not say it beforehand. The
+// Engine says "This node is not a swarm manager" in both cases; only the
+// worker message mentions worker nodes.
+func classifyUnavailable(body []byte) clusterState {
+	if strings.Contains(strings.ToLower(string(body)), "worker nodes") {
 		return stateWorker
 	}
 	return stateNotInSwarm
 }
 
-// fetchSwarm reads GET /swarm and classifies what this node can see.
+// fetchSwarm reads the node's role from GET /info and, on a manager only,
+// the cluster from GET /swarm.
 //
-// The Engine answers 503 both for "not a manager" and for "not in a swarm",
-// with the distinction only in the message body. Telling them apart matters:
-// one is a probe pointed at the wrong node, the other is a probe pointed at a
-// machine that was never clustered. Reporting either as an empty cluster would
-// be the worst answer — a healthy-looking zero.
+// A worker or a node outside any swarm is not sent GET /swarm: the Engine
+// answers 503 and logs each such call at level=error in the daemon journal,
+// one false error per collection on every worker. When /info is unusable,
+// GET /swarm is asked anyway and its 503 body tells the two apart. Telling
+// them apart matters: one is a probe pointed at the wrong node, the other at
+// a machine that was never clustered. Reporting either as an empty cluster
+// would be the worst answer — a healthy-looking zero.
 func (p *swarmProbe) fetchSwarm() (swarmInfo, clusterState, error) {
 	var info swarmInfo
+	if role, ok := p.nodeRole(); ok && role != stateManager {
+		return info, role, nil
+	}
 	body, status, err := p.get("/swarm")
 	if err != nil {
 		return info, stateUnreachable, err
 	}
 	if status == http.StatusServiceUnavailable {
-		return info, p.classifyUnavailable(body), nil
+		return info, classifyUnavailable(body), nil
 	}
 	if status != http.StatusOK {
 		return info, stateUnreachable, &httpStatusError{code: status, path: "/swarm"}
