@@ -8,7 +8,8 @@ import (
 )
 
 // filetail records carry an OTel severity number whatever spelling the
-// application used for its level, and keep that spelling as the text (#604).
+// application used for its level, and keep that spelling as the text (#604); an unknown spelling keeps
+// its text with no number (telemetry contract, section 6).
 func TestParseLine_LevelSpellingsAlwaysGetANumber(t *testing.T) {
 	cases := []struct {
 		name string
@@ -17,12 +18,13 @@ func TestParseLine_LevelSpellingsAlwaysGetANumber(t *testing.T) {
 		want agentstate.LogSeverity
 		text string
 	}{
-		{"json canonical", ParserConfig{Type: ParserJSON}, `{"level":"error","msg":"x"}`, agentstate.LogSeverityError, "ERROR"},
+		{"json canonical", ParserConfig{Type: ParserJSON}, `{"level":"error","msg":"x"}`, agentstate.LogSeverityError, "error"},
 		{"json verbose", ParserConfig{Type: ParserJSON}, `{"level":"verbose","msg":"x"}`, agentstate.LogSeverityDebug, "verbose"},
 		{"json informational", ParserConfig{Type: ParserJSON}, `{"level":"Informational","msg":"x"}`, agentstate.LogSeverityInfo, "Informational"},
 		{"json numeric pino", ParserConfig{Type: ParserJSON}, `{"level":50,"msg":"x"}`, agentstate.LogSeverityError, "50"},
 		{"logfmt severe", ParserConfig{Type: ParserLogfmt}, `level=severe msg=x`, agentstate.LogSeverityError, "severe"},
-		{"raw sniffed", ParserConfig{Type: ParserRaw}, `WARN something happened`, agentstate.LogSeverityWarn, "WARN"},
+		{"raw free text", ParserConfig{Type: ParserRaw}, `WARN something happened`, agentstate.LogSeverityUnspecified, ""},
+		{"json unknown keeps text", ParserConfig{Type: ParserJSON}, `{"level":"chatty","msg":"x"}`, agentstate.LogSeverityUnspecified, "chatty"},
 	}
 	for _, c := range cases {
 		rec, ok := ParseLine(c.pc, c.line, time.Now(), "ft", "filetail")

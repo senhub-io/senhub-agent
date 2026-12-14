@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"senhub-agent.go/internal/agent/probes/logparse"
 	"senhub-agent.go/internal/agent/services/agentstate"
 	"senhub-agent.go/internal/agent/services/logger"
 )
@@ -38,8 +39,9 @@ type journalEntry struct {
 }
 
 // parseEntry maps a decoded journal entry to our agent-internal
-// LogRecord. Severity is taken from PRIORITY (RFC 5424 0..7) using
-// the canonical OTel mapping table.
+// LogRecord. Severity is the level the message states in a structured
+// field when it has one, else PRIORITY (RFC 5424 0..7) through the
+// syslog table.
 func parseEntry(e journalEntry, probeName string) agentstate.LogRecord {
 	// An entry with no (or a malformed) PRIORITY is informational: Atoi
 	// would read it as 0, which is emergency.
@@ -76,12 +78,19 @@ func parseEntry(e journalEntry, probeName string) agentstate.LogRecord {
 		attrs["systemd.transport"] = e.Transport
 	}
 
+	sev, text := agentstate.SyslogPriorityToSeverity(pri), agentstate.SyslogPriorityToText(pri)
+	if msgSev, msgText, ok := logparse.MessageLevel(e.Message); ok {
+		sev, text = msgSev, msgText
+	}
+	typed := agentstate.KeepTransportSeverity(attrs, agentstate.SyslogPriorityToSeverity(pri), sev)
+
 	return agentstate.LogRecord{
 		Timestamp:         ts,
-		Severity:          agentstate.SyslogPriorityToSeverity(pri),
-		SeverityText:      agentstate.SyslogPriorityToText(pri),
+		Severity:          sev,
+		SeverityText:      text,
 		Body:              e.Message,
 		Attributes:        attrs,
+		TypedAttributes:   typed,
 		ProducerProbeName: probeName,
 		ProducerProbeType: "linux_logs",
 	}

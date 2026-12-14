@@ -1,11 +1,13 @@
 package agentstate
 
+import "strconv"
+
 // The syslog severity ladder, once.
 //
 // RFC 5424 defines eight severities. The agent needs each of them in
 // three vocabularies: the OTel SeverityNumber the log rail carries, the
-// OTel SeverityText that goes with it, and the lowercase name the legacy
-// /event/insert payload uses. Those three used to live in three separate
+// RFC 5424 keyword that is both its SeverityText and the name the legacy
+// /event/insert payload uses, and the event probe's uppercase spelling. Those three used to live in three separate
 // hand-maintained tables — one here, one in formats/event, one in the
 // event probe — and they had already drifted: an unparseable severity
 // became "notice" on the legacy rail and Unspecified on the OTel rail,
@@ -17,12 +19,13 @@ package agentstate
 
 // syslogSeverity is one rung of the ladder.
 type syslogSeverity struct {
-	// OTel is the SeverityNumber from the OTel logs data model.
+	// OTel is the SeverityNumber from the OTel logs data model, per the
+	// telemetry contract's syslog table: 0-2 FATAL (21), 3 ERROR (17),
+	// 4 WARN (13), 5-6 INFO (9), 7 DEBUG (5).
 	OTel LogSeverity
-	// Text is the OTel SeverityText that accompanies it.
-	Text string
-	// EventName is the lowercase name the legacy /event/insert payload
-	// carries ("emerg", "err", "warning", …).
+	// EventName is the RFC 5424 keyword ("emerg", "err", "warning", …):
+	// the legacy /event/insert payload carries it, and it is the OTel
+	// SeverityText, the value the source used.
 	EventName string
 	// EventProbeName is the uppercase name the event probe accepts on
 	// its HTTP surface ("EMERG", "ERR", "WARNING", …). It is a distinct
@@ -32,14 +35,14 @@ type syslogSeverity struct {
 
 // syslogSeverities is indexed by the RFC 5424 severity code, 0..7.
 var syslogSeverities = [8]syslogSeverity{
-	0: {OTel: 24, Text: "FATAL4", EventName: "emerg", EventProbeName: "EMERG"},
-	1: {OTel: 23, Text: "FATAL3", EventName: "alert", EventProbeName: "ALERT"},
-	2: {OTel: 22, Text: "FATAL2", EventName: "crit", EventProbeName: "CRIT"},
-	3: {OTel: LogSeverityError, Text: "ERROR", EventName: "err", EventProbeName: "ERR"},
-	4: {OTel: LogSeverityWarn, Text: "WARN", EventName: "warning", EventProbeName: "WARNING"},
-	5: {OTel: 10, Text: "INFO2", EventName: "notice", EventProbeName: "NOTICE"},
-	6: {OTel: LogSeverityInfo, Text: "INFO", EventName: "info", EventProbeName: "INFO"},
-	7: {OTel: LogSeverityDebug, Text: "DEBUG", EventName: "debug", EventProbeName: "DEBUG"},
+	0: {OTel: LogSeverityFatal, EventName: "emerg", EventProbeName: "EMERG"},
+	1: {OTel: LogSeverityFatal, EventName: "alert", EventProbeName: "ALERT"},
+	2: {OTel: LogSeverityFatal, EventName: "crit", EventProbeName: "CRIT"},
+	3: {OTel: LogSeverityError, EventName: "err", EventProbeName: "ERR"},
+	4: {OTel: LogSeverityWarn, EventName: "warning", EventProbeName: "WARNING"},
+	5: {OTel: LogSeverityInfo, EventName: "notice", EventProbeName: "NOTICE"},
+	6: {OTel: LogSeverityInfo, EventName: "info", EventProbeName: "INFO"},
+	7: {OTel: LogSeverityDebug, EventName: "debug", EventProbeName: "DEBUG"},
 }
 
 // validSyslogCode reports whether pri is one of the eight defined codes.
@@ -60,13 +63,14 @@ func SyslogPriorityToSeverity(pri int) LogSeverity {
 	return syslogSeverities[pri].OTel
 }
 
-// SyslogPriorityToText returns the OTel SeverityText for the same
-// mapping. Empty string for out-of-range inputs.
+// SyslogPriorityToText returns the SeverityText for a syslog code: the
+// RFC 5424 keyword ("err", "notice"), the value the source used, as the
+// telemetry contract asks. Empty string for out-of-range inputs.
 func SyslogPriorityToText(pri int) string {
 	if !validSyslogCode(pri) {
 		return ""
 	}
-	return syslogSeverities[pri].Text
+	return syslogSeverities[pri].EventName
 }
 
 // SyslogPriorityToEventName returns the lowercase name the legacy
@@ -101,4 +105,22 @@ func EventProbeSeverityNames() []string {
 		names = append(names, s.EventProbeName)
 	}
 	return names
+}
+
+// TransportSeverityAttr keeps the transport's own severity (journald
+// PRIORITY, syslog header) when the message's structured level replaced
+// it, so a lowered or raised level stays visible.
+const TransportSeverityAttr = "senhub.log.transport_severity_number"
+
+// KeepTransportSeverity records transport in attrs when it differs from
+// the severity the record carries, and returns the typed form for
+// LogRecord.TypedAttributes (nil when they agree).
+func KeepTransportSeverity(attrs map[string]string, transport, final LogSeverity) map[string]any {
+	if transport == final {
+		return nil
+	}
+	if attrs != nil {
+		attrs[TransportSeverityAttr] = strconv.Itoa(int(transport))
+	}
+	return map[string]any{TransportSeverityAttr: int64(transport)}
 }

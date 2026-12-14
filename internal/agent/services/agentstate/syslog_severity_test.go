@@ -3,6 +3,8 @@ package agentstate
 import "testing"
 
 // TestSyslogLadderIsComplete pins every rung in all three vocabularies.
+// The numbers are the telemetry contract's syslog table (section 6), and
+// the text is the RFC 5424 keyword the source used.
 // The point of one table is that this is the only place the mapping is
 // asserted; the point of asserting it here is that a typo in a rung is
 // otherwise invisible until an operator's alert fires on the wrong
@@ -15,14 +17,14 @@ func TestSyslogLadderIsComplete(t *testing.T) {
 		eventName string
 		probeName string
 	}{
-		{0, 24, "FATAL4", "emerg", "EMERG"},
-		{1, 23, "FATAL3", "alert", "ALERT"},
-		{2, 22, "FATAL2", "crit", "CRIT"},
-		{3, LogSeverityError, "ERROR", "err", "ERR"},
-		{4, LogSeverityWarn, "WARN", "warning", "WARNING"},
-		{5, 10, "INFO2", "notice", "NOTICE"},
-		{6, LogSeverityInfo, "INFO", "info", "INFO"},
-		{7, LogSeverityDebug, "DEBUG", "debug", "DEBUG"},
+		{0, LogSeverityFatal, "emerg", "emerg", "EMERG"},
+		{1, LogSeverityFatal, "alert", "alert", "ALERT"},
+		{2, LogSeverityFatal, "crit", "crit", "CRIT"},
+		{3, LogSeverityError, "err", "err", "ERR"},
+		{4, LogSeverityWarn, "warning", "warning", "WARNING"},
+		{5, LogSeverityInfo, "notice", "notice", "NOTICE"},
+		{6, LogSeverityInfo, "info", "info", "INFO"},
+		{7, LogSeverityDebug, "debug", "debug", "DEBUG"},
 	}
 
 	for _, c := range cases {

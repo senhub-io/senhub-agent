@@ -82,7 +82,22 @@ var guardAllowList = map[string]map[string]string{
 	},
 }
 
+const logparseKey = "logparse parser setting, not read by this probe"
+
+// linux_logs and syslog import logparse only for MessageLevel, to read a
+// structured level from a message; the parser settings logparse reads for
+// filetail and kubernetes_logs are not settings of these two probes.
+var logparseOnlyForMessageLevel = map[string]string{
+	"match": logparseKey, "multiline": logparseKey, "negate": logparseKey, "parser": logparseKey,
+	"pattern": logparseKey, "timestamp_field": logparseKey, "timestamp_format": logparseKey, "type": logparseKey,
+}
+
 func guardAllowed(probeType, key string) bool {
+	if probeType == "linux_logs" || probeType == "syslog" {
+		if _, ok := logparseOnlyForMessageLevel[key]; ok {
+			return true
+		}
+	}
 	_, ok := guardAllowList[probeType][key]
 	return ok
 }
