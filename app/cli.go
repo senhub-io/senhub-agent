@@ -16,6 +16,7 @@ import (
 	"github.com/kardianos/service"
 
 	"senhub-agent.go/internal/agent"
+	"senhub-agent.go/internal/agent/capability"
 	"senhub-agent.go/internal/agent/cliArgs"
 	"senhub-agent.go/internal/agent/probes/cpu"
 	"senhub-agent.go/internal/agent/services/agentstate"
@@ -412,6 +413,10 @@ var knownTopLevelArgs = map[string]struct{}{
 }
 
 func Main() {
+	if err := capability.ClearAmbient(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: %v; commands the agent launches may inherit its capabilities\n", err)
+	}
+
 	// The cpu probe may re-execute this binary to test a system call the
 	// systemd unit could kill it for; that child must do nothing else.
 	cpu.RunAdjtimexChild()
