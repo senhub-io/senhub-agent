@@ -37,8 +37,8 @@ environments where no callback to the SenHub backend is allowed.
   log collection, network checks, and the application, database
   and broker probes (MySQL, PostgreSQL, Redis, Kafka, Docker, and
   more). The Pro and Enterprise tiers unlock the deep vendor
-  integrations — Citrix, NetScaler, Redfish, Veeam, custom events,
-  network synthetic checks.
+  integrations — Citrix, NetScaler, Redfish, Veeam, and active
+  network and web checks.
 - **Self-observability built in.** Process resources, OTLP push
   health, collect-cycle counters and a `system.processes.count`
   metric are emitted on every output so the agent stays

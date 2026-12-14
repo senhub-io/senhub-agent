@@ -253,7 +253,7 @@ Invoke-WebRequest -Uri "http://localhost:8080/health"
 
 Expected response:
 ```json
-{"status":"ok","version":"0.7.3","uptime":"1m30s","probes_active":2,"metrics_cached":12}
+{"status":"ok","timestamp":"2026-12-14T10:42:07+01:00","memory_mb":104.8,"version":"0.7.3"}
 ```
 
 ![Windows service running](images/installation/windows-service-running.webp "Services.msc showing SenHub Agent in Running state")

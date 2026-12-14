@@ -253,7 +253,7 @@ curl http://localhost:8080/health
   "status": "ok",
   "timestamp": "2026-09-29T10:15:00+02:00",
   "memory_mb": 104.8,
-  "version": "0.6.0"
+  "version": "0.7.3"
 }
 ```
 

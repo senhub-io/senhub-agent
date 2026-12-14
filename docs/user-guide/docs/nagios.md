@@ -21,12 +21,12 @@ lists it by default, in `strategies.d/00-http.yaml`:
 ```yaml
 http:
   port: 8080
-  bind_address: "0.0.0.0"
+  bind_address: "127.0.0.1"
   endpoints: ["prtg", "web", "nagios", "prometheus"]
 ```
 
-The installer binds the HTTP output to `127.0.0.1` unless HTTPS was
-enabled at install time. That address only answers requests made on the
+The installer binds the HTTP output to `127.0.0.1`, with or without
+`--enable-https`. That address only answers requests made on the
 agent's own host, so a Nagios server elsewhere cannot reach it: set
 `bind_address` to `"0.0.0.0"`, or to the address of the interface Nagios
 reaches, and open the port in the firewall.
