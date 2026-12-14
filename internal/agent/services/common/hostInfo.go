@@ -116,7 +116,9 @@ var hostNameOverride atomic.Pointer[string]
 // clears it when empty. The configuration loader calls it on every snapshot,
 // so every emitter reads the override from one place.
 func SetHostNameOverride(name string) {
-	name = strings.TrimSpace(name)
+	// Same form as a detected name: lowercase, no trailing dot (telemetry
+	// contract 1.3, section 2), so the override cannot alternate spelling.
+	name = normalizeHostname(name)
 	if name == "" {
 		hostNameOverride.Store(nil)
 		return
