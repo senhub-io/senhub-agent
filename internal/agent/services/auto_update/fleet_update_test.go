@@ -749,8 +749,12 @@ func TestFleetUpdate_DirectiveChecksImmediatelyAndRemovalRestoresTheFile(t *test
 	cfg := newMockConfiguration("", `{"agent":{"version":"0.7.0","registry_url":"`+srv.URL+`","update_enabled":false}}`)
 	a := newTestAutoUpdate(cfg, srv.Client())
 	a.stateDir = t.TempDir()
-	setDirectiveHook(a.checkAfterDirective)
+	// Each directive change runs the check in its own goroutine, which
+	// publishes the update setting; wait for both so none outlives the test.
+	var checks sync.WaitGroup
+	setDirectiveHook(func() { defer checks.Done(); a.checkAfterDirective() })
 
+	checks.Add(1)
 	SetDirective(&Directive{Auto: true, TargetVersion: "0.7.2"})
 	deadline := time.Now().Add(time.Second)
 	for calls.Load() == 0 && time.Now().Before(deadline) {
@@ -764,11 +768,13 @@ func TestFleetUpdate_DirectiveChecksImmediatelyAndRemovalRestoresTheFile(t *test
 	if !enabled || version != "0.7.2" {
 		t.Fatalf("with the directive: %v %q", enabled, version)
 	}
+	checks.Add(1)
 	SetDirective(nil)
 	enabled, version = a.effectiveSettings()
 	if enabled || version != "0.7.0" {
 		t.Fatalf("after removal the file must rule: %v %q", enabled, version)
 	}
+	checks.Wait()
 }
 
 func TestSetDirective_UnchangedDoesNotRecheck(t *testing.T) {
