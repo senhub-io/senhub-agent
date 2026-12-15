@@ -362,3 +362,18 @@ func TestHostUpdateDirectiveAndStatus(t *testing.T) {
 		t.Errorf("status = %+v, want a state and an install kind before the updater starts", st)
 	}
 }
+
+func TestLatestExportSuccess_TakesTheNewest(t *testing.T) {
+	base := time.Now()
+	activities := map[string]agentstate.ExportActivity{
+		"otlp":      {LastSuccess: base.Add(-2 * time.Hour)},
+		"otlp/logs": {LastSuccess: base},
+		"otlp/k8s":  {},
+	}
+	if got := latestExportSuccess(activities); !got.Equal(base) {
+		t.Errorf("got %v, want %v", got, base)
+	}
+	if got := latestExportSuccess(map[string]agentstate.ExportActivity{}); !got.IsZero() {
+		t.Errorf("empty map: got %v, want zero time", got)
+	}
+}
