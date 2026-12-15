@@ -625,6 +625,24 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 		})
 	}
 
+	// The success side of the counter above: one increment per delivered
+	// batch. Together they give the success ratio of an output, which
+	// neither counter alone does.
+	for _, s := range agentstate.GetExportSuccesses() {
+		attrs := map[string]string{"strategy": s.Strategy}
+		if s.Signal != "" {
+			attrs["signal"] = s.Signal
+		}
+		records = append(records, otelmapper.OtelRecord{
+			Name:        "senhub.agent.export.sent",
+			Unit:        "{batch}",
+			Type:        "counter",
+			Attributes:  attrs,
+			Value:       float64(s.Count),
+			Description: "Cumulative count of batches a push strategy delivered successfully, by strategy and signal. With senhub.agent.export.send.failed it gives the success ratio of an output.",
+		})
+	}
+
 	// Export rejection counters (#819). Distinct from the failure counter
 	// above and not derivable from it: the export SUCCEEDED, the consumer
 	// answered OK, and it kept only part of what it was given. Nothing on

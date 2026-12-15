@@ -287,6 +287,50 @@ func TestBuildAgentRecords_CacheDroppedEmittedPerReason(t *testing.T) {
 	}
 }
 
+func TestBuildAgentRecords_ExportSentPerStrategyAndSignal(t *testing.T) {
+	agentstate.ResetExportActivityForTest()
+	t.Cleanup(agentstate.ResetExportActivityForTest)
+
+	snap := AgentMetricsSnapshot{StartTime: time.Now()}
+	for _, r := range BuildAgentRecords(snap) {
+		if r.Name == "senhub.agent.export.sent" {
+			t.Fatalf("export.sent should not be emitted before any success")
+		}
+	}
+
+	agentstate.RecordExportSuccess("senhub")
+	agentstate.RecordExportSuccess("senhub")
+	agentstate.RecordExportSuccess("otlp/logs")
+
+	var sent []otelmapper.OtelRecord
+	for _, r := range BuildAgentRecords(snap) {
+		if r.Name == "senhub.agent.export.sent" {
+			sent = append(sent, r)
+		}
+	}
+	if len(sent) != 2 {
+		t.Fatalf("got %d export.sent records, want 2", len(sent))
+	}
+	byStrategy := map[string]otelmapper.OtelRecord{}
+	for _, r := range sent {
+		byStrategy[r.Attributes["strategy"]] = r
+	}
+	senhub := byStrategy["senhub"]
+	if senhub.Value != 2 {
+		t.Errorf("senhub value: got %v, want 2", senhub.Value)
+	}
+	if _, ok := senhub.Attributes["signal"]; ok {
+		t.Errorf("senhub record should carry no signal attribute, got %+v", senhub.Attributes)
+	}
+	otlp := byStrategy["otlp"]
+	if otlp.Attributes["signal"] != "logs" {
+		t.Errorf("otlp signal: got %q, want logs", otlp.Attributes["signal"])
+	}
+	if otlp.Value != 1 {
+		t.Errorf("otlp value: got %v, want 1", otlp.Value)
+	}
+}
+
 func TestBuildAgentRecords_LicenseInvalidIsZeroAfterAValidLicense(t *testing.T) {
 	agentstate.ResetLicenseInvalidForTest()
 	t.Cleanup(agentstate.ResetLicenseInvalidForTest)
