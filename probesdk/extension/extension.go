@@ -73,6 +73,9 @@ const (
 
 // Register adds an extension. An invalid or duplicate one is left out and
 // named in a warning when the agent starts.
+// ErrUnavailable says the host has no such source, such as a log file.
+var ErrUnavailable = iextension.ErrUnavailable
+
 func Register(e Extension) { iextension.Register(e) }
 
 // RedactSecrets masks the credentials a free-form text can carry (the

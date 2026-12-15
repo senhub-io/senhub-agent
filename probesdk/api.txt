@@ -212,6 +212,7 @@ alias EntitySwitches = senhub-agent.go/internal/agent/services/extension.EntityS
   field Enabled bool
   field Neighbors bool
 var ErrFleetSecretNotFound error
+var ErrUnavailable error
 alias Extension = senhub-agent.go/internal/agent/services/extension.Extension
   field Check func(block map[string]any, present bool) []senhub-agent.go/internal/agent/services/extension.CheckLine
   field ConfigBlock string
