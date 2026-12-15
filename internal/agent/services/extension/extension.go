@@ -251,7 +251,12 @@ type ProbeHealth struct {
 	// StartedAt is when the probe joined the running set; zero when it
 	// is not running.
 	StartedAt time.Time
+	// LastCycle is when the probe last handed datapoints to the outputs;
+	// zero until it has.
 	LastCycle time.Time
+	// EventDriven is true for a probe whose data arrives through a
+	// listener or a callback: a quiet LastCycle is no failure.
+	EventDriven bool
 }
 
 // OutputHealth is one configured output.

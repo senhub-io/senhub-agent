@@ -315,6 +315,7 @@ func CollectHealth(cfg configuration.ConfigurationData, start time.Time) extensi
 			TargetError: rs.TargetError,
 			StartedAt:   rs.StartedAt,
 			LastCycle:   rs.LastCycle,
+			EventDriven: rs.EventDriven,
 		}
 		if ph.Enabled && ph.Health == "failed" {
 			health.Healthy = false

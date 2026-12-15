@@ -301,6 +301,7 @@ alias OverlayTarget = senhub-agent.go/internal/agent/services/extension.OverlayT
   imethod SetProbeInterval(name string, seconds int) bool
 alias ProbeHealth = senhub-agent.go/internal/agent/services/extension.ProbeHealth
   field Enabled bool
+  field EventDriven bool
   field Health string
   field LastCycle time.Time
   field LastError string
@@ -764,6 +765,7 @@ type senhub-agent.go/internal/agent/services/extension.OverlayTarget interface
   imethod SetProbeInterval(name string, seconds int) bool
 type senhub-agent.go/internal/agent/services/extension.ProbeHealth struct
   field Enabled bool
+  field EventDriven bool
   field Health string
   field LastCycle time.Time
   field LastError string
