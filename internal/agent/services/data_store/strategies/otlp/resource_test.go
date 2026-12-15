@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
+
+	"senhub-agent.go/internal/agent/services/common"
 )
 
 func TestBuildResource_AllFields(t *testing.T) {
@@ -107,15 +109,42 @@ func TestBuildResource_HostAttrsForCorrelation(t *testing.T) {
 }
 
 func TestBuildResource_OperatorOverridesHostAttr(t *testing.T) {
-	// An operator global_tag / Extra of the same key wins over the detected host
-	// attribute (host attrs are lowest precedence).
+	// The loader records a resource: or global_tags host.name as the host
+	// name override; it wins over the detected host attribute.
+	common.SetHostNameOverride("operator-name")
+	t.Cleanup(func() { common.SetHostNameOverride("") })
 	cfg := ResourceConfig{Extra: map[string]string{"host.name": "operator-name"}}
-	res := buildResource(cfg, "", map[string]string{"host.name": "detected"}, nil)
+	if got := resourceHostName(buildResource(cfg, "", map[string]string{"host.name": "detected"}, nil)); got != "operator-name" {
+		t.Errorf("host.name = %q, want operator-name", got)
+	}
+}
+
+func TestBuildResource_ConflictingHostNamesGiveOneName(t *testing.T) {
+	// A file that skipped `config check` names the host twice: global_tags
+	// wins as the canonical name, and the resource: value is not emitted.
+	common.SetHostNameOverride("from-global-tags")
+	t.Cleanup(func() { common.SetHostNameOverride("") })
+	cfg := ResourceConfig{Extra: map[string]string{"host.name": "from-resource"}}
+	res := buildResource(cfg, "", map[string]string{"host.name": "detected"}, map[string]string{"host.name": "from-global-tags"})
+
+	var names []string
 	for _, kv := range res.Attributes() {
-		if string(kv.Key) == "host.name" && kv.Value.AsString() != "operator-name" {
-			t.Errorf("host.name=%q, want operator-name (Extra must win)", kv.Value.AsString())
+		if string(kv.Key) == "host.name" {
+			names = append(names, kv.Value.AsString())
 		}
 	}
+	if len(names) != 1 || names[0] != "from-global-tags" {
+		t.Errorf("host.name values = %v, want only from-global-tags", names)
+	}
+}
+
+func resourceHostName(res interface{ Attributes() []attribute.KeyValue }) string {
+	for _, kv := range res.Attributes() {
+		if string(kv.Key) == "host.name" {
+			return kv.Value.AsString()
+		}
+	}
+	return ""
 }
 
 func TestWithoutVolatileOSAttrs_KeepsHostIdentity(t *testing.T) {

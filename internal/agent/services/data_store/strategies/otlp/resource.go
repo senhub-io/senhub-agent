@@ -3,6 +3,8 @@ package otlp
 import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/resource"
+
+	"senhub-agent.go/internal/agent/services/common"
 )
 
 // OTel resource attribute keys. Hard-coded as strings rather than
@@ -62,11 +64,21 @@ func buildResource(cfg ResourceConfig, version string, hostAttrs, globalTags map
 	for k, v := range hostAttrs {
 		attrs = append(attrs, attribute.String(k, v))
 	}
+	// host.name is the host's single name (telemetry contract, section 2):
+	// the canonical one, never a global_tag or resource: value of its own,
+	// which a file that skipped `config check` could set differently.
 	for k, v := range globalTags {
-		attrs = append(attrs, attribute.String(k, v))
+		if k != common.HostNameKey {
+			attrs = append(attrs, attribute.String(k, v))
+		}
 	}
 	for k, v := range cfg.Extra {
-		attrs = append(attrs, attribute.String(k, v))
+		if k != common.HostNameKey {
+			attrs = append(attrs, attribute.String(k, v))
+		}
+	}
+	if name := common.HostNameOverride(); name != "" {
+		attrs = append(attrs, attribute.String(common.HostNameKey, name))
 	}
 
 	// NewSchemaless skips the OTel schema URL field (a dual-purpose
