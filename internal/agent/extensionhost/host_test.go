@@ -235,6 +235,26 @@ func TestCollectHealth(t *testing.T) {
 	}
 }
 
+func TestCollectHealth_CarriesLastCycleAndEventDriven(t *testing.T) {
+	t.Cleanup(func() { agentstate.SetActiveProbes(nil) })
+
+	polled := configuration.ProbeConfig{Name: "polled-lc", Type: "cpu"}
+	listener := configuration.ProbeConfig{Name: "listener-lc", Type: "syslog"}
+	agentstate.SetActiveProbes([]string{polled.ID(), listener.ID()})
+	agentstate.MarkProbeEventDriven(listener.ID())
+	before := time.Now()
+	agentstate.RecordProbeCycle(polled.ID(), 3)
+
+	h := CollectHealth(configuration.ConfigurationData{Probes: []configuration.ProbeConfig{polled, listener}}, before)
+
+	if p := h.Probes[0]; p.EventDriven || p.LastCycle.Before(before) {
+		t.Errorf("polled probe = %+v, want a LastCycle at or after %v and EventDriven false", p, before)
+	}
+	if p := h.Probes[1]; !p.EventDriven || !p.LastCycle.IsZero() {
+		t.Errorf("listener probe = %+v, want EventDriven and no LastCycle yet", p)
+	}
+}
+
 func TestEdition(t *testing.T) {
 	if len(license.KnownPaidProbes()) == 0 {
 		t.Skip("no paid probes in the catalogue")
