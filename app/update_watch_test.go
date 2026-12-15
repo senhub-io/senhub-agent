@@ -120,3 +120,99 @@ func TestRunRestoreFails(t *testing.T) {
 		t.Fatal("start must not be called when restore fails")
 	}
 }
+
+func TestRunStartsStoppedService(t *testing.T) {
+	clock := &fakeClock{t: time.Now()}
+	restored := false
+	startStoppedCalls := 0
+	up := false
+	w := updateWatch{
+		running: func() (string, bool) {
+			if up {
+				return "42", true
+			}
+			return "", false
+		},
+		exePath: func(pid string) (string, error) { return `C:\agent\senhub-agent.exe`, nil },
+		restore: func() error { restored = true; return nil },
+		start:   func() (string, error) { return "", nil },
+		stopped: func() bool { return !up },
+		startStopped: func() error {
+			startStoppedCalls++
+			up = true
+			return nil
+		},
+		startIfStopped: true,
+		binary:         `C:\agent\senhub-agent.exe`,
+	}
+	newTestWatch(clock, &w)
+	outcome, err := w.run()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if outcome != "running" {
+		t.Fatalf("outcome = %q, want %q", outcome, "running")
+	}
+	if startStoppedCalls != 1 {
+		t.Fatalf("startStopped called %d times, want 1", startStoppedCalls)
+	}
+	if restored {
+		t.Fatal("restore must not be called when the stopped service starts on the new binary")
+	}
+}
+
+func TestRunStoppedNotConsultedWithoutFlag(t *testing.T) {
+	clock := &fakeClock{t: time.Now()}
+	stoppedCalls, startStoppedCalls := 0, 0
+	w := updateWatch{
+		running: func() (string, bool) { return "", false },
+		exePath: func(pid string) (string, error) { return "", nil },
+		restore: func() error { return nil },
+		start:   func() (string, error) { return "ok", nil },
+		stopped: func() bool { stoppedCalls++; return true },
+		startStopped: func() error {
+			startStoppedCalls++
+			return nil
+		},
+		binary: `C:\agent\senhub-agent.exe`,
+	}
+	newTestWatch(clock, &w)
+	outcome, err := w.run()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if outcome != "restored" {
+		t.Fatalf("outcome = %q, want %q", outcome, "restored")
+	}
+	if stoppedCalls != 0 || startStoppedCalls != 0 {
+		t.Fatalf("stopped=%d startStopped=%d, want 0 and 0 without startIfStopped", stoppedCalls, startStoppedCalls)
+	}
+}
+
+func TestRunStartStoppedAlwaysFails(t *testing.T) {
+	clock := &fakeClock{t: time.Now()}
+	restores := 0
+	w := updateWatch{
+		running: func() (string, bool) { return "", false },
+		exePath: func(pid string) (string, error) { return "", nil },
+		restore: func() error { restores++; return nil },
+		start:   func() (string, error) { return "ok", nil },
+		stopped: func() bool { return true },
+		startStopped: func() error {
+			return errors.New("start refused")
+		},
+		startIfStopped: true,
+		binary:         `C:\agent\senhub-agent.exe`,
+	}
+	newTestWatch(clock, &w)
+	outcome, err := w.run()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if outcome != "restored" {
+		t.Fatalf("outcome = %q, want %q", outcome, "restored")
+	}
+	if restores != 1 {
+		t.Fatalf("restore called %d times, want 1", restores)
+	}
+}

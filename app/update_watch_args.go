@@ -8,10 +8,11 @@ import (
 )
 
 type updateWatchArgs struct {
-	binary   string
-	version  string
-	from     string
-	stateDir string
+	binary         string
+	version        string
+	from           string
+	stateDir       string
+	startIfStopped bool
 }
 
 func parseUpdateWatchArgs(args []string) (updateWatchArgs, error) {
@@ -22,6 +23,7 @@ func parseUpdateWatchArgs(args []string) (updateWatchArgs, error) {
 	fs.StringVar(&a.version, "version", "", "version that failed to start")
 	fs.StringVar(&a.from, "from", "", "version being restored")
 	fs.StringVar(&a.stateDir, "state-dir", "", "agent state directory")
+	fs.BoolVar(&a.startIfStopped, "start-if-stopped", false, "start the service if it is stopped")
 	if err := fs.Parse(args); err != nil {
 		return a, fmt.Errorf("parse update-watch args: %w", err)
 	}
