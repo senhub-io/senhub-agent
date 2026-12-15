@@ -13,3 +13,9 @@ func isMsiManaged() bool { return false }
 func (a *autoUpdate) applyMsiUpdate(_, _ string) error {
 	return fmt.Errorf("MSI-managed update is only available on Windows")
 }
+
+// launchMsiRollback is never reached off Windows (the rollback env is never
+// msi there); it exists only so the shared boot code compiles everywhere.
+func (a *autoUpdate) launchMsiRollback(_ string) error {
+	return fmt.Errorf("MSI rollback is only available on Windows")
+}

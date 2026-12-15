@@ -86,13 +86,15 @@
       else wrongly. A beta built as Version="0.5.5-beta" registered as
       newer than 0.5.6, so its host refused every later MSI with "a newer
       version is already installed". The callers strip the pre-release
-      suffix, so a beta and its final share X.Y.Z, and
-      AllowSameVersionUpgrades lets the final replace the beta. A lower
-      version is still refused.
+      suffix, so a beta and its final share X.Y.Z.
+      AllowDowngrades replaces any installed version, the same one
+      included (so the final replaces the beta; WiX refuses it together
+      with AllowSameVersionUpgrades). It lets the agent roll a failed
+      update back by installing the previous MSI over the newer one; the
+      configuration under %ProgramData%\SenHub is kept, as in any upgrade.
     -->
     <MajorUpgrade
-        AllowSameVersionUpgrades="yes"
-        DowngradeErrorMessage="A newer version of [ProductName] is already installed."
+        AllowDowngrades="yes"
         Schedule="afterInstallInitialize" />
 
     <!--
@@ -517,7 +519,11 @@
             Account="LocalSystem"
             Arguments="run --config-path &quot;[CommonAppDataFolder]SenHub\agent.yaml&quot;"
             Vital="yes">
-          <!-- Mirror the kardianos recovery policy: restart on failure. -->
+          <!-- Mirror the kardianos recovery policy: restart on failure.
+               Windows Installer does not restore it when it rolls an
+               install back (no undo step), and its native failure-actions
+               table is documented as unreliable: the agent puts the policy
+               back at every start, and its MSI rollback after msiexec. -->
           <util:ServiceConfig
               FirstFailureActionType="restart"
               SecondFailureActionType="restart"
