@@ -6,6 +6,11 @@ import (
 	"time"
 )
 
+// maxPIDAdoptions bounds how many times run() accepts a new PID on the
+// same binary during settle; beyond that something keeps restarting the
+// service and the update is considered failed.
+const maxPIDAdoptions = 3
+
 // serviceRestarter holds what restarting the installed service needs, so
 // the sequence can be tested without systemd.
 type serviceRestarter struct {
@@ -57,12 +62,31 @@ func (r serviceRestarter) run() (string, error) {
 	}
 	if r.settle > 0 {
 		settleDeadline := time.Now().Add(r.settle)
+		adoptions := 0
 		for {
-			if !r.isActive() || r.mainPID() != pid {
-				return "", fmt.Errorf("the service stopped within %s of its start; %s", r.settle, r.statusHint)
+			cur := r.mainPID()
+			stable := r.isActive() && cur == pid
+			if !stable && r.isActive() && cur != "" && cur != "0" {
+				// A process that is gone before its binary can be read is a
+				// restart still in progress: probe again on the next poll.
+				if newExe, err := r.exePath(cur); err == nil {
+					if newExe != exe {
+						return "", fmt.Errorf("the service was restarted during settle but now runs %s instead of %s", newExe, exe)
+					}
+					if adoptions >= maxPIDAdoptions {
+						return "", fmt.Errorf("the service was restarted %d times within %s of its start; %s", adoptions+1, r.settle, r.statusHint)
+					}
+					adoptions++
+					pid = cur
+					settleDeadline = time.Now().Add(r.settle)
+					stable = true
+				}
 			}
 			if time.Now().After(settleDeadline) {
-				break
+				if stable {
+					break
+				}
+				return "", fmt.Errorf("the service stopped within %s of its start; %s", r.settle, r.statusHint)
 			}
 			time.Sleep(r.poll)
 		}
