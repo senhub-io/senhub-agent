@@ -153,6 +153,36 @@ func GetExportActivity(strategy string) ExportActivity {
 	return ExportActivity{}
 }
 
+// ExportSuccess is the per-strategy (or per-signal) success count, with
+// the signal split out of its "<strategy>/<signal>" key.
+type ExportSuccess struct {
+	Strategy string
+	Signal   string
+	Count    uint64
+}
+
+// GetExportSuccesses lists the keys that delivered at least one batch,
+// sorted by strategy then signal.
+func GetExportSuccesses() []ExportSuccess {
+	exportActivity.mu.Lock()
+	defer exportActivity.mu.Unlock()
+	out := make([]ExportSuccess, 0, len(exportActivity.m))
+	for key, a := range exportActivity.m {
+		if a.Successes == 0 {
+			continue
+		}
+		strategy, signal, _ := strings.Cut(key, "/")
+		out = append(out, ExportSuccess{Strategy: strategy, Signal: signal, Count: a.Successes})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Strategy != out[j].Strategy {
+			return out[i].Strategy < out[j].Strategy
+		}
+		return out[i].Signal < out[j].Signal
+	})
+	return out
+}
+
 // ResetExportActivityForTest clears the snapshots.
 func ResetExportActivityForTest() {
 	exportActivity.mu.Lock()

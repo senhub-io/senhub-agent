@@ -270,6 +270,8 @@ type OutputHealth struct {
 	// latest export error.
 	Failing   bool
 	LastError string
+	// LastSent is when the output last delivered a batch; zero until it has.
+	LastSent time.Time
 }
 
 // ConfigFile is one loaded configuration file, redacted.

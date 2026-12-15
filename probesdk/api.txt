@@ -280,6 +280,7 @@ alias OutputHealth = senhub-agent.go/internal/agent/services/extension.OutputHea
   field FailureDetail string
   field FailureReason string
   field LastError string
+  field LastSent time.Time
   field Name string
 alias OverlayProbe = senhub-agent.go/internal/agent/services/extension.OverlayProbe
   field DisabledLocally bool
@@ -752,6 +753,7 @@ type senhub-agent.go/internal/agent/services/extension.OutputHealth struct
   field FailureDetail string
   field FailureReason string
   field LastError string
+  field LastSent time.Time
   field Name string
 type senhub-agent.go/internal/agent/services/extension.OverlayTarget interface
   imethod AddProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool

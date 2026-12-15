@@ -335,7 +335,9 @@ func CollectHealth(cfg configuration.ConfigurationData, start time.Time) extensi
 			oh.Failing = true
 			health.Healthy = false
 		}
-		oh.LastError = latestExportError(agentstate.GetExportActivities(sc.Name))
+		activities := agentstate.GetExportActivities(sc.Name)
+		oh.LastError = latestExportError(activities)
+		oh.LastSent = latestExportSuccess(activities)
 		health.Outputs = append(health.Outputs, oh)
 	}
 	return health
@@ -351,6 +353,16 @@ func latestExportError(activities map[string]agentstate.ExportActivity) string {
 		}
 	}
 	return lastError
+}
+
+func latestExportSuccess(activities map[string]agentstate.ExportActivity) time.Time {
+	var latest time.Time
+	for _, activity := range activities {
+		if activity.LastSuccess.After(latest) {
+			latest = activity.LastSuccess
+		}
+	}
+	return latest
 }
 
 // Edition names the build: "enterprise" when it carries a probe of the
