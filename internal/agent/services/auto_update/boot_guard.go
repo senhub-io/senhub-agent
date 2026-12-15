@@ -12,6 +12,10 @@ import (
 	"senhub-agent.go/internal/agent/services/logger"
 )
 
+// ensureServiceRecovery is the seam over EnsureServiceRecovery so tests can
+// observe the call from BeginBoot without touching the service manager.
+var ensureServiceRecovery = EnsureServiceRecovery
+
 // BootGuard is the start-of-process half of the update rollback: it counts
 // this boot against a pending update and confirms the update once the agent
 // has stayed up. All its methods are safe on a nil receiver.
@@ -36,14 +40,20 @@ func (a *autoUpdate) rollbackEnvFor(binary string) rollbackEnv {
 }
 
 func newRollbackEnv(stateDir, binary string, log *logger.ModuleLogger) rollbackEnv {
+	var msiRollback func(version string) error
+	if f := msiRollbackLauncher.Load(); f != nil {
+		msiRollback = *f
+	}
 	return rollbackEnv{
-		fs:       osRollbackFS{},
-		stateDir: stateDir,
-		binary:   binary,
-		version:  cliArgs.Version,
-		canSwap:  selfApplyRefusalFor(runtime.GOOS, false) == "",
-		now:      time.Now,
-		log:      log,
+		fs:          osRollbackFS{},
+		stateDir:    stateDir,
+		binary:      binary,
+		version:     cliArgs.Version,
+		canSwap:     selfApplyRefusalFor(runtime.GOOS, false) == "",
+		now:         time.Now,
+		log:         log,
+		msi:         msiManaged(),
+		msiRollback: msiRollback,
 	}
 }
 
@@ -58,7 +68,11 @@ func BeginBoot(base *logger.Logger) *BootGuard {
 		return &BootGuard{}
 	}
 	env := newRollbackEnv(instanceid.OwnStateDir(), exe, log)
-	return &BootGuard{env: env, action: env.boot()}
+	g := &BootGuard{env: env, action: env.boot()}
+	if !g.RolledBack() {
+		ensureServiceRecovery(log)
+	}
+	return g
 }
 
 // RolledBack reports that this boot swapped the previous binary back.
