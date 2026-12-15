@@ -32,10 +32,11 @@ StateDirectory=senhub-agent-update
 StateDirectoryMode=0700
 
 # Read-only system except what an update writes: the binary and the files kept
-# beside it (/usr/bin), and the service's state directory (request, rollback
-# markers).
+# beside it (/usr/bin), the service's state directory (request, rollback
+# markers), and the drop-in directory of the service's unit, where the unit
+# changes a new version needs are written.
 ProtectSystem=strict
-ReadWritePaths=/usr/bin /var/lib/senhub-agent
+ReadWritePaths=/usr/bin /var/lib/senhub-agent /etc/systemd/system/senhub-agent.service.d
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true

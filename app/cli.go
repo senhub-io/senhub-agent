@@ -19,6 +19,7 @@ import (
 	"senhub-agent.go/internal/agent/cliArgs"
 	"senhub-agent.go/internal/agent/probes/cpu"
 	"senhub-agent.go/internal/agent/services/agentstate"
+	"senhub-agent.go/internal/agent/services/auto_update"
 	"senhub-agent.go/internal/cliexit"
 )
 
@@ -409,6 +410,8 @@ var knownTopLevelArgs = map[string]struct{}{
 	// update-apply is internal: the root unit senhub-agent-update.service runs
 	// it when the service asks for an update on a deb or rpm install.
 	"update-apply": {},
+	// unit-dropin is internal: update-apply runs the binary it just installed to learn the unit drop-in that version needs.
+	"unit-dropin": {},
 }
 
 func Main() {
@@ -602,6 +605,9 @@ func Main() {
 		os.Exit(runUpdateWatch(os.Args[2:]))
 	case "update-apply":
 		os.Exit(runUpdateApply(os.Args[2:]))
+	case "unit-dropin":
+		fmt.Print(auto_update.UnitDropIn())
+		return
 	case "refresh-unit":
 		runRefreshUnit()
 		return

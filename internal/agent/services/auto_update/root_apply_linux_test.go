@@ -23,6 +23,8 @@ type rootApplyFixture struct {
 	restartFailErrMsg  string
 	restartShouldFail  bool
 	restartCalledAfter *bool
+	dropInDir          string
+	reloads            int
 }
 
 func newRestartFake(fixture *rootApplyFixture) func(bool) (string, error) {
@@ -45,6 +47,7 @@ func newRootApplyFixture(t *testing.T, request string) *rootApplyFixture {
 		stateDir: t.TempDir(),
 		rootDir:  t.TempDir(),
 	}
+	f.dropInDir = filepath.Join(t.TempDir(), "senhub-agent.service.d")
 
 	// chmod reqDir to 0750
 	if err := os.Chmod(f.reqDir, 0o750); err != nil {
@@ -89,6 +92,9 @@ func newRootApplyFixture(t *testing.T, request string) *rootApplyFixture {
 		PackageName:   func(string) string { return "senhub-agent" },
 		DownloadWait:  &zero,
 		ListRetryWait: &zero,
+		UnitDropInDir: f.dropInDir,
+		ProduceDropIn: func(string) ([]byte, error) { return []byte(UnitDropIn()), nil },
+		DaemonReload:  func() error { f.reloads++; return nil },
 	}
 
 	return f
@@ -532,5 +538,67 @@ func TestRootApplyRefusesMaliciousContent(t *testing.T) {
 				t.Errorf("network hits = %d, want 0", got)
 			}
 		})
+	}
+}
+
+func TestRootApplyWritesTheNewVersionsUnitDropIn(t *testing.T) {
+	f := newRootApplyFixture(t, "0.7.2\n")
+
+	if err := RootApply(f.opts); err != nil {
+		t.Fatalf("RootApply: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(f.dropInDir, UnitDropInName))
+	if err != nil {
+		t.Fatalf("reading the drop-in: %v", err)
+	}
+	if string(got) != UnitDropIn() {
+		t.Errorf("drop-in = %q, want %q", got, UnitDropIn())
+	}
+	if f.reloads != 1 {
+		t.Errorf("daemon reloads = %d, want 1", f.reloads)
+	}
+}
+
+func TestRootApplyRestartFailurePutsThePreviousDropInBack(t *testing.T) {
+	f := newRootApplyFixture(t, "0.7.2\n")
+	f.restartFailFirst = true
+	previous := "[Service]\nAmbientCapabilities=CAP_NET_BIND_SERVICE\n"
+	if err := os.MkdirAll(f.dropInDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(f.dropInDir, UnitDropInName)
+	if err := os.WriteFile(path, []byte(previous), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RootApply(f.opts); err == nil {
+		t.Fatal("RootApply succeeded, want a restart failure")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading the drop-in: %v", err)
+	}
+	if string(got) != previous {
+		t.Errorf("drop-in = %q, want the previous %q", got, previous)
+	}
+	if f.reloads != 2 {
+		t.Errorf("daemon reloads = %d, want 2 (after the write, after the restore)", f.reloads)
+	}
+}
+
+func TestRootApplyKeepsUpdatingWhenTheDropInIsRefused(t *testing.T) {
+	f := newRootApplyFixture(t, "0.7.2\n")
+	f.opts.ProduceDropIn = func(string) ([]byte, error) {
+		return []byte("[Service]\nExecStartPre=/bin/sh\n"), nil
+	}
+
+	if err := RootApply(f.opts); err != nil {
+		t.Fatalf("RootApply: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.dropInDir, UnitDropInName)); !os.IsNotExist(err) {
+		t.Errorf("a refused drop-in was written: %v", err)
+	}
+	if f.reloads != 0 {
+		t.Errorf("daemon reloads = %d, want 0", f.reloads)
 	}
 }

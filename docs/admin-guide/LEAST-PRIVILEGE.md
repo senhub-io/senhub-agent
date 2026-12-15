@@ -237,6 +237,13 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 ```
 
+Write it with `sudo systemctl edit senhub-agent.service`, which creates
+`override.conf`. On a deb or rpm install, an update applied by the root
+update unit may also write `10-senhub-agent.conf` in the same directory,
+carrying the capabilities the new version needs. Drop-ins apply in file
+name order, so your `override.conf` comes after it and wins; the agent
+never touches a file it did not write.
+
 ### Granting a capability when you must
 
 If a probe genuinely needs a privileged port, grant the
