@@ -1,6 +1,6 @@
 module senhub-agent.go
 
-go 1.26.12
+go 1.27.5
 
 require (
 	filippo.io/age v1.3.1

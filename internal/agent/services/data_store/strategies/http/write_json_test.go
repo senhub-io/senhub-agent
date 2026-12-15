@@ -9,7 +9,7 @@ import (
 
 func TestWriteJSONReportsAnEncodingFailureInsteadOfAnEmptyBody(t *testing.T) {
 	rec := httptest.NewRecorder()
-	writeJSON(rec, http.StatusOK, map[string]interface{}{"bad": map[interface{}]interface{}{"k": "v"}})
+	writeJSON(rec, http.StatusOK, map[string]interface{}{"bad": make(chan int)})
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", rec.Code)
 	}
