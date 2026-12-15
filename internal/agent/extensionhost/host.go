@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rs/zerolog"
+	"senhub-agent.go/internal/agent/diagsource"
 	"senhub-agent.go/internal/agent/lifecycle"
 	"senhub-agent.go/internal/agent/probes"
 	"senhub-agent.go/internal/agent/selfrestart"
@@ -540,4 +542,27 @@ func (h *host) Restart(reason string) error {
 		return err
 	}
 	return nil
+}
+
+func (h *host) DoctorReport() ([]byte, error) { return diagsource.Doctor() }
+
+func (h *host) StatusReport() ([]byte, error) { return diagsource.Status() }
+
+var logTailLevels = map[string]zerolog.Level{
+	"debug": zerolog.DebugLevel,
+	"info":  zerolog.InfoLevel,
+	"warn":  zerolog.WarnLevel,
+	"error": zerolog.ErrorLevel,
+}
+
+func (h *host) LogTail(lines int, minLevel string) ([]string, error) {
+	min, ok := logTailLevels[minLevel]
+	if !ok {
+		return nil, fmt.Errorf("unknown log level %q", minLevel)
+	}
+	path, jsonFormat, ok := logger.ActiveLogFile()
+	if !ok {
+		return nil, extension.ErrUnavailable
+	}
+	return logger.TailFile(path, jsonFormat, lines, min)
 }

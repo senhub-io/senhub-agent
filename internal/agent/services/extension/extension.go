@@ -128,7 +128,20 @@ type Host interface {
 	// recovery starts it. It returns an error, and nothing happens, when
 	// no service manager would start it again.
 	Restart(reason string) error
+	// DoctorReport returns the JSON of `doctor --json`
+	// (senhub.cli.doctor/v1), computed in the agent's process.
+	DoctorReport() ([]byte, error)
+	// StatusReport returns the JSON of `status --json`
+	// (senhub.cli.status/v1), computed in the agent's process.
+	StatusReport() ([]byte, error)
+	// LogTail returns the last lines of the agent's log file at minLevel
+	// (debug, info, warn or error) or above, in file order, as written:
+	// already masked. ErrUnavailable means the agent writes no log file.
+	LogTail(lines int, minLevel string) ([]string, error)
 }
+
+// ErrUnavailable says the host has no such source, such as a log file.
+var ErrUnavailable = errors.New("not available on this host")
 
 // UpdateDirective is an update setting pushed by a server.
 type UpdateDirective struct {
