@@ -18,6 +18,11 @@ func TestParseUpdateWatchArgs(t *testing.T) {
 			want: updateWatchArgs{binary: `C:\agent\agent.exe`, version: "1.2.3", from: "1.2.2", stateDir: `C:\agent\state`},
 		},
 		{
+			name: "start-if-stopped flag",
+			args: []string{"--binary", "b", "--version", "v", "--from", "f", "--state-dir", "s", "--start-if-stopped"},
+			want: updateWatchArgs{binary: "b", version: "v", from: "f", stateDir: "s", startIfStopped: true},
+		},
+		{
 			name:        "empty version",
 			args:        []string{"--binary", "b", "--version", "", "--from", "f", "--state-dir", "s"},
 			wantErrPart: "--version",

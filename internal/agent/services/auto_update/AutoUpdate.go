@@ -111,6 +111,7 @@ type autoUpdate struct {
 	// concurrent Update() cycles (onConfigChange + the periodic scheduler), so
 	// it is atomic and reset at the top of each Update.
 	msiUpgradeLaunched atomic.Bool
+	stopRequested      atomic.Bool // a clean SCM stop is in flight; see checkForUpdateOnce
 	// betaMsiWarned records that we already warned that an opted-in beta cannot
 	// be delivered as an MSI, so the warning is emitted once, not every cycle.
 	betaMsiWarned atomic.Bool
@@ -833,6 +834,11 @@ func (a *autoUpdate) updateLock() (func(), error) {
 }
 
 func (a *autoUpdate) checkForUpdateOnce() error {
+	// A clean stop was already requested: the current version is still the old
+	// one on disk, so a new check would redo the update during the shutdown.
+	if a.stopRequested.Load() {
+		return nil
+	}
 	// auto_update.enabled can be turned off while the agent runs: the
 	// updater started with it on keeps its scheduler, so every check reads
 	// the setting in force.
@@ -882,11 +888,26 @@ func (a *autoUpdate) checkForUpdateOnce() error {
 	}
 
 	if updateApplied && !a.msiUpgradeLaunched.Load() {
-		// Binary self-replace path: the new binary is already on disk, so exit
-		// to let the service manager restart into it. The MSI path is handled by
+		// Binary self-replace path: the new binary is already on disk. A clean
+		// SCM stop, restarted by the update watcher, keeps the update from
+		// reading as a crash (ent#1095); otherwise exit and let the service
+		// manager's recovery restart into it. The MSI path is handled by
 		// msiexec (it stops and restarts the service), so we must NOT self-exit
 		// there — doing so would race the installer.
-		a.startFailedStartWatcher(a.resolved)
+		watcherStarted := false
+		if serviceSelfStoppable() && a.startFailedStartWatcher(a.resolved, true) {
+			watcherStarted = true
+			err := requestServiceStop()
+			if err == nil {
+				a.stopRequested.Store(true)
+				a.logger.Info().Msg("Stopping the service to apply the update; the update watcher starts it on the new binary")
+				return nil
+			}
+			a.logger.Warn().Err(err).Msg("Could not request a clean service stop; exiting instead")
+		}
+		if !watcherStarted {
+			a.startFailedStartWatcher(a.resolved, false)
+		}
 		a.logger.Info().Msg("Exiting to apply update")
 		os.Exit(0)
 	}
