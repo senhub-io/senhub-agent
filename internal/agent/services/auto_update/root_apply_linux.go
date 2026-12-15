@@ -45,6 +45,12 @@ type RootApplyOptions struct {
 	PackageName   func(binary string) string
 	DownloadWait  *time.Duration
 	ListRetryWait *time.Duration
+	// UnitDropInDir is where the drop-in the new binary asks for is written;
+	// empty means DefaultUnitDropInDir. ProduceDropIn and DaemonReload
+	// replace the real binary call and systemctl in tests.
+	UnitDropInDir string
+	ProduceDropIn func(binary string) ([]byte, error)
+	DaemonReload  func() error
 }
 
 type RootApplyError struct {
@@ -247,6 +253,45 @@ func rootApply(opts RootApplyOptions, st *applyState) error {
 		return &RootApplyError{Step: "install", Err: err}
 	}
 
+	// The new binary knows which unit changes it needs; the drop-in is
+	// written now so they apply without waiting for a package upgrade.
+	dropInDir := opts.UnitDropInDir
+	if dropInDir == "" {
+		dropInDir = DefaultUnitDropInDir
+	}
+	produce := produceFromBinary(opts.Binary)
+	if opts.ProduceDropIn != nil {
+		produce = func() ([]byte, error) { return opts.ProduceDropIn(opts.Binary) }
+	}
+	reload := opts.DaemonReload
+	if reload == nil {
+		reload = daemonReload
+	}
+	dropInPrevious, dropInHadPrevious, dropInChanged, dropInErr := syncUnitDropIn(dropInDir, produce)
+	dropInPath := filepath.Join(dropInDir, UnitDropInName)
+	switch {
+	case dropInErr != nil:
+		log.Warn().Err(dropInErr).Str("step", "unit").Msg("The new version's unit drop-in was not written; its unit changes arrive with the next package upgrade")
+	default:
+		if dropInChanged {
+			log.Info().Str("file", dropInPath).Msg("Unit drop-in written")
+		}
+		// Reloaded even when unchanged: a run cut between the write and the
+		// reload left a file systemd has not read yet.
+		if err := reload(); err != nil {
+			if !dropInChanged {
+				log.Warn().Err(err).Str("step", "unit").Msg("systemd was not reloaded; the unit drop-in applies at the next reload")
+				break
+			}
+			if restoreErr := restoreUnitDropIn(dropInDir, dropInPrevious, dropInHadPrevious); restoreErr != nil {
+				log.Error().Err(restoreErr).Str("step", "unit").Str("file", dropInPath).Msg("systemd was not reloaded and the previous unit drop-in could not be put back; the new one applies at the next reload")
+				break
+			}
+			dropInChanged = false
+			log.Warn().Err(err).Str("step", "unit").Msg("systemd was not reloaded, so the previous unit drop-in was put back; the new version's unit changes arrive with the next package upgrade")
+		}
+	}
+
 	if err := writeInstallRecord(opts.RootStateDir, cliArgs.Version, version); err != nil {
 		log.Warn().Err(err).Msg("Could not record the install; a rollback request will be refused")
 	}
@@ -264,6 +309,13 @@ func rootApply(opts RootApplyOptions, st *applyState) error {
 				log.Info().Msg("Previous version restored")
 			}
 			// Restart after rollback
+			if dropInChanged {
+				if restoreErr := restoreUnitDropIn(dropInDir, dropInPrevious, dropInHadPrevious); restoreErr != nil {
+					log.Error().Err(restoreErr).Str("step", "unit").Msg("Could not restore the previous unit drop-in before rollback restart")
+				} else if reloadErr := reload(); reloadErr != nil {
+					log.Error().Err(reloadErr).Str("step", "unit").Msg("Could not reload systemd after restoring the previous unit drop-in")
+				}
+			}
 			_, restartAfterErr := opts.Restart(true)
 			// Construct final error message
 			restoreMsg := "previous version restored"

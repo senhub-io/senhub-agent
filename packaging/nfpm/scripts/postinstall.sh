@@ -127,6 +127,8 @@ fi
 # No running systemd (image build, chroot): nothing to register or start.
 [ -d /run/systemd/system ] || exit 0
 
+# ReadWritePaths in the root update unit requires this directory to exist.
+install -d -m 0755 /etc/systemd/system/senhub-agent.service.d
 systemctl daemon-reload || true
 
 # The root update path unit is enabled once per host, on the install or the

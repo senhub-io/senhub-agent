@@ -315,7 +315,7 @@ func (p *ICMPCheckProbe) pingOnce(ctx context.Context, target string) pingResult
 			// Datagram ICMP refused: net.ipv4.ping_group_range likely
 			// excludes this process (stock Ubuntu/Debian disable it).
 			// Actionable instead of a silent up=0 forever (#357).
-			err = fmt.Errorf("%w (unprivileged ICMP datagram sockets are gated by net.ipv4.ping_group_range, disabled by default on Ubuntu/Debian; set privileged: true or widen the sysctl)", err)
+			err = fmt.Errorf("%w (the agent lacks CAP_NET_RAW and unprivileged ICMP is closed by net.ipv4.ping_group_range, the Ubuntu/Debian default; on a deb or rpm install, upgrade the senhub-agent package (apt install senhub-agent, dnf upgrade senhub-agent): its unit grants CAP_NET_RAW; otherwise widen the sysctl)", err)
 		}
 		res.err = fmt.Errorf("pinging %s: %w", target, err)
 		res.lossRatio = 1
