@@ -353,6 +353,7 @@ func buildProductionLogger(args *cliArgs.ParsedArgs, config *LoggerConfig, selfL
 	if isInteractive {
 		logPath = interactiveLogPath(logPath)
 	}
+	setActiveLogFile(logPath, args != nil && args.LogFormat == cliArgs.LogFormatJSON)
 
 	logRotator := rotatorFor(logPath)
 

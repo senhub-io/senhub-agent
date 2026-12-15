@@ -311,7 +311,13 @@ type statusServiceInfo struct {
 // runStatus implements `status [--otlp] [--json]` and returns the exit
 // code.
 func runStatus(svc service.Service, args *cliArgs.ParsedArgs, jsonMode bool, out io.Writer) int {
-	res := collectStatus(svc, args)
+	return runStatusWith(svc, args, agentLogger.NewLogger(&cliArgs.ParsedArgs{Verbose: false}), jsonMode, out)
+}
+
+// runStatusWith is runStatus with the logger the caller chooses: the agent
+// itself must not open a second logger to report on itself.
+func runStatusWith(svc service.Service, args *cliArgs.ParsedArgs, logger *agentLogger.Logger, jsonMode bool, out io.Writer) int {
+	res := collectStatusWith(svc, args, logger)
 	code := res.exitCode()
 	if !jsonMode {
 		renderStatusText(res, out)

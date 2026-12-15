@@ -528,6 +528,7 @@ func runAgent(args *cliArgs.ParsedArgs) {
 	}
 
 	restart := restartAgentProcess(prg, appLogger)
+	installDiagnosticSources(s, args, appLogger)
 
 	// Interactive mode (run command or direct execution)
 	if service.Interactive() {
