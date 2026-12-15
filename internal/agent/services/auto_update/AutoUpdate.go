@@ -882,6 +882,7 @@ func (a *autoUpdate) checkForUpdateOnce() error {
 	enabled, expectedVersion := a.effectiveSettings()
 	if !enabled {
 		a.logger.Debug().Msg("Update check skipped: auto_update is disabled")
+		agentstate.ClearUpdateAvailability()
 		if CurrentDirective() != nil {
 			settleStatus(a.rollbackEnvFor("").stateDir)
 		}

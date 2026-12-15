@@ -70,11 +70,15 @@ func GetUpdateAvailability() (offered string, newer bool, known bool) {
 	return updateAvailability.offered, updateAvailability.newer, updateAvailability.known
 }
 
-// ResetUpdateAvailabilityForTest clears the recorded check. Test-only.
-func ResetUpdateAvailabilityForTest() {
+// ClearUpdateAvailability forgets the last check, so the gauge disappears
+// instead of repeating a result the agent no longer checks.
+func ClearUpdateAvailability() {
 	updateAvailability.mu.Lock()
 	updateAvailability.offered = ""
 	updateAvailability.newer = false
 	updateAvailability.known = false
 	updateAvailability.mu.Unlock()
 }
+
+// ResetUpdateAvailabilityForTest clears the recorded check. Test-only.
+func ResetUpdateAvailabilityForTest() { ClearUpdateAvailability() }
