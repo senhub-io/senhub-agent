@@ -247,6 +247,7 @@ alias Host = senhub-agent.go/internal/agent/services/extension.Host
   imethod ProbeCatalog() []senhub-agent.go/internal/agent/services/extension.CatalogProbe
   imethod PublishStatus(status map[string]any)
   imethod ReloadConfig() error
+  imethod Restart(reason string) error
   imethod SetAutoUpdatePaused(paused bool)
   imethod SetLogLevel(level string) error
   imethod SetUpdateDirective(d *senhub-agent.go/internal/agent/services/extension.UpdateDirective)
@@ -732,6 +733,7 @@ type senhub-agent.go/internal/agent/services/extension.Host interface
   imethod ProbeCatalog() []senhub-agent.go/internal/agent/services/extension.CatalogProbe
   imethod PublishStatus(status map[string]any)
   imethod ReloadConfig() error
+  imethod Restart(reason string) error
   imethod SetAutoUpdatePaused(paused bool)
   imethod SetLogLevel(level string) error
   imethod SetUpdateDirective(d *senhub-agent.go/internal/agent/services/extension.UpdateDirective)

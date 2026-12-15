@@ -4,13 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"golang.org/x/term"
 	"io"
 	"os"
 	"os/user"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/term"
 
 	"github.com/alexflint/go-arg"
 	"github.com/kardianos/service"
@@ -41,6 +43,9 @@ type program struct {
 	// it (through the supervisor) so every goroutine in the process
 	// descends from one cancellation.
 	cancel context.CancelFunc
+	// stopOnce makes a service stop and a requested restart that cross
+	// each other stop the agent once.
+	stopOnce sync.Once
 }
 
 func (p *program) Start(s service.Service) error {
@@ -57,6 +62,23 @@ func (p *program) Start(s service.Service) error {
 }
 
 func (p *program) Stop(s service.Service) error {
+	p.shutdown()
+	p.done <- true
+	return nil
+}
+
+// shutdown stops the agent within the budget its services declare. It
+// reports whether this call did it: false means another one already had.
+func (p *program) shutdown() bool {
+	first := false
+	p.stopOnce.Do(func() {
+		first = true
+		p.stopAgent()
+	})
+	return first
+}
+
+func (p *program) stopAgent() {
 	agentstate.MarkShuttingDown()
 	// The budget is what the services declare they need, not a single
 	// flat allowance that whichever service stops first can consume in
@@ -80,8 +102,6 @@ func (p *program) Stop(s service.Service) error {
 	if p.cancel != nil {
 		p.cancel()
 	}
-	p.done <- true
-	return nil
 }
 
 func (p *program) run(ctx context.Context) {
