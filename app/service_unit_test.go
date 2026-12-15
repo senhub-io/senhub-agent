@@ -79,9 +79,15 @@ func TestHardenedSystemdScript_DefaultUserAndExecStart(t *testing.T) {
 // directive of the packaged hardened unit survives in the unit the CLI
 // installer writes — only ExecStart/User/Group are re-templated. This
 // covers the capability posture (CapabilityBoundingSet= /
-// AmbientCapabilities= empty, per-probe re-grants left as comments for
-// snmp_trap UDP/162 and ICMP raw sockets) exactly as #223 shipped it.
+// AmbientCapabilities= limited to CAP_NET_RAW for the ping probes, the
+// snmp_trap UDP/162 re-grant left as a comment).
 func TestHardenedSystemdScript_KeepsPackagedDirectives(t *testing.T) {
+	for _, want := range []string{"\nCapabilityBoundingSet=CAP_NET_RAW\n", "\nAmbientCapabilities=CAP_NET_RAW\n"} {
+		if !strings.Contains(packagedSystemdUnit, want) {
+			t.Errorf("packaged unit must grant CAP_NET_RAW to the ping probes: missing %q", strings.TrimSpace(want))
+		}
+	}
+
 	unit := renderSystemdScript(t,
 		hardenedSystemdScript(defaultServiceUser),
 		"/usr/bin/senhub-agent",

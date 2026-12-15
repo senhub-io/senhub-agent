@@ -25,6 +25,7 @@ import (
 
 	probing "github.com/prometheus-community/pro-bing"
 
+	"senhub-agent.go/internal/agent/capability"
 	"senhub-agent.go/internal/agent/probes/dbcommon"
 	"senhub-agent.go/internal/agent/probes/types"
 	"senhub-agent.go/internal/agent/services/agentstate"
@@ -111,18 +112,15 @@ func NewICMPCheckProbe(config map[string]interface{}, baseLogger *logger.Logger)
 // defaultPrivileged picks the ping socket mode when the config does not
 // say. Windows has no unprivileged ICMP datagram sockets. On Linux,
 // datagram ICMP is gated by net.ipv4.ping_group_range, which stock
-// Ubuntu/Debian servers ship DISABLED ("1 0") — even root gets
-// permission denied on SOCK_DGRAM ICMP (#357, found on an internal host). Root
-// installs (`install --user root`) therefore get privileged raw
-// sockets, the mode that just works. Under the default hardened unit
-// (#223, #280) the daemon is non-root and stays in unprivileged mode;
-// raw sockets need a CAP_NET_RAW drop-in or a widened
-// ping_group_range — see docs/admin-guide/LEAST-PRIVILEGE.md.
-func defaultPrivileged(goos string, euid int) bool {
+// Ubuntu/Debian servers ship disabled ("1 0"), so even root gets
+// permission denied on SOCK_DGRAM ICMP (#357). Raw sockets work for root
+// and for the packaged unit, which grants CAP_NET_RAW; anything else
+// stays in datagram mode.
+func defaultPrivileged(goos string, euid int, netRaw bool) bool {
 	if goos == "windows" {
 		return true
 	}
-	if goos == "linux" && euid == 0 {
+	if goos == "linux" && (euid == 0 || netRaw) {
 		return true
 	}
 	return false
@@ -134,7 +132,7 @@ func parseConfig(config map[string]interface{}) (checkConfig, error) {
 		Timeout:    defaultTimeout,
 		Interval:   defaultInterval,
 		PacketSize: defaultPacketSize,
-		Privileged: defaultPrivileged(runtime.GOOS, os.Geteuid()),
+		Privileged: defaultPrivileged(runtime.GOOS, os.Geteuid(), capability.HasEffective(capability.NetRaw)),
 	}
 
 	raw, ok := config["targets"]

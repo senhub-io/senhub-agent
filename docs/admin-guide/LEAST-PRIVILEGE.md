@@ -39,8 +39,8 @@ ProtectHome=true
 PrivateTmp=true
 ReadWritePaths=/var/lib/senhub-agent /var/log/senhub-agent
 NoExecPaths=/var/lib/senhub-agent /var/log/senhub-agent
-CapabilityBoundingSet=
-AmbientCapabilities=
+CapabilityBoundingSet=CAP_NET_RAW
+AmbientCapabilities=CAP_NET_RAW
 SupplementaryGroups=systemd-journal
 
 ProtectClock=true
@@ -93,7 +93,7 @@ exceptions, and how to grant exactly what they need:
 | `process` file-descriptor counts for **other users'** processes | read `/proc/<pid>/fd` | `CAP_DAC_READ_SEARCH` — usually not worth it, see below |
 | `snmp_trap` on the default UDP **162** | bind a privileged port | `CAP_NET_BIND_SERVICE`, or use a high port |
 | `otlp_receiver` on 4317 / 4318 | nothing | ports are above 1024 |
-| ICMP / ping active checks | raw sockets | `CAP_NET_RAW` |
+| `icmp_check`, `ping_gateway`, `ping_webapp` | raw ICMP sockets | `CAP_NET_RAW`, granted by the shipped unit: see below |
 | Remote probes (databases, NetScaler, Veeam, SNMP poll, …) | network + credentials | no host privilege; credentials in config |
 
 ### Reading disk health (`smart`)
@@ -213,9 +213,33 @@ probes:
       bind_address: "0.0.0.0:16200"   # high port — no capability needed
 ```
 
+### Why the unit grants CAP_NET_RAW
+
+The unit drops every capability but one. The ping probes (`icmp_check`,
+`ping_gateway`, `ping_webapp`) need to send ICMP echo requests. A
+non-root process can do that two ways: an unprivileged ICMP datagram
+socket, which Debian and Ubuntu keep closed (`net.ipv4.ping_group_range`
+is `1 0` there), or a raw socket, which needs `CAP_NET_RAW`. Without the
+capability, those probes failed on a stock Debian or Ubuntu install, and
+the system `ping` command could not help either: `NoNewPrivileges` voids
+the file capability it relies on.
+
+The capability stays with the agent. At start the agent empties its
+ambient capability set, on every thread, so the commands it launches
+(the `exec` probe, a script, a helper binary) start with no capability at
+all. `CAP_NET_RAW` lets a process open raw sockets on the host: send any
+packet and read the traffic that reaches it. If you run none of the ping
+probes and want the narrower posture, remove it with a drop-in:
+
+```ini
+[Service]
+CapabilityBoundingSet=
+AmbientCapabilities=
+```
+
 ### Granting a capability when you must
 
-If a probe genuinely needs a privileged port or raw sockets, grant the
+If a probe genuinely needs a privileged port, grant the
 single capability in a unit drop-in instead of reverting to root:
 
 ```bash
@@ -234,7 +258,8 @@ sudo systemctl daemon-reload
 sudo systemctl restart senhub-agent.service
 ```
 
-The shipped unit lists these lines commented for reference.
+The shipped unit lists these lines commented for reference. Capability
+lines in a drop-in add to the unit's, so `CAP_NET_RAW` is kept.
 
 ## CLI installs (`senhub-agent install`) and migration
 
@@ -260,8 +285,9 @@ exists". A binary upgrade (auto-update or manual replace) keeps the
 unit — and therefore the user — you installed with. The hardened unit
 applies only after an explicit `uninstall` + `install`; before doing
 that on a host that ran as root, check the per-probe privilege map
-above for anything that needs a capability drop-in (privileged ports,
-raw ICMP sockets).
+above for anything that needs a capability drop-in (privileged ports).
+A unit installed before 0.7.4 grants no `CAP_NET_RAW`:
+`sudo senhub-agent refresh-unit` rewrites it to the current one.
 
 ## Running manually as a non-root user
 

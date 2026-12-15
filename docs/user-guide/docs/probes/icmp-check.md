@@ -55,14 +55,12 @@ probe failure: the probe stays healthy and keeps reporting.
 
 ## Privileges
 
-- **Linux**: running as root (the current agent requirement), the
-  probe defaults to privileged raw sockets — unprivileged ICMP
-  datagram sockets are gated by `net.ipv4.ping_group_range`, which
-  stock Ubuntu/Debian servers ship disabled, and root does not bypass
-  that sysctl. As a non-root process the default is unprivileged: if
-  pings fail with a permission error, widen the range to include the
-  agent's group or set `privileged: true` (requires `CAP_NET_RAW`).
-  The permission error now carries this hint in the log.
+- **Linux**: the probe uses raw sockets when the agent runs as root or
+  holds `CAP_NET_RAW`, which the packaged service grants, so it works on
+  a stock install. Otherwise it falls back to unprivileged ICMP datagram
+  sockets, gated by `net.ipv4.ping_group_range`, which Debian and Ubuntu
+  ship disabled; the permission error in the log then says so. See
+  [least privilege](https://github.com/senhub-io/senhub-agent/blob/master/docs/admin-guide/LEAST-PRIVILEGE.md) for why the unit grants the capability.
 - **Windows**: raw sockets only — the probe defaults to
   `privileged: true` and the agent service runs elevated.
 - **macOS**: unprivileged mode works out of the box.

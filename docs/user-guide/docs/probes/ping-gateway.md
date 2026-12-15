@@ -38,7 +38,7 @@ This probe reads no parameters. It collects every 30 seconds, a cadence fixed in
 - One instance runs per host. The target is the default gateway read from the routing table, not a configured address.
 - Durations are measured in milliseconds, the unit shown in the tables and in PRTG. The OTLP, Prometheus and Zabbix outputs carry them in seconds, under the `_seconds` metric name.
 - `packet_loss_ratio` is shown in percent in the tables and in PRTG. The OTLP, Prometheus and Zabbix outputs carry it as a ratio from 0 to 1.
-- The probe runs the system `ping` command. On Linux, the packaged service runs as the `senhub` user with every capability dropped and `NoNewPrivileges` set, which can stop `ping` from opening its socket. If the probe fails to start, uncomment the CAP_NET_RAW lines of the systemd unit.
+- On Linux the probe opens raw ICMP sockets with the CAP_NET_RAW capability the packaged service grants, so it works on a stock install. Under a unit without that capability, the error in the log names the drop-in to add.
 
 ## Metric reference
 
