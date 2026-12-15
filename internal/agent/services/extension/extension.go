@@ -123,6 +123,11 @@ type Host interface {
 	// ApplyRevocations validates a signed revocation list, refuses one not
 	// newer than the list held, writes it and reloads.
 	ApplyRevocations(token string) error
+	// Restart asks for the agent to be started again: it stops as a
+	// service stop would and exits, and systemd or the Windows service
+	// recovery starts it. It returns an error, and nothing happens, when
+	// no service manager would start it again.
+	Restart(reason string) error
 }
 
 // UpdateDirective is an update setting pushed by a server.

@@ -63,26 +63,28 @@ func applyServiceRecovery(s *mgr.Service) (changed bool, err error) {
 
 // ensureServiceRecovery repairs the recovery actions of the registered
 // service without ever failing the run: hosts installed by the MSI or an
-// older release carry the wrong policy.
-func ensureServiceRecovery(log *logger.Logger) {
+// older release carry the wrong policy. It reports whether the policy is
+// in place, which a requested restart relies on.
+func ensureServiceRecovery(log *logger.Logger) bool {
 	m, err := mgr.Connect()
 	if err != nil {
 		log.Warn().Err(err).Msg("Could not connect to the service manager to check recovery actions")
-		return
+		return false
 	}
 	defer m.Disconnect() //nolint:errcheck // best-effort release
 	s, err := m.OpenService(windowsServiceName)
 	if err != nil {
 		log.Warn().Err(err).Msg("Could not open the service to check its recovery actions")
-		return
+		return false
 	}
 	defer s.Close() //nolint:errcheck // best-effort release
 	changed, err := applyServiceRecovery(s)
 	if err != nil {
 		log.Warn().Err(err).Msg("Could not enforce service recovery actions")
-		return
+		return false
 	}
 	if changed {
 		log.Info().Msg("Service recovery set: restart on every failure, including a clean exit with an error")
 	}
+	return true
 }

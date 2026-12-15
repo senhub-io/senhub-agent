@@ -15,6 +15,7 @@ import (
 
 	"senhub-agent.go/internal/agent/lifecycle"
 	"senhub-agent.go/internal/agent/probes"
+	"senhub-agent.go/internal/agent/selfrestart"
 	"senhub-agent.go/internal/agent/services/agentstate"
 	"senhub-agent.go/internal/agent/services/auto_update"
 	"senhub-agent.go/internal/agent/services/common"
@@ -524,6 +525,19 @@ func (h *host) ApplyRevocations(token string) error {
 	}
 	if err := h.deps.Config.Reload(); err != nil {
 		return fmt.Errorf("reload configuration: %w", err)
+	}
+	return nil
+}
+
+func (h *host) Restart(reason string) error {
+	if h.log != nil {
+		h.log.Warn().Str("reason", reason).Msg("Restart requested by an extension")
+	}
+	if err := selfrestart.Request(reason); err != nil {
+		if h.log != nil {
+			h.log.Info().Err(err).Msg("Restart refused")
+		}
+		return err
 	}
 	return nil
 }
