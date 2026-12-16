@@ -236,6 +236,22 @@ func (p *snmppollProbe) Collect() ([]data_store.DataPoint, error) {
 			points = append(points, data_store.DataPoint{Name: metricWalkFailures, Timestamp: end,
 				Value: float64(n), Tags: append(statusTags(p.instance), tags.Tag{Key: "table", Value: table})})
 		}
+		if state := p.entitySource.SweepState(); state != sweepStateNone {
+			for _, st := range sweepStates {
+				v := 0.0
+				if state == st {
+					v = 1
+				}
+				points = append(points, data_store.DataPoint{Name: metricSweepState, Timestamp: end,
+					Value: v, Tags: append(statusTags(p.instance), tags.Tag{Key: "state", Value: st.String()})})
+			}
+		}
+		if age, ok := p.entitySource.SweepAge(end); ok {
+			points = append(points, data_store.DataPoint{Name: metricSweepAge, Timestamp: end,
+				Value: age.Seconds(), Tags: statusTags(p.instance)})
+		}
+		points = append(points, data_store.DataPoint{Name: metricSweepBudget, Timestamp: end,
+			Value: p.entitySource.SweepBudget().Seconds(), Tags: statusTags(p.instance)})
 		mismatch := 0.0
 		if p.entitySource.EngineIDMACMismatch() {
 			mismatch = 1

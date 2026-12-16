@@ -155,6 +155,47 @@ metrics:
       instance: snmp.target
       table: snmp.table
 
+  - name: "snmp_poll_topology_sweep_state"
+    channel: "snmp_topology_sweep_state_{state}"
+    display_name: "SNMP {instance} Topology Sweep State {state}"
+    unit: "#"
+    category: "status"
+    multi_instance_labels: ["state"]
+    description: "Outcome of the last topology sweep: ok = read everything; partial = the device was published but some tables were not read; held = the sweep failed and the previous view is replayed; silent = failing past the silence threshold, the device is no longer asserted and expires from the map"
+    otel:
+      name: senhub.snmp.topology.sweep.state
+      unit: "1"
+      type: gauge
+    tag_to_attribute:
+      instance: snmp.target
+      state: senhub.snmp.sweep.state
+
+  - name: "snmp_poll_topology_sweep_age"
+    channel: "snmp_topology_sweep_age"
+    display_name: "SNMP {instance} Topology Sweep Age"
+    unit: "s"
+    category: "status"
+    description: "Seconds since the last complete topology sweep of this device; a growing age means recent sweeps were partial or held, so links and interfaces may be stale"
+    otel:
+      name: senhub.snmp.topology.sweep.age
+      unit: "s"
+      type: gauge
+    tag_to_attribute:
+      instance: snmp.target
+
+  - name: "snmp_poll_topology_sweep_budget"
+    channel: "snmp_topology_sweep_budget"
+    display_name: "SNMP {instance} Topology Sweep Budget"
+    unit: "s"
+    category: "status"
+    description: "Wall-clock budget the next topology sweep gets; it adapts between the poll interval (min 30s) and four times that, growing when walks are cut for budget and shrinking back when sweeps finish comfortably"
+    otel:
+      name: senhub.snmp.topology.sweep.budget
+      unit: "s"
+      type: gauge
+    tag_to_attribute:
+      instance: snmp.target
+
   - name: "snmp_poll_engine_id_mac_mismatch"
     channel: "snmp_engine_id_mac_mismatch"
     display_name: "SNMP {instance} Engine ID MAC Mismatch"
