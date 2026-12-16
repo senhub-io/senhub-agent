@@ -273,6 +273,10 @@ type snmpEntitySource struct {
 	// this process has retired (retirePreviousVersionRoutes).
 	previousRoutesRetired map[string]bool
 	publish               func(entity.Event)
+	budgeter              *sweepBudgeter
+	sweepClock            func() time.Time
+	sweepState            sweepState
+	lastCompleteSweep     time.Time
 }
 
 func newEntitySource(cfg *config, log *logger.ModuleLogger) *snmpEntitySource {
@@ -295,6 +299,8 @@ func newEntitySource(cfg *config, log *logger.ModuleLogger) *snmpEntitySource {
 		moduleLogger:      log,
 		registry:          sharedPolledRegistry,
 		now:               time.Now,
+		budgeter:          newSweepBudgeter(cfg),
+		sweepClock:        time.Now,
 		hostID:            dbcommon.HostID,
 		hostInterfaceMACs: hostiface.OwnInterfaceMACs,
 		macIndex:          macindex.Default,
@@ -649,18 +655,30 @@ func (s *snmpEntitySource) sweepSlack() time.Duration {
 func (s *snmpEntitySource) maybeSweep(client snmpClient, now time.Time) {
 	s.mu.Lock()
 	due := (s.lastSweep.IsZero() || now.Sub(s.lastSweep) >= s.interval-s.sweepSlack()) && !now.Before(s.retryAt)
+	budget := s.budgeter.current()
 	s.mu.Unlock()
 	if !due {
 		return
 	}
 
-	bounded := newSweepClient(client, sweepBudget(s.cfg), time.Now)
+	start := s.sweepClock()
+	bounded := newSweepClient(client, budget, s.sweepClock)
 	res, ok := s.sweep(bounded, now)
+	elapsed := s.sweepClock().Sub(start)
 	degraded := res.partial || bounded.cut || !res.self.identityComplete
 	if bounded.cut {
-		s.moduleLogger.Warn().Str("target", s.cfg.Target).Dur("budget", sweepBudget(s.cfg)).
+		s.moduleLogger.Warn().Str("target", s.cfg.Target).Dur("budget", budget).
 			Msg("topology sweep reached its budget; remaining walks skipped")
 	}
+	s.mu.Lock()
+	// A failed sweep that was not cut measured an unreachable device, not
+	// its sweep duration: it must not shrink a budget learned on a slow one.
+	if (ok || bounded.cut) && s.budgeter.observe(elapsed, bounded.cut) {
+		s.moduleLogger.Info().Str("target", s.cfg.Target).Dur("previous_budget", budget).
+			Dur("budget", s.budgeter.current()).Dur("elapsed", elapsed).
+			Msg("topology sweep budget adjusted to the device's sweep duration")
+	}
+	s.mu.Unlock()
 	if !ok {
 		// Identity unresolved (device unreachable or rejecting us):
 		// keep the last good snapshot and do NOT stamp lastSweep, so
@@ -668,6 +686,7 @@ func (s *snmpEntitySource) maybeSweep(client snmpClient, now time.Time) {
 		// consumer's view decays (audit D3). The retry backs off while
 		// failures repeat.
 		s.mu.Lock()
+		s.sweepState = sweepStateHeld
 		if s.failingSince.IsZero() {
 			s.failingSince = now
 		}
@@ -720,6 +739,12 @@ func (s *snmpEntitySource) maybeSweep(client snmpClient, now time.Time) {
 	sinceLast := now.Sub(s.lastSweep)
 	s.lastSweep = now
 	s.swept = true
+	if res.partial || bounded.cut {
+		s.sweepState = sweepStatePartial
+	} else {
+		s.sweepState = sweepStateOK
+		s.lastCompleteSweep = now
+	}
 	s.mu.Unlock()
 
 	s.moduleLogger.Debug().Str("target", s.cfg.Target).Str("device_id", res.deviceID).
@@ -817,7 +842,7 @@ func (s *snmpEntitySource) sweep(client snmpClient, now time.Time) (sweepResult,
 		partial = true
 		routes = nil
 	}
-	self := readSelfIdentity(client, s.cfg.Target, topo.Local)
+	self := readSelfIdentity(identityReads(client), s.cfg.Target, topo.Local)
 
 	deviceID := selfDeviceID(self)
 	if s.registry != nil {

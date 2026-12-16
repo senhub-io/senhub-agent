@@ -57,6 +57,9 @@ const (
 	metricCDPUnresolved = "snmp_poll_cdp_unresolved"
 	// metricWalkFailures counts failed topology walks per table.
 	metricWalkFailures = "snmp_poll_topology_walk_failures"
+	metricSweepState   = "snmp_poll_topology_sweep_state"
+	metricSweepAge     = "snmp_poll_topology_sweep_age"
+	metricSweepBudget  = "snmp_poll_topology_sweep_budget"
 )
 
 // customMapping is an operator-supplied OID→metric mapping from the YAML
