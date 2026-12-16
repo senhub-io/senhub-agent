@@ -334,16 +334,36 @@ func (p *HTTPCheckProbe) buildDatapoints(res httpResult, ts time.Time, extraTags
 }
 
 // checkResultValue classifies one target attempt into the shared probe
-// check-result enum. A response that arrived inspects its status; a transport
-// error uses ClassifyError over the wrapped attempt error.
+// check-result enum. The check's own acceptance rule decides first: a
+// response that satisfied it is ok, one that did not (wrong expected
+// status or missing content match) is a protocol error; otherwise the
+// bare status is classified. A transport error uses ClassifyError.
 func (p *HTTPCheckProbe) checkResultValue(res httpResult) float64 {
 	if res.err != nil {
 		return float64(dbcommon.ClassifyError(res.err))
 	}
-	if res.statusCode > 0 {
-		return float64(dbcommon.ClassifyHTTPStatus(res.statusCode))
+	if res.statusCode == 0 {
+		return float64(dbcommon.CheckOK)
 	}
-	return float64(dbcommon.CheckOK)
+	if res.up {
+		return float64(dbcommon.CheckOK)
+	}
+	if res.contentMatch != nil && !*res.contentMatch && p.config.statusAccepted(res.statusCode) {
+		return float64(dbcommon.CheckProtocolError)
+	}
+	if dbcommon.ClassifyHTTPStatus(res.statusCode) == dbcommon.CheckOK {
+		return float64(dbcommon.CheckProtocolError)
+	}
+	return float64(dbcommon.ClassifyHTTPStatus(res.statusCode))
+}
+
+// statusAccepted reports whether the response status satisfies the
+// check's configured acceptance rule.
+func (c checkConfig) statusAccepted(code int) bool {
+	if c.ExpectedStatus > 0 {
+		return code == c.ExpectedStatus
+	}
+	return code >= 200 && code < 400
 }
 
 // checkOnce is the production checkFunc: one traced HTTP request.
@@ -397,11 +417,7 @@ func (p *HTTPCheckProbe) checkOnce(ctx context.Context, target string) httpResul
 	res.statusCode = resp.StatusCode
 	res.responseBytes = int64(len(body))
 
-	if p.config.ExpectedStatus > 0 {
-		res.up = resp.StatusCode == p.config.ExpectedStatus
-	} else {
-		res.up = resp.StatusCode >= 200 && resp.StatusCode < 400
-	}
+	res.up = p.config.statusAccepted(resp.StatusCode)
 
 	if p.contentRe != nil {
 		match := p.contentRe.Match(body)
