@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -27,6 +28,10 @@ type serviceRestarter struct {
 	// startIfStopped starts a service that is installed but not running
 	// instead of leaving it alone.
 	startIfStopped bool
+	// resetFailed clears the unit's failed state before a restart: a
+	// restart is refused while the start limit is tripped, which a
+	// crashing binary causes.
+	resetFailed func() error
 }
 
 // run restarts the service when it is installed and running, waits for a
@@ -38,8 +43,14 @@ func (r serviceRestarter) run() (string, error) {
 		return "", nil
 	}
 	before := r.mainPID()
+	var resetErr error
+	if r.resetFailed != nil {
+		if err := r.resetFailed(); err != nil {
+			resetErr = fmt.Errorf("clearing the failed state of the service: %w", err)
+		}
+	}
 	if err := r.restart(); err != nil {
-		return "", fmt.Errorf("restarting the service: %w", err)
+		return "", errors.Join(fmt.Errorf("restarting the service: %w", err), resetErr)
 	}
 	deadline := time.Now().Add(r.wait)
 	pid := ""
@@ -92,6 +103,9 @@ func (r serviceRestarter) run() (string, error) {
 		}
 	}
 	line := "Service restarted"
+	if resetErr != nil {
+		line += " (" + resetErr.Error() + ")"
+	}
 	if v := strings.TrimSpace(r.version(exe)); v != "" {
 		line += "; it now runs " + v
 	}

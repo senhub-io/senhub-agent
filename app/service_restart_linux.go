@@ -33,7 +33,14 @@ func restartServiceAfterRootUpdate(startIfStopped bool) (string, error) {
 }
 
 func newRootServiceRestarter(startIfStopped bool, binary string) serviceRestarter {
-	return newServiceRestarter(startIfStopped, func(string) (string, error) { return binary, nil })
+	r := newServiceRestarter(startIfStopped, func(string) (string, error) { return binary, nil })
+	r.resetFailed = func() error {
+		if out, err := exec.Command("systemctl", "reset-failed", serviceUnitName).CombinedOutput(); err != nil {
+			return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	}
+	return r
 }
 
 func newServiceRestarter(startIfStopped bool, exePath func(pid string) (string, error)) serviceRestarter {
