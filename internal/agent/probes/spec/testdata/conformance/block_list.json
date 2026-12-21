@@ -1,0 +1,71 @@
+{
+  "name": "block_list",
+  "description": "Block-list errors carry the item index while field paths use the declared nested parameters.",
+  "schema": {
+    "licensed": false,
+    "display_name": "User roles",
+    "multi_instance": false,
+    "testable": true,
+    "params": [
+      {
+        "key": "users",
+        "kind": "block_list",
+        "label": "Users",
+        "fields": [
+          {
+            "key": "name",
+            "kind": "string",
+            "required": true,
+            "label": "Name"
+          },
+          {
+            "key": "role",
+            "kind": "string",
+            "label": "Role",
+            "enum": [
+              "admin",
+              "viewer"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "values": {
+    "users": [
+      {
+        "name": "alice",
+        "role": "admin"
+      },
+      {
+        "role": "owner"
+      }
+    ]
+  },
+  "expected_fields": [
+    "users",
+    "users.name",
+    "users.role"
+  ],
+  "expected_errors": [
+    {
+      "key": "users[1].name",
+      "rule": "required"
+    },
+    {
+      "key": "users[1].role",
+      "rule": "enum"
+    }
+  ],
+  "expected_payload": {
+    "users": [
+      {
+        "name": "alice",
+        "role": "admin"
+      },
+      {
+        "role": "owner"
+      }
+    ]
+  }
+}

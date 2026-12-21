@@ -122,6 +122,7 @@
         let existing = null;   // listed output, when it exists
         let form = null;
         let hostname = '';
+        let groupLabels = {};
         let strippedSecrets = [];
 
         function toYAML(values) {
@@ -181,6 +182,7 @@
                 values: existing ? (existing.params || {}) : {},
                 hide: ['governance'],
                 secretName: 'strategies.' + type,
+                groupLabels,
                 onChange: () => { refresh(); }
             });
             form.render();
@@ -193,6 +195,7 @@
             try {
                 const [cat, cfg, sys] = await Promise.all([O.api('catalog/outputs'), O.api('config/outputs'), O.api('info/system').catch(() => ({}))]);
                 hostname = sys.hostname || '';
+                groupLabels = cat.group_labels || {};
                 entry = (cat.outputs || []).find(e => e.type === type);
                 if (!entry) {
                     $('sub').textContent = '';

@@ -1,0 +1,89 @@
+{
+  "name": "show_when",
+  "description": "Only the block selected by show_when is visible and its secret reference remains intact.",
+  "schema": {
+    "licensed": false,
+    "display_name": "SNMP",
+    "multi_instance": false,
+    "testable": true,
+    "params": [
+      {
+        "key": "version",
+        "kind": "string",
+        "default": "v2c",
+        "label": "Version",
+        "enum": [
+          "v2c",
+          "v3"
+        ]
+      },
+      {
+        "key": "community",
+        "kind": "string",
+        "secret": true,
+        "label": "Community",
+        "show_when": [
+          {
+            "key": "version",
+            "values": [
+              "v2c"
+            ]
+          }
+        ]
+      },
+      {
+        "key": "v3",
+        "kind": "block",
+        "label": "v3",
+        "show_when": [
+          {
+            "key": "version",
+            "values": [
+              "v3"
+            ]
+          }
+        ],
+        "fields": [
+          {
+            "key": "user",
+            "kind": "string",
+            "required": true,
+            "label": "User"
+          },
+          {
+            "key": "auth_password",
+            "kind": "string",
+            "required": true,
+            "secret": true,
+            "label": "Auth password"
+          }
+        ]
+      }
+    ]
+  },
+  "values": {
+    "version": "v3",
+    "v3": {
+      "user": "monitor",
+      "auth_password": {
+        "secret": "snmp-auth"
+      }
+    }
+  },
+  "expected_fields": [
+    "version",
+    "v3",
+    "v3.user",
+    "v3.auth_password"
+  ],
+  "expected_errors": [],
+  "expected_payload": {
+    "version": "v3",
+    "v3": {
+      "user": "monitor",
+      "auth_password": {
+        "secret": "snmp-auth"
+      }
+    }
+  }
+}

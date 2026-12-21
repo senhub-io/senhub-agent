@@ -37,7 +37,9 @@ type outputCatalogEntry struct {
 }
 
 type outputCatalogResponse struct {
-	Outputs []outputCatalogEntry `json:"outputs"`
+	Outputs       []outputCatalogEntry `json:"outputs"`
+	SchemaVersion int                  `json:"schema_version"`
+	GroupLabels   map[string]string    `json:"group_labels"`
 }
 
 // outputActivity is the delivery record of a push output.
@@ -127,7 +129,7 @@ func (h *HTTPSyncStrategy) handleCatalogOutputs(w http.ResponseWriter, r *http.R
 	for _, o := range outputspec.Registered() {
 		entries = append(entries, outputCatalogEntry{Output: o, Configured: configured[o.Type]})
 	}
-	writeJSON(w, http.StatusOK, outputCatalogResponse{Outputs: entries})
+	writeJSON(w, http.StatusOK, outputCatalogResponse{Outputs: entries, SchemaVersion: spec.SchemaVersion, GroupLabels: spec.GroupLabels()})
 }
 
 func (h *HTTPSyncStrategy) handleConfiguredOutputs(w http.ResponseWriter, r *http.Request) {

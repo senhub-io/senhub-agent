@@ -1,0 +1,52 @@
+{
+  "name": "output_push",
+  "description": "An output duration above its maximum reports a max error while entered values remain in the payload.",
+  "schema": {
+    "display_name": "OTLP",
+    "mode": "push",
+    "params": [
+      {
+        "key": "endpoint",
+        "kind": "string",
+        "required": true,
+        "label": "Endpoint",
+        "group": "delivery",
+        "destination": true
+      },
+      {
+        "key": "headers",
+        "kind": "map",
+        "secret": true,
+        "label": "Headers",
+        "group": "delivery"
+      },
+      {
+        "key": "timeout",
+        "kind": "duration",
+        "default": "10s",
+        "label": "Timeout",
+        "group": "delivery",
+        "max": 60
+      }
+    ]
+  },
+  "values": {
+    "endpoint": "https://otlp.example.test:4318",
+    "timeout": "90s"
+  },
+  "expected_fields": [
+    "endpoint",
+    "headers",
+    "timeout"
+  ],
+  "expected_errors": [
+    {
+      "key": "timeout",
+      "rule": "max"
+    }
+  ],
+  "expected_payload": {
+    "endpoint": "https://otlp.example.test:4318",
+    "timeout": "90s"
+  }
+}

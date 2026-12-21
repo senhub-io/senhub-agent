@@ -276,6 +276,8 @@ func (h *host) ProbeCatalog() []extension.CatalogProbe {
 	return out
 }
 
+func (h *host) FullCatalog() extension.FullCatalog { return extension.RegisteredCatalog() }
+
 // releaseChannel names the update channel the local configuration asks
 // for: "beta" when include_beta is set, "stable" otherwise.
 func releaseChannel(includeBeta bool) string {

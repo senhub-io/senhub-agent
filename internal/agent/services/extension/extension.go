@@ -112,6 +112,9 @@ type Host interface {
 	OnUpdateStatusChange(fn func())
 	// ProbeCatalog lists every registered probe type with its parameter specs.
 	ProbeCatalog() []CatalogProbe
+	// FullCatalog lists every registered probe and output type with its
+	// whole parameter description (RegisteredCatalog).
+	FullCatalog() FullCatalog
 	// FleetSecrets is the agent's secret store restricted to the names a
 	// fleet server may manage: every name is stored under "fleet.". It
 	// returns an error when no secret backend is available on this host.
