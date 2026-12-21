@@ -1,0 +1,52 @@
+//go:build !aix
+
+package auto_update
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/minio/selfupdate"
+)
+
+// applyBinary streams the new executable into a sibling file of the
+// target, then swaps it in with the rename dance of selfupdate (old
+// aside, new in place, old removed or, on Windows, hidden). Streaming
+// keeps the peak memory at one copy buffer whatever the binary weighs;
+// selfupdate.Apply would read the whole binary first (#891).
+func applyBinary(binary io.Reader, target string) error {
+	mode := os.FileMode(0755)
+	if info, err := os.Stat(target); err == nil {
+		mode = info.Mode().Perm()
+	}
+	dir, name := filepath.Split(target)
+	newPath := filepath.Join(dir, "."+name+".new")
+
+	fp, err := os.OpenFile(newPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode) // #nosec G304 - path derived from the executable being replaced
+	if err != nil {
+		return fmt.Errorf("creating %s: %w", newPath, err)
+	}
+	if _, err := io.Copy(fp, binary); err != nil {
+		fp.Close()
+		os.Remove(newPath)
+		return fmt.Errorf("writing %s: %w", newPath, err)
+	}
+	if err := fp.Sync(); err != nil {
+		fp.Close()
+		os.Remove(newPath)
+		return fmt.Errorf("flushing %s: %w", newPath, err)
+	}
+	// Windows will not rename a file that is still open.
+	if err := fp.Close(); err != nil {
+		os.Remove(newPath)
+		return fmt.Errorf("closing %s: %w", newPath, err)
+	}
+
+	if err := selfupdate.CommitBinary(selfupdate.Options{TargetPath: target, TargetMode: mode}); err != nil {
+		os.Remove(newPath)
+		return err
+	}
+	return nil
+}
