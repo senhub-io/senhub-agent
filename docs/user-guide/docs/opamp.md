@@ -61,6 +61,38 @@ The local file wins. A probe disabled locally stays disabled. Every change is ve
 
 The agent publishes its catalogue of probe types and parameters. The server can only create types in that catalogue. `exec` is never in the catalogue unless the operator lists it in `opamp.overlay.managed_probe_types`. When that list is set, only its types can be managed. Managed outputs are not supported in this version.
 
+## Catalogue v2
+
+The agent announces `io.senhub.catalog/v2` beside `io.senhub.catalog/v1` and sends both catalogue messages. v1 keeps its shape for fleet servers that do not read v2: each parameter with its type, and whether it is required or secret.
+
+v2 carries the description the local console renders its forms from, so a fleet server can draw the same forms:
+
+```json
+{
+  "schema_version": 1,
+  "agent_version": "0.7.5",
+  "probes": {
+    "icmp_check": {
+      "licensed": true, "display_name": "ICMP Check", "category": "network",
+      "multi_instance": true, "default_interval": 60, "testable": false,
+      "params": [
+        { "key": "targets", "kind": "string_list", "required": true, "label": "Targets", "group": "targets", "destination": true },
+        { "key": "timeout", "kind": "int", "default": 5, "label": "Timeout", "unit": "s", "group": "collection" }
+      ]
+    }
+  },
+  "outputs": { "otlp": { "display_name": "OTLP", "mode": "push", "params": [ ... ] } },
+  "group_labels": { "connection": "Connection", "targets": "Targets", ... }
+}
+```
+
+- `probes` lists the probe types the overlay may manage, with the same rule as v1: `exec` only when `opamp.overlay.managed_probe_types` names it. `licensed` is the licence verdict for this agent, and `platforms` lists the systems a type runs on when it does not run everywhere.
+- `outputs` lists every output type the agent can run. Managed outputs are still not supported in this version.
+- `params` is an ordered list. Each entry keeps its own kind (`duration`, `block`, `map`, `block_list` are not merged), and carries, when it has them: `default`, `description`, `enum`, `group`, `example`, nested `fields`, `essential_when`, `label`, `min` and `max`, `pattern` (a full-match regular expression), `unit`, `show_when` (the field is shown, sent and required only while its conditions hold), `order`, and `destination`. `destination` marks a field that says where the agent connects: when it changes, a stored credential must be entered again, as the agent refuses to send a kept secret to a new target.
+- `schema_version` changes only when a reader would misread the new shape.
+
+The agent checks the declared `min`, `max` and `pattern` itself when it validates a configuration. With every probe and output type of the agent, the v2 document is about 150 KB. A v2 document over 1 MiB, or one that cannot be built, is not sent; v1 still is. The console's `/catalog/probes` and `/catalog/outputs` answers carry the same `schema_version` and `group_labels`.
+
 ## Auto-update pause (v2)
 
 `auto_update: paused` from the server suspends the agent's hourly update check. Withdrawing the overlay, disabling OpAMP, or stopping the service resumes it. The pause is kept across a restart while the stored overlay verifies, and it holds from the first update check after that restart: the agent makes no check until the pause is restored. `senhub-agent status` shows it (`Paused by an extension`, and `agent.update.paused` in `--json`), and the self-metric `senhub.agent.update.paused` is 1 while it lasts.

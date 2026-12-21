@@ -1,0 +1,65 @@
+{
+  "name": "nested_block",
+  "description": "Nested block fields are shown in order and unset nested defaults are omitted from the payload.",
+  "schema": {
+    "licensed": false,
+    "display_name": "HTTPS endpoint",
+    "multi_instance": false,
+    "testable": true,
+    "params": [
+      {
+        "key": "url",
+        "kind": "string",
+        "required": true,
+        "label": "URL",
+        "destination": true
+      },
+      {
+        "key": "tls",
+        "kind": "block",
+        "label": "TLS",
+        "fields": [
+          {
+            "key": "enabled",
+            "kind": "bool",
+            "default": false,
+            "label": "Enabled"
+          },
+          {
+            "key": "ca_file",
+            "kind": "string",
+            "label": "CA file"
+          },
+          {
+            "key": "insecure_skip_verify",
+            "kind": "bool",
+            "label": "Insecure skip verify",
+            "advanced": true
+          }
+        ]
+      }
+    ]
+  },
+  "values": {
+    "url": "https://api.example.test/health",
+    "tls": {
+      "enabled": true,
+      "ca_file": "/etc/ssl/ca.pem"
+    }
+  },
+  "expected_fields": [
+    "url",
+    "tls",
+    "tls.enabled",
+    "tls.ca_file",
+    "tls.insecure_skip_verify"
+  ],
+  "expected_errors": [],
+  "expected_payload": {
+    "url": "https://api.example.test/health",
+    "tls": {
+      "enabled": true,
+      "ca_file": "/etc/ssl/ca.pem"
+    }
+  }
+}

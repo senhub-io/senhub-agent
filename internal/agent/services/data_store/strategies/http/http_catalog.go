@@ -33,6 +33,10 @@ type catalogResponse struct {
 	// Governance is the schema of the block every instance accepts, so the
 	// page renders it once, outside the per-type parameters.
 	Governance []spec.ParamSpec `json:"governance"`
+	// SchemaVersion and GroupLabels are what catalogue v2 publishes with
+	// the same schemas, so one form engine reads both.
+	SchemaVersion int               `json:"schema_version"`
+	GroupLabels   map[string]string `json:"group_labels"`
 }
 
 // handleCatalogProbes lists the probe types that declare a schema, each
@@ -51,7 +55,7 @@ func (h *HTTPSyncStrategy) handleCatalogProbes(w http.ResponseWriter, r *http.Re
 	if entries == nil {
 		entries = []catalogEntry{}
 	}
-	writeJSON(w, http.StatusOK, catalogResponse{Probes: entries, License: view, Governance: spec.GovernanceFields()})
+	writeJSON(w, http.StatusOK, catalogResponse{Probes: entries, License: view, Governance: spec.GovernanceFields(), SchemaVersion: spec.SchemaVersion, GroupLabels: spec.GroupLabels()})
 }
 
 // currentLicense returns the validated licence on disk, or nil when none

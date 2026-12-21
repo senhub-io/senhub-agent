@@ -1,0 +1,41 @@
+{
+  "name": "required_missing",
+  "description": "A missing required destination is reported while unset optional defaults stay out of the payload.",
+  "schema": {
+    "licensed": false,
+    "display_name": "Database",
+    "multi_instance": false,
+    "testable": true,
+    "params": [
+      {
+        "key": "host",
+        "kind": "string",
+        "required": true,
+        "label": "Host",
+        "group": "connection",
+        "destination": true
+      },
+      {
+        "key": "port",
+        "kind": "int",
+        "default": 5432,
+        "label": "Port",
+        "group": "connection",
+        "min": 1,
+        "max": 65535
+      }
+    ]
+  },
+  "values": {},
+  "expected_fields": [
+    "host",
+    "port"
+  ],
+  "expected_errors": [
+    {
+      "key": "host",
+      "rule": "required"
+    }
+  ],
+  "expected_payload": {}
+}

@@ -1,0 +1,48 @@
+{
+  "name": "enum_invalid",
+  "description": "A string outside its declared enum produces an enum error on that parameter.",
+  "schema": {
+    "licensed": false,
+    "display_name": "Database TLS",
+    "multi_instance": false,
+    "testable": true,
+    "params": [
+      {
+        "key": "host",
+        "kind": "string",
+        "required": true,
+        "label": "Host"
+      },
+      {
+        "key": "sslmode",
+        "kind": "string",
+        "default": "require",
+        "label": "SSL mode",
+        "group": "tls",
+        "enum": [
+          "disable",
+          "require",
+          "verify-full"
+        ]
+      }
+    ]
+  },
+  "values": {
+    "host": "db.example.test",
+    "sslmode": "maybe"
+  },
+  "expected_fields": [
+    "host",
+    "sslmode"
+  ],
+  "expected_errors": [
+    {
+      "key": "sslmode",
+      "rule": "enum"
+    }
+  ],
+  "expected_payload": {
+    "host": "db.example.test",
+    "sslmode": "maybe"
+  }
+}

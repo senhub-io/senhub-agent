@@ -45,6 +45,10 @@ type (
 	ManagedProbe = iextension.ManagedProbe
 	CatalogProbe = iextension.CatalogProbe
 	CatalogParam = iextension.CatalogParam
+	// FullCatalog and CatalogOutput carry the whole parameter description
+	// of every probe and output type (Host.FullCatalog).
+	FullCatalog   = iextension.FullCatalog
+	CatalogOutput = iextension.CatalogOutput
 	// UpdateDirective is the update setting a server pushes through
 	// Host.SetUpdateDirective; UpdateStatus is what Host.UpdateStatus
 	// reports.
@@ -70,6 +74,9 @@ const (
 	DoctorFail = iextension.DoctorFail
 	DoctorSkip = iextension.DoctorSkip
 )
+
+// RegisteredCatalog reads the probe and output registries of this binary.
+func RegisteredCatalog() FullCatalog { return iextension.RegisteredCatalog() }
 
 // Register adds an extension. An invalid or duplicate one is left out and
 // named in a warning when the agent starts.
