@@ -81,6 +81,23 @@ jobs:
       - name: Boot smoke
         run: make boot-smoke
 
+  # aix/ppc64 has no hosted runner, so the cross-build is the only CI check;
+  # it catches a dependency or an untagged file that does not compile there.
+  aix-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+      - name: Cross-build (aix/ppc64)
+        env:
+          GOOS: aix
+          GOARCH: ppc64
+          CGO_ENABLED: '0'
+        run: go build ./...
+
   # govulncheck flags known CVEs against the resolved dependency graph
   # (direct + transitive). Fails the pipeline on any finding so that
   # the dependency upgrade is part of the PR that introduced it,
