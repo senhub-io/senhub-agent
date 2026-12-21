@@ -10,11 +10,15 @@ package spec
 import ispec "senhub-agent.go/internal/agent/probes/spec"
 
 type (
-	ParamKind = ispec.ParamKind
-	ParamSpec = ispec.ParamSpec
-	Condition = ispec.Condition
-	Probe     = ispec.Probe
+	ParamKind       = ispec.ParamKind
+	ParamSpec       = ispec.ParamSpec
+	Condition       = ispec.Condition
+	Probe           = ispec.Probe
+	CatalogProbeV2  = ispec.CatalogProbeV2
+	CatalogOutputV2 = ispec.CatalogOutputV2
 )
+
+const SchemaVersion = ispec.SchemaVersion
 
 const (
 	KindString     = ispec.KindString
@@ -37,3 +41,17 @@ func For(probeType string) (Probe, bool) { return ispec.For(probeType) }
 
 // Registered returns every declared schema, sorted by type.
 func Registered() []Probe { return ispec.Registered() }
+
+// GroupLabels returns a fresh copy of the catalogue's group labels.
+func GroupLabels() map[string]string { return ispec.GroupLabels() }
+
+// CatalogParams returns a sorted deep copy with destination parameters marked.
+func CatalogParams(params []ParamSpec) []ParamSpec { return ispec.CatalogParams(params) }
+
+// ProbeEntryV2 describes a probe type for catalogue v2.
+func ProbeEntryV2(p Probe, licensed bool) CatalogProbeV2 {
+	return ispec.ProbeEntryV2(p, licensed)
+}
+
+// IsTargetParam reports whether a parameter key says where a probe connects.
+func IsTargetParam(key string) bool { return ispec.IsTargetParam(key) }
