@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	modbuslib "github.com/goburrow/modbus"
-
 	"senhub-agent.go/internal/agent/probes/dbcommon"
 	"senhub-agent.go/internal/agent/probes/types"
 	"senhub-agent.go/internal/agent/services/data_store"
@@ -70,6 +68,9 @@ func (p *ModbusProbe) GetTargetStrategies() []string {
 }
 
 func (p *ModbusProbe) OnStart(_ chan struct{}) error {
+	if err := platformSupport(); err != nil {
+		return err
+	}
 	p.moduleLogger.Info().
 		Str("host", p.cfg.Host).
 		Int("port", p.cfg.Port).
@@ -290,33 +291,4 @@ type modbusClient interface {
 	Connect() error
 	Close() error
 	ReadHoldingRegisters(address, quantity uint16) ([]byte, error)
-}
-
-// goburrowClientWrapper adapts the goburrow/modbus library to our interface.
-type goburrowClientWrapper struct {
-	handler *modbuslib.TCPClientHandler
-	client  modbuslib.Client
-}
-
-func newGoburrowClient(cfg probeConfig) modbusClient {
-	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
-	handler := modbuslib.NewTCPClientHandler(addr)
-	handler.Timeout = cfg.Timeout
-	handler.SlaveId = byte(cfg.UnitID) // #nosec G115 - UnitID is 1-247 by spec
-	return &goburrowClientWrapper{
-		handler: handler,
-		client:  modbuslib.NewClient(handler),
-	}
-}
-
-func (w *goburrowClientWrapper) Connect() error {
-	return w.handler.Connect()
-}
-
-func (w *goburrowClientWrapper) Close() error {
-	return w.handler.Close()
-}
-
-func (w *goburrowClientWrapper) ReadHoldingRegisters(address, quantity uint16) ([]byte, error) {
-	return w.client.ReadHoldingRegisters(address, quantity)
 }

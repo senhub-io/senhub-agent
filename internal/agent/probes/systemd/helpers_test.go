@@ -1,3 +1,5 @@
+//go:build !aix
+
 // Cross-platform tests for the pure helpers in helpers.go.
 // No build tag: these run on every OS (darwin, linux, windows).
 // No live D-Bus connection is required — all inputs are constructed

@@ -1,3 +1,5 @@
+//go:build !aix
+
 // Package systemd monitors systemd units via the D-Bus API.
 //
 // Pure, platform-independent helpers live here so they compile and
