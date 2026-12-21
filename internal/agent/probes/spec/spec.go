@@ -2,9 +2,12 @@ package spec
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // ParamKind is the widened type a form control, a validator and a doc
@@ -79,6 +82,24 @@ type ParamSpec struct {
 	// of snmp_poll when version is v3). A condition reads the sibling
 	// key's value, or its default when unset.
 	EssentialWhen []Condition `json:"essential_when,omitempty"`
+	// Label is the field's name on a form; empty means the form derives one from Key.
+	Label string `json:"label,omitempty"`
+	// Min is the lower bound of a number (int, float, or a duration counted in seconds); nil means none.
+	Min *float64 `json:"min,omitempty"`
+	// Max is the upper bound, with the same rules as Min.
+	Max *float64 `json:"max,omitempty"`
+	// Pattern is an RE2 expression a string value, or each item of a string list, must match in full.
+	Pattern string `json:"pattern,omitempty"`
+	// Unit is the unit of a number shown next to it ("s", "ms", "bytes"); it is display only.
+	Unit string `json:"unit,omitempty"`
+	// ShowWhen shows, sends and requires the field only while every condition holds
+	// (the same evaluation as EssentialWhen).
+	ShowWhen []Condition `json:"show_when,omitempty"`
+	// Order places the field on a form: lower first; equal values keep declaration order.
+	Order int `json:"order,omitempty"`
+	// Destination marks where the agent connects: a stored credential must be entered again
+	// when it changes; CatalogParams also sets it for keys IsTargetParam recognises.
+	Destination bool `json:"destination,omitempty"`
 }
 
 // Condition is one "sibling key has one of these values" test.
@@ -131,8 +152,11 @@ type Probe struct {
 	// run on; empty means every platform. A probe registers everywhere
 	// through a stub so one configuration serves a mixed fleet, and the
 	// catalogue uses this to say why it will not start here.
-	Platforms []string    `json:"platforms,omitempty"`
-	Params    []ParamSpec `json:"params"`
+	Platforms []string `json:"platforms,omitempty"`
+	// Testable reports whether the probe type can run once on demand to test
+	// a configuration before it is saved.
+	Testable bool        `json:"testable"`
+	Params   []ParamSpec `json:"params"`
 }
 
 // RunsOn reports whether the probe can run on the given GOOS.
@@ -298,7 +322,7 @@ func checkBlock(prefix string, specs []ParamSpec, params map[string]interface{},
 		}
 	}
 	for _, p := range specs {
-		if !p.Required {
+		if !p.Required || !conditionsHold(p.ShowWhen, specs, params) {
 			continue
 		}
 		if _, ok := params[p.Key]; ok {
@@ -342,7 +366,49 @@ func checkBlock(prefix string, specs []ParamSpec, params map[string]interface{},
 	}
 }
 
+func conditionsHold(conds []Condition, specs []ParamSpec, params map[string]interface{}) bool {
+	for _, c := range conds {
+		value, present := params[c.Key]
+		useDefault := !present || value == nil
+		if s, ok := value.(string); ok && s == "" {
+			useDefault = true
+		}
+		if useDefault {
+			value = nil
+			found := false
+			for _, sibling := range specs {
+				if sibling.Key == c.Key {
+					value = sibling.Default
+					found = true
+					break
+				}
+			}
+			if !found || value == nil {
+				return false
+			}
+		}
+		matched := false
+		for _, candidate := range c.Values {
+			if fmt.Sprint(value) == candidate {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
+}
+
 func checkKind(p ParamSpec, v interface{}) string {
+	if msg := checkShape(p, v); msg != "" {
+		return msg
+	}
+	return checkBounds(p, v)
+}
+
+func checkShape(p ParamSpec, v interface{}) string {
 	switch p.Kind {
 	case KindString:
 		s, ok := v.(string)
@@ -432,6 +498,91 @@ func checkKind(p ParamSpec, v interface{}) string {
 		}
 	}
 	return ""
+}
+
+func checkBounds(p ParamSpec, v interface{}) string {
+	switch p.Kind {
+	case KindInt, KindFloat, KindDuration:
+		if n, ok := boundNumber(p.Kind, v); ok {
+			if p.Min != nil && n < *p.Min {
+				return "must be at least " + formatBound(*p.Min)
+			}
+			if p.Max != nil && n > *p.Max {
+				return "must be at most " + formatBound(*p.Max)
+			}
+		}
+	}
+
+	if p.Pattern == "" || (p.Kind != KindString && p.Kind != KindStringList) {
+		return ""
+	}
+	re, err := compiledPattern(p.Pattern)
+	if err != nil {
+		return "the schema pattern does not compile"
+	}
+	switch p.Kind {
+	case KindString:
+		if s, ok := v.(string); ok && s != "" && !re.MatchString(s) {
+			return "must match " + p.Pattern
+		}
+	case KindStringList:
+		switch value := v.(type) {
+		case string:
+			if value != "" && !re.MatchString(value) {
+				return "must match " + p.Pattern
+			}
+		case []interface{}:
+			for _, item := range value {
+				if s, ok := item.(string); ok && s != "" && !re.MatchString(s) {
+					return "must match " + p.Pattern
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func boundNumber(kind ParamKind, v interface{}) (float64, bool) {
+	switch n := v.(type) {
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case float64:
+		return n, true
+	case string:
+		if kind == KindDuration {
+			d, err := time.ParseDuration(n)
+			if err == nil {
+				return d.Seconds(), true
+			}
+		}
+	}
+	return 0, false
+}
+
+func formatBound(f float64) string {
+	return strconv.FormatFloat(f, 'f', -1, 64)
+}
+
+var patternCache sync.Map // string -> *regexp.Regexp or error
+
+func compiledPattern(pattern string) (*regexp.Regexp, error) {
+	if cached, ok := patternCache.Load(pattern); ok {
+		switch value := cached.(type) {
+		case *regexp.Regexp:
+			return value, nil
+		case error:
+			return nil, value
+		}
+	}
+	re, err := regexp.Compile("^(?:" + pattern + ")$")
+	if err != nil {
+		patternCache.Store(pattern, err)
+		return nil, err
+	}
+	patternCache.Store(pattern, re)
+	return re, nil
 }
 
 // asStringMap accepts both the yaml.v2 and yaml.v3 shapes of a nested

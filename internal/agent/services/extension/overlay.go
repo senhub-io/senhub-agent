@@ -1,6 +1,6 @@
 package extension
 
-import "regexp"
+import "senhub-agent.go/internal/agent/probes/spec"
 
 // OverlayTarget is the loaded configuration as an overlay may change it.
 // It exposes only what an overlay is allowed to touch: whether a probe
@@ -82,11 +82,8 @@ type EntitySwitches struct {
 	Aggregation bool
 }
 
-// targetParamPattern names the parameters that say where a probe connects.
-var targetParamPattern = regexp.MustCompile(`(?i)(^|_)(host|hosts|hostname|url|urls|uri|endpoint|endpoints|address|addresses|addr|server|servers|dsn|target|targets|domain|ip|port|connection|connection_string)$`)
-
 // IsTargetParam reports whether a probe parameter says where the probe
 // connects. An overlay that adopts a local probe may not change such a
 // parameter while the probe keeps a local secret: the secret would go
 // to the new target.
-func IsTargetParam(key string) bool { return targetParamPattern.MatchString(key) }
+func IsTargetParam(key string) bool { return spec.IsTargetParam(key) }

@@ -5,7 +5,7 @@
 
 # Event Probe
 
-The Event probe exposes an HTTP endpoint that accepts custom events from applications, scripts, or external systems. Events are validated, enriched with timestamps and tags, and forwarded to the configured strategies (Senhub, PRTG, Nagios) for storage and alerting.
+The Event probe exposes an HTTP endpoint that accepts custom events from applications, scripts, or external systems. Each event is validated, timestamped, and sent as one log record to the outputs that take logs: the `event` output and the [OTLP output](../otlp.md) (`signals.logs`). See [Where events go](#where-events-go).
 
 Use cases:
 - Application lifecycle events (deployment, restart, upgrade)
@@ -123,25 +123,54 @@ curl -X POST http://localhost:5656/event \
   }'
 ```
 
-## Collected Metrics
+## Where events go
 
-The Event probe emits a single datapoint per received event:
+An event is a log record. It goes to every log output configured on the agent, `event` and `otlp`, unless the probe entry names its outputs with `log_strategies`:
 
-| Metric | Unit | Description |
-|--------|------|-------------|
-| `event_event` | Count | Always `1` per event. Use tags to filter and aggregate |
+```yaml
+# probes.d/10-event.yaml
+- name: event
+  type: event
+  log_strategies: [event, otlp]   # both outputs; [otlp] for OTLP only, [event] for the event output only
+  params:
+    port: 5656
+```
 
-### Tags Attached to Each Event
+With both outputs listed, each event is received once and delivered to each of them, so the two destinations can be compared event for event while moving from the `event` output to OTLP logs. Removing `event` from the list then sends the events to OTLP only. The same setting can come from the environment: `SENHUB_PROBE_<NAME>_LOG_STRATEGIES=event,otlp`.
 
-| Tag | Source | Description |
-|-----|--------|-------------|
+Only outputs that take logs are accepted. `agent config check` reports `logs routed to event, otlp` for the example above, and refuses any other value (`prometheus`, `prtg`, `http`) instead of letting the events go nowhere.
+
+### On the `event` output
+
+The record is sent to the intake as one JSON object per event:
+
+| Field | Source | Description |
+|-------|--------|-------------|
 | `host` | request body | Source host (required field) |
-| `severity` | request body | RFC 5424 severity level (required field) |
+| `severity` | agent | `notice` for every event: this output does not carry the severity sent, OTLP does |
 | `message` | request body | Event message (required field) |
-| `<custom>` | request body | Any additional fields sent in the JSON body |
-| `_complex_values` | auto-generated | JSON-serialized complex fields (arrays, nested objects) when present |
+| `timestamp` | request body or agent clock | Event time |
+| `<custom>` | request body | Any additional field sent in the JSON body |
+| `senhub_event_id` | agent | Random identifier set once when the event is queued, kept on every resend so the intake can recognise a copy |
 
-All custom fields are stored as string tags. Complex types (arrays, objects) are additionally preserved in the `_complex_values` tag in their original JSON form.
+Arrays and nested objects keep their structure.
+
+### On the OTLP output
+
+The record follows the agent's [log conventions](../otlp.md):
+
+| OTLP field | Value |
+|------------|-------|
+| Body | `message` |
+| Timestamp | `timestamp`, or the agent clock when absent |
+| SeverityText | `severity` as sent (`ERR`, `WARNING`, ...) |
+| SeverityNumber | `severity` mapped to the OpenTelemetry scale: `EMERG`, `ALERT`, `CRIT` 21 (FATAL), `ERR` 17 (ERROR), `WARNING` 13 (WARN), `NOTICE` and `INFO` 9 (INFO), `DEBUG` 5 (DEBUG) |
+| `event.host` | `host` from the request body |
+| `event.severity` | `severity` from the request body |
+| `senhub.event.<key>` | each custom field, as a string |
+| `senhub.probe.name`, `senhub.probe.type` | the probe instance name and `event` |
+
+The agent's own host is on the resource (`host.name`, `host.id`), not on the record. `senhub_event_id` belongs to the `event` output's delivery and is not sent on OTLP.
 
 ## HTTP Responses
 

@@ -22,6 +22,7 @@ The `opamp:` block of `agent.yaml` configures the client.
 | `opamp.overlay.signing_keys` | empty | Pinned ed25519 public keys. Each entry has `id` and `public_key`. A key never arrives over OpAMP. |
 | `opamp.overlay.managed_probe_types` | empty | Probe types the server may create as managed probes. Empty means every type except `exec`. |
 | `opamp.license_from_server` | `false` | Receives the licence and the revocation list from the fleet server. While it is `true`, `license activate` and `license remove` refuse: the server is the only writer of the licence. See [Licence delivered by the server](#licence-delivered-by-the-server). |
+| `opamp.remote_actions` | every action except `detach` | Actions the agent accepts from the fleet server: `restart`, `diagnostics`, `probe_test`, `debug_window`, `detach`. A list replaces the default; `[]` accepts none. An action left out is not announced to the server, and a request for it is refused. `config check` reports an unknown name as an error; the running agent ignores it and logs a warning. `probe_test`, `debug_window` and `detach` have no effect in this version. |
 
 Minimal example:
 
@@ -59,6 +60,38 @@ The local file wins. A probe disabled locally stays disabled. Every change is ve
 ## Managed probes (v2)
 
 The agent publishes its catalogue of probe types and parameters. The server can only create types in that catalogue. `exec` is never in the catalogue unless the operator lists it in `opamp.overlay.managed_probe_types`. When that list is set, only its types can be managed. Managed outputs are not supported in this version.
+
+## Catalogue v2
+
+The agent announces `io.senhub.catalog/v2` beside `io.senhub.catalog/v1` and sends both catalogue messages. v1 keeps its shape for fleet servers that do not read v2: each parameter with its type, and whether it is required or secret.
+
+v2 carries the description the local console renders its forms from, so a fleet server can draw the same forms:
+
+```json
+{
+  "schema_version": 1,
+  "agent_version": "0.7.5",
+  "probes": {
+    "icmp_check": {
+      "licensed": true, "display_name": "ICMP Check", "category": "network",
+      "multi_instance": true, "default_interval": 60, "testable": false,
+      "params": [
+        { "key": "targets", "kind": "string_list", "required": true, "label": "Targets", "group": "targets", "destination": true },
+        { "key": "timeout", "kind": "int", "default": 5, "label": "Timeout", "unit": "s", "group": "collection" }
+      ]
+    }
+  },
+  "outputs": { "otlp": { "display_name": "OTLP", "mode": "push", "params": [ ... ] } },
+  "group_labels": { "connection": "Connection", "targets": "Targets", ... }
+}
+```
+
+- `probes` lists the probe types the overlay may manage, with the same rule as v1: `exec` only when `opamp.overlay.managed_probe_types` names it. `licensed` is the licence verdict for this agent, and `platforms` lists the systems a type runs on when it does not run everywhere.
+- `outputs` lists every output type the agent can run. Managed outputs are still not supported in this version.
+- `params` is an ordered list. Each entry keeps its own kind (`duration`, `block`, `map`, `block_list` are not merged), and carries, when it has them: `default`, `description`, `enum`, `group`, `example`, nested `fields`, `essential_when`, `label`, `min` and `max`, `pattern` (a full-match regular expression), `unit`, `show_when` (the field is shown, sent and required only while its conditions hold), `order`, and `destination`. `destination` marks a field that says where the agent connects: when it changes, a stored credential must be entered again, as the agent refuses to send a kept secret to a new target.
+- `schema_version` changes only when a reader would misread the new shape.
+
+The agent checks the declared `min`, `max` and `pattern` itself when it validates a configuration. With every probe and output type of the agent, the v2 document is about 150 KB. A v2 document over 1 MiB, or one that cannot be built, is not sent; v1 still is. The console's `/catalog/probes` and `/catalog/outputs` answers carry the same `schema_version` and `group_labels`.
 
 ## Auto-update pause (v2)
 
@@ -233,10 +266,11 @@ A target that is down does not make the probe unhealthy: the agent still runs it
 
 ## Restart requested by the server
 
-The agent announces `AcceptsRestartCommand`. When a server sends the restart command, the agent stops as a service stop would and exits, and the service manager starts it again: systemd through the unit's `Restart=always` on Linux, the service recovery action on Windows, which the agent sets at every start. The server sees the success when the agent reconnects with a new start time.
+The agent announces `AcceptsRestartCommand` when `opamp.remote_actions` permits `restart`, which it does by default. Without `restart` in the list, the capability is not announced, and a restart command that arrives anyway is refused with the reason `not permitted by opamp.remote_actions`. When a server sends the restart command, the agent stops as a service stop would and exits, and the service manager starts it again: systemd through the unit's `Restart=always` on Linux, the service recovery action on Windows, which the agent sets at every start. The server sees the success when the agent reconnects with a new start time.
 
 The agent refuses the command, and keeps running, when:
 
+- `restart` is not in `opamp.remote_actions`;
 - it started less than five minutes ago: the command carries no signature, so this bounds how often a server can restart it;
 - nothing would start it again: it runs in a terminal, in a container without systemd, or as a Windows service without a restart recovery action;
 - the command came on a connection that has since ended (it is then ignored, not refused).
@@ -252,6 +286,8 @@ A server can ask for a diagnostics report through the custom capability `io.senh
 - The report is built in at most 20 seconds and kept under 256 KiB. When it is larger, sections are left out in this order: `log_tail`, `effective_config`, `runtime`, `doctor`, `status`, `health` last, and the report is marked `truncated`.
 - Requests closer than ten seconds apart are refused (`rate_limited`); a repeated `request_id` returns the report already built.
 - On Windows, `log_tail` reads the agent's log file only, not the event log.
+
+The agent announces the capability when `opamp.remote_actions` permits `diagnostics`, which it does by default. Without `diagnostics` in the list, the capability is not announced, and a request that arrives anyway is answered with an error report, code `not_permitted`, without any section.
 
 ## State and persistence
 

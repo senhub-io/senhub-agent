@@ -1,0 +1,40 @@
+{
+  "name": "string_list_pattern",
+  "description": "A string-list item that fails the pattern reports the pattern error on the list key.",
+  "schema": {
+    "licensed": false,
+    "display_name": "Target list",
+    "multi_instance": false,
+    "testable": true,
+    "params": [
+      {
+        "key": "targets",
+        "kind": "string_list",
+        "required": true,
+        "label": "Targets",
+        "pattern": "[A-Za-z0-9.:-]+"
+      }
+    ]
+  },
+  "values": {
+    "targets": [
+      "192.0.2.10",
+      "bad host!"
+    ]
+  },
+  "expected_fields": [
+    "targets"
+  ],
+  "expected_errors": [
+    {
+      "key": "targets",
+      "rule": "pattern"
+    }
+  ],
+  "expected_payload": {
+    "targets": [
+      "192.0.2.10",
+      "bad host!"
+    ]
+  }
+}

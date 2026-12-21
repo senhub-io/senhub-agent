@@ -1,0 +1,51 @@
+{
+  "name": "min_max",
+  "description": "Numeric values above the maximum and below the minimum produce errors on their respective keys.",
+  "schema": {
+    "licensed": false,
+    "display_name": "Collection limits",
+    "multi_instance": false,
+    "testable": true,
+    "params": [
+      {
+        "key": "timeout",
+        "kind": "int",
+        "label": "Timeout",
+        "group": "collection",
+        "min": 1,
+        "max": 60,
+        "unit": "s"
+      },
+      {
+        "key": "count",
+        "kind": "int",
+        "label": "Count",
+        "group": "collection",
+        "min": 1,
+        "max": 100
+      }
+    ]
+  },
+  "values": {
+    "timeout": 120,
+    "count": 0
+  },
+  "expected_fields": [
+    "timeout",
+    "count"
+  ],
+  "expected_errors": [
+    {
+      "key": "timeout",
+      "rule": "max"
+    },
+    {
+      "key": "count",
+      "rule": "min"
+    }
+  ],
+  "expected_payload": {
+    "timeout": 120,
+    "count": 0
+  }
+}

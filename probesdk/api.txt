@@ -173,6 +173,13 @@ alias SeriesPoint = senhub-agent.go/internal/agent/services/exporthook.SeriesPoi
   field Name string
   field Probe string
 == senhub-agent.go/probesdk/extension (package extension) ==
+alias CatalogOutput = senhub-agent.go/internal/agent/services/extension.CatalogOutput
+  field DisplayName string
+  field Mode string
+  field Params []senhub-agent.go/internal/agent/probes/spec.ParamSpec
+  field Singleton bool
+  field Summary string
+  field Type string
 alias CatalogParam = senhub-agent.go/internal/agent/services/extension.CatalogParam
   field Kind string
   field Name string
@@ -227,6 +234,9 @@ alias FleetSecretStore = senhub-agent.go/internal/agent/services/extension.Fleet
   imethod Get(name string) (string, error)
   imethod List() ([]string, error)
   imethod Set(name string, value string) error
+alias FullCatalog = senhub-agent.go/internal/agent/services/extension.FullCatalog
+  field Outputs []senhub-agent.go/internal/agent/services/extension.CatalogOutput
+  field Probes []senhub-agent.go/internal/agent/probes/spec.Probe
 alias Health = senhub-agent.go/internal/agent/services/extension.Health
   field Healthy bool
   field Outputs []senhub-agent.go/internal/agent/services/extension.OutputHealth
@@ -240,6 +250,7 @@ alias Host = senhub-agent.go/internal/agent/services/extension.Host
   imethod DoctorReport() ([]byte, error)
   imethod EffectiveConfig() ([]senhub-agent.go/internal/agent/services/extension.ConfigFile, error)
   imethod FleetSecrets() (senhub-agent.go/internal/agent/services/extension.FleetSecretStore, error)
+  imethod FullCatalog() senhub-agent.go/internal/agent/services/extension.FullCatalog
   imethod Health() senhub-agent.go/internal/agent/services/extension.Health
   imethod HostAttributes() (map[string]string, error)
   imethod Identity() senhub-agent.go/internal/agent/services/extension.Identity
@@ -317,6 +328,7 @@ alias ProbeHealth = senhub-agent.go/internal/agent/services/extension.ProbeHealt
   field TargetError string
 func RedactSecrets(s string) string
 func Register(e senhub-agent.go/probesdk/extension.Extension)
+func RegisteredCatalog() senhub-agent.go/probesdk/extension.FullCatalog
 alias Service = senhub-agent.go/internal/agent/services/extension.Service
   imethod Shutdown(ctx context.Context) error
   imethod Start(ctx context.Context) error
@@ -454,10 +466,29 @@ func EnumValue(name string, mapping map[string]float64) (float64, bool)
 func IsFinite(v float64) bool
 const MaxInt32 float64 = 2147483647
 == senhub-agent.go/probesdk/spec (package spec) ==
+alias CatalogOutputV2 = senhub-agent.go/internal/agent/probes/spec.CatalogOutputV2
+  field DisplayName string `json:"display_name"`
+  field Mode string `json:"mode"`
+  field Params []senhub-agent.go/internal/agent/probes/spec.ParamSpec `json:"params"`
+  field Singleton bool `json:"singleton,omitempty"`
+  field Summary string `json:"summary,omitempty"`
+func CatalogParams(params []senhub-agent.go/probesdk/spec.ParamSpec) []senhub-agent.go/probesdk/spec.ParamSpec
+alias CatalogProbeV2 = senhub-agent.go/internal/agent/probes/spec.CatalogProbeV2
+  field Category string `json:"category,omitempty"`
+  field DefaultInterval int `json:"default_interval,omitempty"`
+  field DisplayName string `json:"display_name"`
+  field Licensed bool `json:"licensed"`
+  field MultiInstance bool `json:"multi_instance"`
+  field Params []senhub-agent.go/internal/agent/probes/spec.ParamSpec `json:"params"`
+  field Platforms []string `json:"platforms,omitempty"`
+  field Summary string `json:"summary,omitempty"`
+  field Testable bool `json:"testable"`
 alias Condition = senhub-agent.go/internal/agent/probes/spec.Condition
   field Key string `json:"key"`
   field Values []string `json:"values"`
 func For(probeType string) (senhub-agent.go/probesdk/spec.Probe, bool)
+func GroupLabels() map[string]string
+func IsTargetParam(key string) bool
 const KindBlock senhub-agent.go/internal/agent/probes/spec.ParamKind = "block"
 const KindBlockList senhub-agent.go/internal/agent/probes/spec.ParamKind = "block_list"
 const KindBool senhub-agent.go/internal/agent/probes/spec.ParamKind = "bool"
@@ -474,6 +505,7 @@ alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field AlsoAccepts []string `json:"also_accepts,omitempty"`
   field Default interface{} `json:"default,omitempty"`
   field Description string `json:"description,omitempty"`
+  field Destination bool `json:"destination,omitempty"`
   field Enum []string `json:"enum,omitempty"`
   field Essential bool `json:"essential,omitempty"`
   field EssentialWhen []senhub-agent.go/internal/agent/probes/spec.Condition `json:"essential_when,omitempty"`
@@ -484,10 +516,17 @@ alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field Group string `json:"group,omitempty"`
   field Key string `json:"key"`
   field Kind senhub-agent.go/internal/agent/probes/spec.ParamKind `json:"kind"`
+  field Label string `json:"label,omitempty"`
+  field Max *float64 `json:"max,omitempty"`
+  field Min *float64 `json:"min,omitempty"`
+  field Order int `json:"order,omitempty"`
+  field Pattern string `json:"pattern,omitempty"`
   field ReadableKeys []string `json:"readable_keys,omitempty"`
   field Required bool `json:"required,omitempty"`
   field ScalarMeans string `json:"scalar_means,omitempty"`
   field Secret bool `json:"secret,omitempty"`
+  field ShowWhen []senhub-agent.go/internal/agent/probes/spec.Condition `json:"show_when,omitempty"`
+  field Unit string `json:"unit,omitempty"`
 alias Probe = senhub-agent.go/internal/agent/probes/spec.Probe
   field Category string `json:"category,omitempty"`
   field DefaultInterval int `json:"default_interval,omitempty"`
@@ -497,6 +536,7 @@ alias Probe = senhub-agent.go/internal/agent/probes/spec.Probe
   field Params []senhub-agent.go/internal/agent/probes/spec.ParamSpec `json:"params"`
   field Platforms []string `json:"platforms,omitempty"`
   field Summary string `json:"summary,omitempty"`
+  field Testable bool `json:"testable"`
   field Type string `json:"type"`
   method CheckParams(params map[string]interface{}) []senhub-agent.go/internal/agent/probes/spec.SpecProblem
   method DeclaredKeys() map[string]struct{}
@@ -505,8 +545,10 @@ alias Probe = senhub-agent.go/internal/agent/probes/spec.Probe
   method ReadableKeysAt(path string) []string
   method RunsOn(goos string) bool
   method SecretPaths() []string
+func ProbeEntryV2(p senhub-agent.go/probesdk/spec.Probe, licensed bool) senhub-agent.go/probesdk/spec.CatalogProbeV2
 func Register(p senhub-agent.go/probesdk/spec.Probe)
 func Registered() []senhub-agent.go/probesdk/spec.Probe
+const SchemaVersion untyped int = 1
 == senhub-agent.go/probesdk/state (package state) ==
 func ClearConnectedElsewhere(dir string) error
 func Dir() string
@@ -576,6 +618,33 @@ type senhub-agent.go/internal/agent/probes/logparse.ParserType string
   underlying string
 type senhub-agent.go/internal/agent/probes/spec.ParamKind string
   underlying string
+type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
+  field Advanced bool `json:"advanced,omitempty"`
+  field AlsoAccepts []string `json:"also_accepts,omitempty"`
+  field Default interface{} `json:"default,omitempty"`
+  field Description string `json:"description,omitempty"`
+  field Destination bool `json:"destination,omitempty"`
+  field Enum []string `json:"enum,omitempty"`
+  field Essential bool `json:"essential,omitempty"`
+  field EssentialWhen []senhub-agent.go/internal/agent/probes/spec.Condition `json:"essential_when,omitempty"`
+  field Example string `json:"example,omitempty"`
+  field Executable bool `json:"executable,omitempty"`
+  field Fields []senhub-agent.go/internal/agent/probes/spec.ParamSpec `json:"fields,omitempty"`
+  field FileOnly bool `json:"file_only,omitempty"`
+  field Group string `json:"group,omitempty"`
+  field Key string `json:"key"`
+  field Kind senhub-agent.go/internal/agent/probes/spec.ParamKind `json:"kind"`
+  field Label string `json:"label,omitempty"`
+  field Max *float64 `json:"max,omitempty"`
+  field Min *float64 `json:"min,omitempty"`
+  field Order int `json:"order,omitempty"`
+  field Pattern string `json:"pattern,omitempty"`
+  field ReadableKeys []string `json:"readable_keys,omitempty"`
+  field Required bool `json:"required,omitempty"`
+  field ScalarMeans string `json:"scalar_means,omitempty"`
+  field Secret bool `json:"secret,omitempty"`
+  field ShowWhen []senhub-agent.go/internal/agent/probes/spec.Condition `json:"show_when,omitempty"`
+  field Unit string `json:"unit,omitempty"`
 type senhub-agent.go/internal/agent/probes/spec.Probe struct
   field Category string `json:"category,omitempty"`
   field DefaultInterval int `json:"default_interval,omitempty"`
@@ -585,6 +654,7 @@ type senhub-agent.go/internal/agent/probes/spec.Probe struct
   field Params []senhub-agent.go/internal/agent/probes/spec.ParamSpec `json:"params"`
   field Platforms []string `json:"platforms,omitempty"`
   field Summary string `json:"summary,omitempty"`
+  field Testable bool `json:"testable"`
   field Type string `json:"type"`
   method CheckParams(params map[string]interface{}) []senhub-agent.go/internal/agent/probes/spec.SpecProblem
   method DeclaredKeys() map[string]struct{}
@@ -729,6 +799,7 @@ type senhub-agent.go/internal/agent/services/extension.Host interface
   imethod DoctorReport() ([]byte, error)
   imethod EffectiveConfig() ([]senhub-agent.go/internal/agent/services/extension.ConfigFile, error)
   imethod FleetSecrets() (senhub-agent.go/internal/agent/services/extension.FleetSecretStore, error)
+  imethod FullCatalog() senhub-agent.go/internal/agent/services/extension.FullCatalog
   imethod Health() senhub-agent.go/internal/agent/services/extension.Health
   imethod HostAttributes() (map[string]string, error)
   imethod Identity() senhub-agent.go/internal/agent/services/extension.Identity

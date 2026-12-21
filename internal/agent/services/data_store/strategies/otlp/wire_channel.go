@@ -297,16 +297,20 @@ func (c *wireChannel) exportDirect(ctx context.Context, request []byte, units in
 
 // wireReplayer drains the queue to the backend, one request at a time,
 // deleting a file only after the export was acknowledged. Concurrent drains
-// (boot replay, recovery, retry loop) collapse to one.
+// (boot replay, recovery, retry loop) collapse to one. A head that keeps
+// timing out gets a longer timeout and is dropped once the backend
+// acknowledged the request behind it.
 type wireReplayer struct {
 	replayLoop
-	ch            *wireChannel
-	running       atomic.Bool
-	exportTimeout time.Duration
+	ch *wireChannel
+	// guard lengthens attempts for a persistently slow head and detects when
+	// it is stuck so the queue can settle it.
+	guard   *headGuard
+	running atomic.Bool
 }
 
 func newWireReplayer(ch *wireChannel, log *logger.ModuleLogger) *wireReplayer {
-	r := &wireReplayer{ch: ch, exportTimeout: replayExportTimeout}
+	r := &wireReplayer{ch: ch, guard: newHeadGuard(replayExportTimeout, replayExportTimeout)}
 	r.initLoop("OTLP "+ch.signal+" queue", log)
 	r.pending = ch.queue.pending
 	r.run = r.replay
@@ -332,7 +336,7 @@ func (r *wireReplayer) replay() (int, error) {
 	var err error
 	for pass := 0; pass < 64 && r.ch.queue.hasFiles(); pass++ {
 		var n int
-		n, err = r.ch.queue.drainAcked(r.sendRequest)
+		n, err = r.ch.queue.drainGuarded(r.guard, r.sendRequest)
 		total += n
 		if err != nil || r.ctx.Err() != nil {
 			break
@@ -353,13 +357,22 @@ func (r *wireReplayer) replay() (int, error) {
 	return total, err
 }
 
-func (r *wireReplayer) sendRequest(request []byte, units int) error {
+func (r *wireReplayer) sendRequest(name string, request []byte, units int) error {
 	if err := r.ctx.Err(); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(r.ctx, r.exportTimeout)
+	timeout := r.guard.attemptTimeout(name)
+	ctx, cancel := context.WithTimeout(r.ctx, timeout)
 	defer cancel()
-	return r.ch.exportDirect(ctx, request, units)
+	err := r.ch.exportDirect(ctx, request, units)
+	switch {
+	case err == nil || errors.Is(err, errBatchDiscarded):
+		r.guard.noteDone(name)
+	case r.ctx.Err() == nil && isReplayTimeout(ctx, err):
+		r.guard.noteTimeout(name, timeout)
+		return &replayTimeoutError{err: err}
+	}
+	return err
 }
 
 // ── Metrics ──────────────────────────────────────────────────────────

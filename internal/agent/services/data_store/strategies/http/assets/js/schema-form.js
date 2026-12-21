@@ -10,6 +10,7 @@
 (function (global) {
     'use strict';
 
+    // Catalogue group_labels (opts.groupLabels) take precedence over these fallbacks.
     const GROUP_LABELS = {
         connection: 'Connection', auth: 'Authentication', tls: 'TLS', collection: 'Collection',
         replication: 'Replication', detail: 'Detail metrics', identity: 'Identity', metrics: 'Metrics',
@@ -31,8 +32,15 @@
     }
     function clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
     function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
-    // Mirrors the server: a stored credential is kept only for the address
-    // it was saved with, so editing one of these fields asks for it again.
+    function ordered(params) {
+        return params.map((p, i) => ({ p, i }))
+            .sort((a, b) => ((a.p.order || 0) - (b.p.order || 0)) || (a.i - b.i))
+            .map(x => x.p.fields ? Object.assign({}, x.p, { fields: ordered(x.p.fields) }) : x.p);
+    }
+    // The schema's destination flag marks these fields; this pattern is the
+    // fallback for schemas that do not mark it, mirroring the server. A stored
+    // credential is kept only for the address it was saved with, so editing
+    // one of these fields asks for it again.
     const DESTINATION_KEY = /^(hosts?|hostnames?|urls?|uris?|endpoints?|address(es)?|addr|servers?|targets?|dsn|brokers|nodes|socket(_path)?|connection_string|.*_(url|uri|host|hosts|endpoint|address|addr|server|servers))$/i;
     function isStored(v) {
         return typeof v === 'string' && (v === '***' || v === '[REDACTED]' || v.startsWith('${secret:'));
@@ -65,7 +73,7 @@
             opts = opts || {};
             this.starter = opts.starter || null;
             this.sections = opts.sections || null;
-            this.params = opts.params || [];
+            this.params = ordered(opts.params || []);
             this.groupLabels = Object.assign({}, GROUP_LABELS, opts.groupLabels || {});
             this.hide = opts.hide || [];
             // secretName is the instance the server seals secrets under
@@ -220,7 +228,8 @@
             return !!(p.required || p.essential || (p.essential_when && p.essential_when.length && this._condHolds(p.essential_when)));
         }
         isHidden(p) {
-            return !!(p.essential_when && p.essential_when.length && !this._condHolds(p.essential_when));
+            return !!((p.essential_when && p.essential_when.length && !this._condHolds(p.essential_when)) ||
+                (Array.isArray(p.show_when) && p.show_when.length && !this._condHolds(p.show_when)));
         }
         _visible() {
             return this.params.filter(p => !this.hide.includes(p.key) && !p.file_only && !this.isHidden(p));
@@ -351,7 +360,8 @@
             this.onChange(this.values(), path);
         }
         _affectsConditions(path) {
-            return this.params.some(p => (p.essential_when || []).some(c => c.key === path));
+            return this.params.some(p => (p.essential_when || []).some(c => c.key === path) ||
+                (p.show_when || []).some(c => c.key === path));
         }
 
         _paramNode(p, path, inStarter) {
@@ -366,7 +376,8 @@
 
         _label(p, extra) {
             const lbl = el('span', 'lbl');
-            let h = esc(p.key);
+            let h = esc(p.label || p.key);
+            if (p.unit) h += ' <span class="opt">' + esc(p.unit) + '</span>';
             if (p.required) h += ' <span class="req">Required</span>';
             else if (p.default !== undefined && p.kind !== 'block' && p.kind !== 'bool') h += ' <span class="opt">default ' + esc(fmtScalar(p.default)) + '</span>';
             if (extra) h += extra;
@@ -481,12 +492,18 @@
             const inp = el('input', 'in');
             inp.type = p.secret ? 'password' : ((p.kind === 'int' || p.kind === 'float') ? 'number' : 'text');
             if (p.kind === 'float') inp.step = 'any';
+            if (typeof p.min === 'number') inp.min = String(p.min);
+            if (typeof p.max === 'number') inp.max = String(p.max);
+            if (p.pattern !== undefined && inp.type !== 'password') {
+                inp.pattern = p.pattern;
+                inp.title = 'Must match ' + p.pattern;
+            }
             if (p.kind === 'duration') inp.placeholder = (p.default !== undefined ? 'Default: ' + p.default : 'e.g. 30s') + ' (30s, 5m)';
             else inp.placeholder = p.example ? 'e.g. ' + p.example : (p.default !== undefined ? 'Default: ' + fmtScalar(p.default) : '');
             if (v !== undefined && v !== null) inp.value = String(v);
             inp.autocomplete = p.secret ? 'new-password' : 'off';
             const initialValue = v === undefined || v === null ? '' : String(v);
-            const isDestination = !p.secret && DESTINATION_KEY.test(p.key);
+            const isDestination = !p.secret && (p.destination === true || DESTINATION_KEY.test(p.key));
             inp.oninput = (e) => {
                 if (isDestination) {
                     self._moved = self._moved || {};
@@ -503,6 +520,9 @@
                 self.set(path, val);
                 self._changed(false, path);
             };
+            // Re-rendering on every keystroke would drop the focus: a field
+            // that shows or hides others redraws the form when it is left.
+            inp.onchange = () => { if (self._affectsConditions(path)) self._changed(true, path); };
             w.appendChild(inp);
             if (p.secret) {
                 const aff = el('div', 'aff');
@@ -528,7 +548,7 @@
             const b = el('div', 'blk field');
             b.dataset.path = path;
             const h = el('div', 'bh');
-            h.innerHTML = '<span class="t">' + esc(p.key) + (p.required ? ' <span class="req">Required</span>' : '') + '</span><span class="hint">' + esc(p.description || '') + '</span>';
+            h.innerHTML = '<span class="t">' + esc(p.label || p.key) + (p.required ? ' <span class="req">Required</span>' : '') + '</span><span class="hint">' + esc(p.description || '') + '</span>';
             b.appendChild(h);
             const g = el('div', 'fgrid');
             const plain = (p.fields || []).filter(f => !f.advanced);
@@ -557,7 +577,7 @@
             const self = this;
             const b = el('div', 'blk field');
             b.dataset.path = path;
-            b.innerHTML = '<div class="bh"><span class="t">' + esc(p.key) + (p.required ? ' <span class="req">Required</span>' : '') + '</span><span class="hint">' + esc(p.description || '') + '</span></div>';
+            b.innerHTML = '<div class="bh"><span class="t">' + esc(p.label || p.key) + (p.required ? ' <span class="req">Required</span>' : '') + '</span><span class="hint">' + esc(p.description || '') + '</span></div>';
             const rows = Array.isArray(this.get(path)) ? this.get(path) : [];
             if (hasNestedBlocks(p)) {
                 b.appendChild(el('p', 'hint', esc(rows.length) + ' ' + (rows.length === 1 ? 'entry' : 'entries') + '. Nested entries are edited in <b>Edit as YAML</b>; the form only counts them.'));
@@ -565,7 +585,7 @@
                 return b;
             }
             const t = el('table', 'rows');
-            t.innerHTML = '<thead><tr>' + (p.fields || []).map(f => '<th>' + esc(f.key) + (f.required ? ' <span class="req">Req</span>' : '') + '</th>').join('') + '<th></th></tr></thead>';
+            t.innerHTML = '<thead><tr>' + (p.fields || []).map(f => '<th>' + esc(f.label || f.key) + (f.required ? ' <span class="req">Req</span>' : '') + '</th>').join('') + '<th></th></tr></thead>';
             const tb = el('tbody');
             if (!rows.length) tb.innerHTML = '<tr><td colspan="' + ((p.fields || []).length + 1) + '" class="hint" style="padding:6px 4px">None.</td></tr>';
             rows.forEach((r, i) => {
@@ -619,6 +639,12 @@
             }
             const inp = el('input', 'in');
             inp.type = f.secret ? 'password' : ((f.kind === 'int' || f.kind === 'float') ? 'number' : 'text');
+            if (typeof f.min === 'number') inp.min = String(f.min);
+            if (typeof f.max === 'number') inp.max = String(f.max);
+            if (f.pattern !== undefined && inp.type !== 'password' && f.kind !== 'string_list') {
+                inp.pattern = f.pattern;
+                inp.title = 'Must match ' + f.pattern;
+            }
             inp.placeholder = f.description || f.key;
             if (f.kind === 'string_list') { inp.placeholder = (f.description || f.key) + ' (comma-separated)'; if (Array.isArray(cur)) inp.value = cur.join(', '); }
             else if (cur !== undefined && cur !== null) inp.value = isStored(cur) ? '' : String(cur);
@@ -905,6 +931,7 @@
     }
 
     SchemaForm.GROUP_LABELS = GROUP_LABELS;
+    SchemaForm.ordered = ordered;
     SchemaForm.esc = esc;
     SchemaForm.isStored = isStored;
     SchemaForm.titleCase = titleCase;
