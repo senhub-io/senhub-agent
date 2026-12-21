@@ -3,6 +3,7 @@
 package auto_update
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -29,24 +30,18 @@ func applyBinary(binary io.Reader, target string) error {
 		return fmt.Errorf("creating %s: %w", newPath, err)
 	}
 	if _, err := io.Copy(fp, binary); err != nil {
-		fp.Close()
-		os.Remove(newPath)
-		return fmt.Errorf("writing %s: %w", newPath, err)
+		return errors.Join(fmt.Errorf("writing %s: %w", newPath, err), fp.Close(), os.Remove(newPath))
 	}
 	if err := fp.Sync(); err != nil {
-		fp.Close()
-		os.Remove(newPath)
-		return fmt.Errorf("flushing %s: %w", newPath, err)
+		return errors.Join(fmt.Errorf("flushing %s: %w", newPath, err), fp.Close(), os.Remove(newPath))
 	}
 	// Windows will not rename a file that is still open.
 	if err := fp.Close(); err != nil {
-		os.Remove(newPath)
-		return fmt.Errorf("closing %s: %w", newPath, err)
+		return errors.Join(fmt.Errorf("closing %s: %w", newPath, err), os.Remove(newPath))
 	}
 
 	if err := selfupdate.CommitBinary(selfupdate.Options{TargetPath: target, TargetMode: mode}); err != nil {
-		os.Remove(newPath)
-		return err
+		return errors.Join(err, os.Remove(newPath))
 	}
 	return nil
 }
