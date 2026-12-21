@@ -359,7 +359,7 @@ The ZIP contains `senhub-agent`, already correctly named.
 sudo /opt/senhub/bin/senhub-agent install
 ```
 
-This creates and registers a hardened systemd service (`senhub-agent.service`) that runs the agent as a dedicated unprivileged system user (`senhub`, created during install if missing) with all Linux capabilities dropped — the same unit the `.deb`/`.rpm` packages ship. A UUID agent key is generated automatically and saved to the configuration file, and the configuration and log directories are handed to the `senhub` user.
+This creates and registers a hardened systemd service (`senhub-agent.service`) that runs the agent as a dedicated unprivileged system user (`senhub`, created during install if missing) with every Linux capability dropped except `CAP_NET_RAW`, which lets the ping probes (`icmp_check`, `ping_gateway`, `ping_webapp`) open raw ICMP sockets on a stock Debian or Ubuntu install. It is the same unit the `.deb` and `.rpm` packages ship. The agent empties its ambient capability set at start, so commands it launches (the `exec` probe, scripts) do not inherit it. A UUID agent key is generated automatically and saved to the configuration file, and the configuration and log directories are handed to the `senhub` user.
 
 `install` copies the binary to `/usr/local/bin/senhub-agent` and the service runs that copy; the one you extracted is no longer used, and you may delete `/opt/senhub/bin` once the install has succeeded. Every later command that touches the service, the secret store or the binary runs as root and calls the installed binary by its full path, `sudo /usr/local/bin/senhub-agent ...`. On RHEL, AlmaLinux and Rocky Linux, `sudo` leaves `/usr/local/bin` out of its search path, so `sudo senhub-agent status` answers "command not found" there while `sudo /usr/local/bin/senhub-agent status` works.
 
@@ -508,6 +508,8 @@ For the full edition, install `senhub-agent` instead. Updates then arrive with t
 #### The root update unit
 
 The `.deb` and `.rpm` packages ship a second, small systemd unit pair, `senhub-agent-update.path` and `senhub-agent-update.service`, enabled at install. The service itself runs as the unprivileged `senhub` user and cannot replace `/usr/bin/senhub-agent`. When a version has to be installed, either because a fleet server asked for it ([updates driven by the server](opamp.md#updates-driven-by-the-server-v2)) or because a new version failed to start and the agent must return to the previous one, the service only writes the wanted version, and nothing else, to `/var/lib/senhub-agent/update-request/request`. The path unit sees the file and starts the root service, which runs `senhub-agent update-apply`.
+
+A unit change that comes with a new version reaches a package install only through the package manager: the root update unit replaces the binary, not the unit file. A deb or rpm install that a fleet server brings to 0.7.4 from an earlier version therefore keeps the previous unit, without `CAP_NET_RAW`, and the ping probes say so in their error. Upgrade the package once (`apt install senhub-agent`, `dnf upgrade senhub-agent`). From 0.7.4 on, the root update unit also writes the unit changes a new version needs as a drop-in, `/etc/systemd/system/senhub-agent.service.d/10-senhub-agent.conf`, then reloads systemd; a file of yours in that directory that sorts later still wins.
 
 What the root service may do:
 
