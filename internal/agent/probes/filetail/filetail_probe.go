@@ -377,7 +377,7 @@ func (p *FileTailProbe) rescanLoop() {
 // the new file waits tens of seconds. Elsewhere the library sees renames
 // itself, and a second reader of rotation would race its reopen.
 var rotationCheckInterval = func() time.Duration {
-	if runtime.GOOS == "windows" {
+	if pollsByDefault(runtime.GOOS) {
 		return time.Second
 	}
 	return 0
@@ -564,7 +564,7 @@ func (p *FileTailProbe) startTail(file string) error {
 		// while its writer keeps it open: a log such as PRTG's, held open
 		// for the life of the service, was never read, without an error
 		// (#945). The size is polled there instead.
-		Poll: runtime.GOOS == "windows" || p.polling[file],
+		Poll: pollsByDefault(runtime.GOOS) || p.polling[file],
 	}
 	// Tailing from the end seeks to the size just measured rather than to
 	// the end at open time, so the offset recorded below is exactly where
