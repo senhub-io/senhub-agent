@@ -720,3 +720,39 @@ func TestSchedulingMetricsAreOneSeriesPerProbeInstance(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildAgentRecords_UpdateAvailableReflectsLastCheck(t *testing.T) {
+	agentstate.ResetUpdateAvailabilityForTest()
+	t.Cleanup(agentstate.ResetUpdateAvailabilityForTest)
+
+	find := func() (otelmapper.OtelRecord, bool) {
+		for _, r := range BuildAgentRecords(AgentMetricsSnapshot{StartTime: time.Now()}) {
+			if r.Name == "senhub.agent.update.available" {
+				return r, true
+			}
+		}
+		return otelmapper.OtelRecord{}, false
+	}
+
+	if r, ok := find(); ok {
+		t.Fatalf("update.available emitted before any check: %+v", r)
+	}
+
+	agentstate.SetUpdateAvailability("1.1.0", true)
+	r, ok := find()
+	if !ok {
+		t.Fatal("update.available absent after a check offering 1.1.0")
+	}
+	if r.Value != 1 || r.Attributes["version"] != "1.1.0" {
+		t.Fatalf("update.available = %v{version=%s}, want 1{version=1.1.0}", r.Value, r.Attributes["version"])
+	}
+
+	agentstate.SetUpdateAvailability("1.1.0", false)
+	r, ok = find()
+	if !ok {
+		t.Fatal("update.available absent after an up-to-date check")
+	}
+	if r.Value != 0 || r.Attributes["version"] != "1.1.0" {
+		t.Fatalf("update.available = %v{version=%s}, want 0{version=1.1.0}", r.Value, r.Attributes["version"])
+	}
+}

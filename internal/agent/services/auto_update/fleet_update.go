@@ -18,6 +18,7 @@ import (
 	"aead.dev/minisign"
 
 	"senhub-agent.go/internal/agent/cliArgs"
+	"senhub-agent.go/internal/agent/services/agentstate"
 )
 
 // Refusal codes of an update a server drives.
@@ -123,6 +124,12 @@ func (a *autoUpdate) updateForDirective(d Directive, registryUrl string) (bool, 
 	cmp, err := compareSemver(target, current)
 	if err != nil {
 		return refuse(StateFailed, target, ReasonInstall, fmt.Errorf("comparing %s with the running %s: %w", target, current, err))
+	}
+	switch {
+	case cmp > 0:
+		agentstate.SetUpdateAvailability(target, true)
+	case cmp == 0:
+		agentstate.SetUpdateAvailability(target, false)
 	}
 	if cmp == 0 || (cmp < 0 && !explicit) {
 		a.logger.Debug().Str("current_version", current).Str("target", target).Msg("No update required")

@@ -11,6 +11,7 @@ This release lets a fleet server see and act on each agent: when each probe last
 
 ## Updates and rollback
 
+- **An agent says when a newer version waits for it.** `senhub.agent.update.available` (Prometheus: `senhub_agent_update_available`) reads 1, with the offered version in `version`, when the release server offers a newer version than the one running, and 0 once the agent is up to date. On Linux the service never installs a version by itself, so a fleet left behind can be alerted on. The gauge follows the last update check and is absent while `auto_update` is off.
 - **A fleet pause on updates applies from startup.** The agent makes no update check until a pause set by a fleet server is restored, so an agent whose own configuration enables automatic updates waits for it after a restart too.
 - **A version that crashes at startup is rolled back, and the previous one starts.** After a root update on Linux, the update clears the unit's failed state before each restart, so systemd's start limit, reached by a crashing binary, no longer keeps the restored version from starting.
 - **A restart right after an update keeps the new version.** After a root update on Linux, the agent checks for 10 seconds that the service holds on the new binary. A `systemctl restart` by another tool during that window, into the same new binary, is accepted, as is a short stop. A service that stays down, or that comes back on another binary, is rolled back.

@@ -520,6 +520,22 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 		})
 	}
 
+	// Update availability — 1 when the release server offers a version
+	// newer than the running one. On Linux the daemon does not install
+	// itself: this is what tells an operator a host is waiting on a
+	// deploy. Absent until the first check completes (e.g. while
+	// auto_update is disabled).
+	if offered, newer, known := agentstate.GetUpdateAvailability(); known {
+		records = append(records, otelmapper.OtelRecord{
+			Name:        "senhub.agent.update.available",
+			Unit:        "{status}",
+			Type:        "gauge",
+			Attributes:  map[string]string{"version": offered},
+			Value:       map[bool]float64{true: 1, false: 0}[newer],
+			Description: "1 when the release server offers a version newer than the running one, 0 when the agent is up to date.",
+		})
+	}
+
 	// License rejection state — a configured licence the validator refused,
 	// labelled by reason (validation_failed, binding_mismatch,
 	// expired_no_grace). 1 means the agent is silently degraded to free tier

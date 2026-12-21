@@ -331,6 +331,9 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 	a.resolved = expectedVersion
 
 	currentVersionStr := cliArgs.Version
+	if expectedVersion != "" && expectedVersion == cliArgs.Version {
+		agentstate.SetUpdateAvailability(expectedVersion, false)
+	}
 	if expectedVersion == "" || expectedVersion == cliArgs.Version {
 		a.logger.Debug().Msg("No update required")
 		return false, nil
@@ -361,6 +364,7 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 			Str("current_version", currentVersionStr).
 			Str("expected_version", expectedVersion).
 			Msg("Auto-update skipped: expected version is not newer than current")
+		agentstate.SetUpdateAvailability(expectedVersion, false)
 		return false, nil
 	}
 	if downgrade {
@@ -368,6 +372,9 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 			Str("current_version", currentVersionStr).
 			Str("expected_version", expectedVersion).
 			Msg("Installing an older version on the operator's request")
+	}
+	if !downgrade {
+		agentstate.SetUpdateAvailability(expectedVersion, true)
 	}
 
 	a.logger.Info().
@@ -875,6 +882,7 @@ func (a *autoUpdate) checkForUpdateOnce() error {
 	enabled, expectedVersion := a.effectiveSettings()
 	if !enabled {
 		a.logger.Debug().Msg("Update check skipped: auto_update is disabled")
+		agentstate.ClearUpdateAvailability()
 		if CurrentDirective() != nil {
 			settleStatus(a.rollbackEnvFor("").stateDir)
 		}
