@@ -78,12 +78,62 @@ func TestServiceRestarter_StableDuringSettle(t *testing.T) {
 	}
 }
 
-func TestServiceRestarter_PIDChangesDuringSettle(t *testing.T) {
+func TestServiceRestarter_AdoptsANewPIDOnTheSameBinary(t *testing.T) {
+	r, _ := fakeRestarter([]string{"100", "200", "300"}, "/usr/local/bin/senhub-agent")
+	r.settle = 20 * time.Millisecond
+	if _, err := r.run(); err != nil {
+		t.Fatalf("a restart by another actor on the same binary must be adopted: %v", err)
+	}
+}
+
+func TestServiceRestarter_PIDChangesToAnotherBinaryDuringSettle(t *testing.T) {
 	r, _ := fakeRestarter([]string{"100", "200", "300"}, "/usr/local/bin/senhub-agent")
 	r.settle = time.Second
+	r.exePath = func(pid string) (string, error) {
+		if pid == "300" {
+			return "/usr/bin/something-else", nil
+		}
+		return "/usr/local/bin/senhub-agent", nil
+	}
+	_, err := r.run()
+	if err == nil || !strings.Contains(err.Error(), "instead of") {
+		t.Fatalf("a PID change to another binary must fail, got %v", err)
+	}
+}
+
+func TestServiceRestarter_SurvivesABriefStopDuringSettle(t *testing.T) {
+	r, _ := fakeRestarter([]string{"100", "200"}, "/usr/local/bin/senhub-agent")
+	r.settle = 30 * time.Millisecond
+	calls := 0
+	r.isActive = func() bool {
+		calls++
+		return calls != 3
+	}
+	if _, err := r.run(); err != nil {
+		t.Fatalf("a brief stop followed by an active service on the same binary must pass settle: %v", err)
+	}
+}
+
+func TestServiceRestarter_StaysStoppedDuringSettle(t *testing.T) {
+	r, _ := fakeRestarter([]string{"100", "200"}, "/usr/local/bin/senhub-agent")
+	r.settle = 20 * time.Millisecond
+	calls := 0
+	r.isActive = func() bool {
+		calls++
+		return calls <= 2
+	}
 	_, err := r.run()
 	if err == nil || !strings.Contains(err.Error(), "stopped within") {
-		t.Fatalf("a PID change during settle must fail with 'stopped within', got %v", err)
+		t.Fatalf("a service that stays inactive must fail with 'stopped within', got %v", err)
+	}
+}
+
+func TestServiceRestarter_TooManyPIDChangesDuringSettle(t *testing.T) {
+	r, _ := fakeRestarter([]string{"100", "200", "300", "400", "500", "600"}, "/usr/local/bin/senhub-agent")
+	r.settle = time.Second
+	_, err := r.run()
+	if err == nil || !strings.Contains(err.Error(), "restarted") {
+		t.Fatalf("more than %d PID changes must fail, got %v", maxPIDAdoptions, err)
 	}
 }
 
@@ -98,5 +148,21 @@ func TestServiceRestarter_StartsAStoppedServiceWhenAsked(t *testing.T) {
 	line, err := r.run()
 	if err != nil || *restarts != 1 || !strings.Contains(line, "0.6.1") {
 		t.Fatalf("a stopped service must be started when asked, got %q, %v, %d restarts", line, err, *restarts)
+	}
+}
+
+func TestServiceRestarter_RetriesAPIDThatVanishesBeforeItsBinaryIsRead(t *testing.T) {
+	r, _ := fakeRestarter([]string{"100", "200", "300"}, "/usr/local/bin/senhub-agent")
+	r.settle = 20 * time.Millisecond
+	reads := 0
+	r.exePath = func(pid string) (string, error) {
+		reads++
+		if reads == 2 {
+			return "", errors.New("no such process")
+		}
+		return "/usr/local/bin/senhub-agent", nil
+	}
+	if _, err := r.run(); err != nil {
+		t.Fatalf("a PID that vanishes before its binary is read must be probed again, got %v", err)
 	}
 }

@@ -59,3 +59,27 @@ func TestPruneExportActivityForgetsDeletedOutputs(t *testing.T) {
 		t.Error("a configured output keeps its activity")
 	}
 }
+
+func TestGetExportSuccesses_SplitsSignalAndSkipsZero(t *testing.T) {
+	ResetExportActivityForTest()
+	t.Cleanup(ResetExportActivityForTest)
+
+	RecordExportSuccess("otlp")
+	RecordExportSuccess("otlp")
+	RecordExportSuccess("otlp/logs")
+	RecordExportFailure("zabbix", "transport")
+
+	got := GetExportSuccesses()
+	want := []ExportSuccess{
+		{Strategy: "otlp", Count: 2},
+		{Strategy: "otlp", Signal: "logs", Count: 1},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d rows, want %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("row %d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}

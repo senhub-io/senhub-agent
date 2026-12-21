@@ -62,7 +62,7 @@ The agent publishes its catalogue of probe types and parameters. The server can 
 
 ## Auto-update pause (v2)
 
-`auto_update: paused` from the server suspends the agent's hourly update check. Withdrawing the overlay, disabling OpAMP, or stopping the service resumes it. The pause is kept across a restart while the stored overlay verifies. `senhub-agent status` shows it (`Paused by an extension`, and `agent.update.paused` in `--json`), and the self-metric `senhub.agent.update.paused` is 1 while it lasts.
+`auto_update: paused` from the server suspends the agent's hourly update check. Withdrawing the overlay, disabling OpAMP, or stopping the service resumes it. The pause is kept across a restart while the stored overlay verifies, and it holds from the first update check after that restart: the agent makes no check until the pause is restored. `senhub-agent status` shows it (`Paused by an extension`, and `agent.update.paused` in `--json`), and the self-metric `senhub.agent.update.paused` is 1 while it lasts.
 
 ## Updates driven by the server (v2)
 
@@ -222,7 +222,36 @@ The agent reports one health component per probe, `probe:<name>`, and one per ou
 | `failed` | no | The probe runs but its last collection failed; `last_error` gives the error. |
 | `retrying` | no | The probe could not start and the agent retries it; `last_error` gives the reason. |
 
+Each component also carries the time of its last success, as a child entry:
+
+- under `probe:<name>`, `last_collection` is the last time the probe delivered points, with the status `collected`, or `received` for a probe whose data arrives as events rather than by polling;
+- under `output:<name>`, `last_sent` is the last time the output delivered a batch. It appears once the output has delivered one, and is counted by `senhub.agent.export.sent`.
+
+When only these times change, the agent sends its health at most every five minutes, so a fleet of agents adds one message per agent every five minutes, not one per collection.
+
 A target that is down does not make the probe unhealthy: the agent still runs it and reports the outage as data (`up = 0`, `senhub.probe.check.result`). `target_down` comes from probes that publish `senhub.probe.check.result`: active checks, databases, brokers and application probes. An output is `running`, `degraded` while its exports fail, or `failed` when it could not start.
+
+## Restart requested by the server
+
+The agent announces `AcceptsRestartCommand`. When a server sends the restart command, the agent stops as a service stop would and exits, and the service manager starts it again: systemd through the unit's `Restart=always` on Linux, the service recovery action on Windows, which the agent sets at every start. The server sees the success when the agent reconnects with a new start time.
+
+The agent refuses the command, and keeps running, when:
+
+- it started less than five minutes ago: the command carries no signature, so this bounds how often a server can restart it;
+- nothing would start it again: it runs in a terminal, in a container without systemd, or as a Windows service without a restart recovery action;
+- the command came on a connection that has since ended (it is then ignored, not refused).
+
+A refusal is reported in the health, as a component `command:restart` with `healthy: false`, the status `refused` and the reason in `last_error`, until the next command. It is also logged at WARN.
+
+## Diagnostics report
+
+A server can ask for a diagnostics report through the custom capability `io.senhub.diagnostics/v1`. It needs no licence beyond the one OpAMP requires. The report has six sections: `health`, `status`, `doctor`, `runtime`, `effective_config` and `log_tail`, the end of the agent's log (200 lines by default, with an optional minimum level). The server may ask for some of them only.
+
+- Secrets are masked in every section.
+- A section that cannot be read is listed in `refused` with its reason, and the others are still sent.
+- The report is built in at most 20 seconds and kept under 256 KiB. When it is larger, sections are left out in this order: `log_tail`, `effective_config`, `runtime`, `doctor`, `status`, `health` last, and the report is marked `truncated`.
+- Requests closer than ten seconds apart are refused (`rate_limited`); a repeated `request_id` returns the report already built.
+- On Windows, `log_tail` reads the agent's log file only, not the event log.
 
 ## State and persistence
 

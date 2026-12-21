@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -380,5 +381,34 @@ func TestStart_RolledBackExitsBeforeStartingServices(t *testing.T) {
 	}
 	if cleaned || guard.confirmed {
 		t.Error("services must not start after a rollback")
+	}
+}
+
+type stubExtension struct{}
+
+func (stubExtension) GetName() string                { return "OpAMP" }
+func (stubExtension) Start(context.Context) error    { return nil }
+func (stubExtension) Shutdown(context.Context) error { return nil }
+
+// TestExtensionsStartBeforeTheUpdater pins the order the supervisor starts
+// services in: the OpAMP extension restores a stored Fleet pause in its
+// Start, and the updater checks as soon as it starts, so the extension must
+// come first or the first check after a restart ignores the pause.
+func TestExtensionsStartBeforeTheUpdater(t *testing.T) {
+	a := agent{
+		logger:     noopLogger(),
+		store:      stubStore{},
+		sensors:    stubSensor{},
+		updater:    stubUpdater{},
+		extensions: []Service{stubExtension{}},
+	}
+
+	names := []string{}
+	for _, svc := range a.services() {
+		names = append(names, svc.GetName())
+	}
+	ext, upd := slices.Index(names, "OpAMP"), slices.Index(names, "AutoUpdate")
+	if ext < 0 || upd < 0 || ext > upd {
+		t.Errorf("service order is %v, want the extension before AutoUpdate", names)
 	}
 }

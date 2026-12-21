@@ -235,6 +235,26 @@ func TestCollectHealth(t *testing.T) {
 	}
 }
 
+func TestCollectHealth_CarriesLastCycleAndEventDriven(t *testing.T) {
+	t.Cleanup(func() { agentstate.SetActiveProbes(nil) })
+
+	polled := configuration.ProbeConfig{Name: "polled-lc", Type: "cpu"}
+	listener := configuration.ProbeConfig{Name: "listener-lc", Type: "syslog"}
+	agentstate.SetActiveProbes([]string{polled.ID(), listener.ID()})
+	agentstate.MarkProbeEventDriven(listener.ID())
+	before := time.Now()
+	agentstate.RecordProbeCycle(polled.ID(), 3)
+
+	h := CollectHealth(configuration.ConfigurationData{Probes: []configuration.ProbeConfig{polled, listener}}, before)
+
+	if p := h.Probes[0]; p.EventDriven || p.LastCycle.Before(before) {
+		t.Errorf("polled probe = %+v, want a LastCycle at or after %v and EventDriven false", p, before)
+	}
+	if p := h.Probes[1]; !p.EventDriven || !p.LastCycle.IsZero() {
+		t.Errorf("listener probe = %+v, want EventDriven and no LastCycle yet", p)
+	}
+}
+
 func TestEdition(t *testing.T) {
 	if len(license.KnownPaidProbes()) == 0 {
 		t.Skip("no paid probes in the catalogue")
@@ -360,5 +380,20 @@ func TestHostUpdateDirectiveAndStatus(t *testing.T) {
 	st := h.UpdateStatus()
 	if st.State == "" || st.InstallKind == "" {
 		t.Errorf("status = %+v, want a state and an install kind before the updater starts", st)
+	}
+}
+
+func TestLatestExportSuccess_TakesTheNewest(t *testing.T) {
+	base := time.Now()
+	activities := map[string]agentstate.ExportActivity{
+		"otlp":      {LastSuccess: base.Add(-2 * time.Hour)},
+		"otlp/logs": {LastSuccess: base},
+		"otlp/k8s":  {},
+	}
+	if got := latestExportSuccess(activities); !got.Equal(base) {
+		t.Errorf("got %v, want %v", got, base)
+	}
+	if got := latestExportSuccess(map[string]agentstate.ExportActivity{}); !got.IsZero() {
+		t.Errorf("empty map: got %v, want zero time", got)
 	}
 }

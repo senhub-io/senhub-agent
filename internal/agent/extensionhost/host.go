@@ -13,8 +13,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rs/zerolog"
+	"senhub-agent.go/internal/agent/diagsource"
 	"senhub-agent.go/internal/agent/lifecycle"
 	"senhub-agent.go/internal/agent/probes"
+	"senhub-agent.go/internal/agent/selfrestart"
 	"senhub-agent.go/internal/agent/services/agentstate"
 	"senhub-agent.go/internal/agent/services/auto_update"
 	"senhub-agent.go/internal/agent/services/common"
@@ -315,6 +318,7 @@ func CollectHealth(cfg configuration.ConfigurationData, start time.Time) extensi
 			TargetError: rs.TargetError,
 			StartedAt:   rs.StartedAt,
 			LastCycle:   rs.LastCycle,
+			EventDriven: rs.EventDriven,
 		}
 		if ph.Enabled && ph.Health == "failed" {
 			health.Healthy = false
@@ -334,7 +338,9 @@ func CollectHealth(cfg configuration.ConfigurationData, start time.Time) extensi
 			oh.Failing = true
 			health.Healthy = false
 		}
-		oh.LastError = latestExportError(agentstate.GetExportActivities(sc.Name))
+		activities := agentstate.GetExportActivities(sc.Name)
+		oh.LastError = latestExportError(activities)
+		oh.LastSent = latestExportSuccess(activities)
 		health.Outputs = append(health.Outputs, oh)
 	}
 	return health
@@ -350,6 +356,16 @@ func latestExportError(activities map[string]agentstate.ExportActivity) string {
 		}
 	}
 	return lastError
+}
+
+func latestExportSuccess(activities map[string]agentstate.ExportActivity) time.Time {
+	var latest time.Time
+	for _, activity := range activities {
+		if activity.LastSuccess.After(latest) {
+			latest = activity.LastSuccess
+		}
+	}
+	return latest
 }
 
 // Edition names the build: "enterprise" when it carries a probe of the
@@ -513,4 +529,40 @@ func (h *host) ApplyRevocations(token string) error {
 		return fmt.Errorf("reload configuration: %w", err)
 	}
 	return nil
+}
+
+func (h *host) Restart(reason string) error {
+	if h.log != nil {
+		h.log.Warn().Str("reason", reason).Msg("Restart requested by an extension")
+	}
+	if err := selfrestart.Request(reason); err != nil {
+		if h.log != nil {
+			h.log.Info().Err(err).Msg("Restart refused")
+		}
+		return err
+	}
+	return nil
+}
+
+func (h *host) DoctorReport() ([]byte, error) { return diagsource.Doctor() }
+
+func (h *host) StatusReport() ([]byte, error) { return diagsource.Status() }
+
+var logTailLevels = map[string]zerolog.Level{
+	"debug": zerolog.DebugLevel,
+	"info":  zerolog.InfoLevel,
+	"warn":  zerolog.WarnLevel,
+	"error": zerolog.ErrorLevel,
+}
+
+func (h *host) LogTail(lines int, minLevel string) ([]string, error) {
+	min, ok := logTailLevels[minLevel]
+	if !ok {
+		return nil, fmt.Errorf("unknown log level %q", minLevel)
+	}
+	path, jsonFormat, ok := logger.ActiveLogFile()
+	if !ok {
+		return nil, extension.ErrUnavailable
+	}
+	return logger.TailFile(path, jsonFormat, lines, min)
 }

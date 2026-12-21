@@ -46,3 +46,15 @@ func TestRootServiceRestarterNeverUsesAProcessProvidedPath(t *testing.T) {
 		t.Fatal("the planted script ran")
 	}
 }
+
+// Only the root update unit clears the failed state: its fresh binary can
+// crash at startup and trip systemd's start limit, which would refuse the
+// restart of the restored binary.
+func TestRootServiceRestarterClearsTheFailedState(t *testing.T) {
+	if newRootServiceRestarter(true, "/x").resetFailed == nil {
+		t.Fatal("the root restarter must clear the failed state before restarting")
+	}
+	if newServiceRestarter(true, func(string) (string, error) { return "", nil }).resetFailed != nil {
+		t.Fatal("the non-root restarter must not clear the failed state")
+	}
+}

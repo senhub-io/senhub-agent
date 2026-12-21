@@ -18,6 +18,7 @@ import (
 
 	"senhub-agent.go/internal/agent/capability"
 	"senhub-agent.go/internal/agent/cliArgs"
+	"senhub-agent.go/internal/agent/selfrestart"
 	agentLogger "senhub-agent.go/internal/agent/services/logger"
 	"senhub-agent.go/internal/cliexit"
 )
@@ -526,9 +527,13 @@ func runAgent(args *cliArgs.ParsedArgs) {
 		os.Exit(cliexit.Failure)
 	}
 
+	restart := restartAgentProcess(prg, appLogger)
+	installDiagnosticSources(s, args, appLogger)
+
 	// Interactive mode (run command or direct execution)
 	if service.Interactive() {
 		appLogger.Info().Msg("Running in interactive mode")
+		selfrestart.Install(supervisedLinux, restart)
 
 		// Start agent directly
 		if err := prg.Start(s); err != nil {
@@ -559,7 +564,12 @@ func runAgent(args *cliArgs.ParsedArgs) {
 	// The agent runs as LocalSystem and can repair a recovery policy left
 	// behind by the MSI or an older installer: without the non-crash flag
 	// the SCM does not restart a clean exit with an error code.
-	ensureServiceRecovery(appLogger)
+	recoveryOK := ensureServiceRecovery(appLogger)
+	if runtime.GOOS == "windows" {
+		selfrestart.Install(supervisedWindowsService(recoveryOK), restart)
+	} else {
+		selfrestart.Install(supervisedLinux, restart)
+	}
 
 	if err := svcLogger.Info("Starting service"); err != nil {
 		appLogger.Warn().Err(err).Msg("Failed to log service start message")

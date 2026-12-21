@@ -19,6 +19,7 @@ import (
 	"aead.dev/minisign"
 
 	"senhub-agent.go/internal/agent/cliArgs"
+	"senhub-agent.go/internal/agent/services/agentstate"
 	"senhub-agent.go/internal/agent/services/configuration"
 )
 
@@ -1063,5 +1064,35 @@ func TestFleetUpdate_RetryIsUsedOncePerRevision(t *testing.T) {
 	}
 	if got := len(f.downloads()); got != 2 {
 		t.Fatalf("retry false: %d attempts, want none more", got)
+	}
+}
+
+func TestFleetUpdate_RecordsUpdateAvailability(t *testing.T) {
+	cases := []struct {
+		running   string
+		wantNewer bool
+	}{
+		{"0.7.1", true},
+		{"0.7.2", false},
+	}
+	for _, c := range cases {
+		t.Run(c.running, func(t *testing.T) {
+			cleanUpdateState(t)
+			agentstate.ResetUpdateAvailabilityForTest()
+			t.Cleanup(agentstate.ResetUpdateAvailabilityForTest)
+			withRunningVersion(t, c.running)
+			withInstallKind(t, KindZip)
+			f := newRegistryFake(t)
+			f.useOwnKey(t, list("0.7.2", "0.7.1"), nil)
+			u := f.updater(t, "windows", false)
+
+			if _, err := u.updateForDirective(Directive{Auto: true}, f.srv.URL); err != nil {
+				t.Fatalf("updateForDirective: %v", err)
+			}
+			offered, newer, known := agentstate.GetUpdateAvailability()
+			if !known || offered != "0.7.2" || newer != c.wantNewer {
+				t.Errorf("availability = (%q, %v, %v), want (\"0.7.2\", %v, true)", offered, newer, known, c.wantNewer)
+			}
+		})
 	}
 }

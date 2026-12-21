@@ -37,6 +37,10 @@ var (
 	DEFAULT_UPDATE_CHECK_INTERVAL   = 1 * time.Hour
 )
 
+// msiManaged is the seam over isMsiManaged() so tests can exercise the
+// MSI-managed branches on any platform.
+var msiManaged = isMsiManaged
+
 // ConfigSource defines interface for auto-update configuration access
 // This allows auto-update to work with both local and remote configurations
 type ConfigSource interface {
@@ -111,6 +115,7 @@ type autoUpdate struct {
 	// concurrent Update() cycles (onConfigChange + the periodic scheduler), so
 	// it is atomic and reset at the top of each Update.
 	msiUpgradeLaunched atomic.Bool
+	stopRequested      atomic.Bool // a clean SCM stop is in flight; see checkForUpdateOnce
 	// betaMsiWarned records that we already warned that an opted-in beta cannot
 	// be delivered as an MSI, so the warning is emitted once, not every cycle.
 	betaMsiWarned atomic.Bool
@@ -135,11 +140,20 @@ type autoUpdate struct {
 	// launch is used); injected by tests to assert applyMsiUpdate orchestration
 	// without spawning a process.
 	launchInstaller func(msiPath, logPath string) error
-	// lastMsiAttempt records the last version handed to msiexec and the log it
-	// wrote to. msiexec is detached and fire-and-forget, so a failed install is
-	// otherwise invisible: if a later cycle still wants that same version, the
+	// launchRollback runs the staged MSI of a rollback to the previous
+	// version. Nil in production; injected by tests.
+	launchRollback func(msiPath, logPath string) error
+	// readMsiVersion replaces the msi.dll ProductVersion reader in tests.
+	readMsiVersion func(path string) (string, error)
+	// lastMsiAttempt records the last version handed to msiexec, the log it
+	// wrote to and when it was launched. msiexec is detached and
+	// fire-and-forget, so a failed install is otherwise invisible: if a later
+	// cycle still wants that same version past the apply grace period, the
 	// install did not take — surface it instead of silently re-staging (m8).
 	lastMsiAttempt atomic.Pointer[msiAttempt]
+	// now replaces time.Now for the MSI attempt grace period and rollback
+	// records; nil means time.Now. Set by tests.
+	now func() time.Time
 	// enabled remembers auto_update.enabled so a change made while the
 	// agent runs is logged once.
 	enabled enabledState
@@ -162,6 +176,7 @@ type autoUpdate struct {
 type msiAttempt struct {
 	version string
 	logPath string
+	at      time.Time
 }
 
 func NewAutoUpdate(config AutoUpdateConfig) AutoUpdate {
@@ -172,7 +187,7 @@ func NewAutoUpdate(config AutoUpdateConfig) AutoUpdate {
 		httpretry.WithMaxRetryCount(3),
 	)
 
-	return &autoUpdate{
+	au := &autoUpdate{
 		configSource: config.ConfigSource,
 		logger:       moduleLogger,
 		httpClient:   httpClient,
@@ -181,8 +196,15 @@ func NewAutoUpdate(config AutoUpdateConfig) AutoUpdate {
 		operatorDriven: config.OperatorDriven,
 		includeBeta:    config.IncludeBeta,
 	}
+	// The daemon's boot guard rolls a failed MSI update back by launching the
+	// previous MSI; register the launcher the rollback env will pick up. The
+	// operator-driven update CLI runs outside the service lifecycle and never
+	// registers one.
+	if !config.OperatorDriven && msiManaged() {
+		registerMsiRollback(au.launchMsiRollback)
+	}
+	return au
 }
-
 func (a *autoUpdate) GetName() string {
 	return "AutoUpdate"
 }
@@ -309,6 +331,9 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 	a.resolved = expectedVersion
 
 	currentVersionStr := cliArgs.Version
+	if expectedVersion != "" && expectedVersion == cliArgs.Version {
+		agentstate.SetUpdateAvailability(expectedVersion, false)
+	}
 	if expectedVersion == "" || expectedVersion == cliArgs.Version {
 		a.logger.Debug().Msg("No update required")
 		return false, nil
@@ -322,7 +347,7 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 	// honoured; a version the operator names on the command line is
 	// installed even when older, except on an MSI install.
 	operatorExplicit := a.operatorDriven && IsExactVersion(expectedVersionStr)
-	proceed, downgrade, err := decideUpdate(currentVersionStr, expectedVersion, operatorExplicit, isMsiManaged())
+	proceed, downgrade, err := decideUpdate(currentVersionStr, expectedVersion, operatorExplicit, msiManaged())
 	if err != nil {
 		if operatorExplicit {
 			return false, err
@@ -339,6 +364,7 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 			Str("current_version", currentVersionStr).
 			Str("expected_version", expectedVersion).
 			Msg("Auto-update skipped: expected version is not newer than current")
+		agentstate.SetUpdateAvailability(expectedVersion, false)
 		return false, nil
 	}
 	if downgrade {
@@ -347,18 +373,37 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 			Str("expected_version", expectedVersion).
 			Msg("Installing an older version on the operator's request")
 	}
+	if !downgrade {
+		agentstate.SetUpdateAvailability(expectedVersion, true)
+	}
 
 	a.logger.Info().
 		Str("current_version", currentVersionStr).
 		Str("expected_version", expectedVersion).
 		Msg("Update required")
 
+	// The operator naming a version on the command line keeps the last word;
+	// the periodic check does not retry a version that failed to boot — or
+	// whose MSI never applied — until a newer one is released. Checked before
+	// the MSI branch so it covers both delivery paths.
+	if !a.operatorDriven {
+		if skip, rec := a.rollbackEnvFor("").skipsVersion(expectedVersion); skip {
+			if a.rollbackSkipWarned.CompareAndSwap(false, true) {
+				a.logger.Warn().
+					Str("skipped_version", expectedVersion).
+					Str("failed_version", rec.FailedVersion).
+					Msg("Auto-update skipped: that version failed to start after an earlier update and was rolled back; waiting for a newer release")
+			}
+			return false, nil
+		}
+	}
+
 	// MSI-managed installs update by applying a new signed MSI rather than
 	// self-replacing the binary, so Windows Installer tracking (repair,
 	// upgrade, ARP version) stays coherent. Gated on isMsiManaged(), which is
 	// only true on an MSI install — a ZIP/script install keeps the binary path
 	// below unchanged.
-	if isMsiManaged() {
+	if msiManaged() {
 		// The MSI build matrix does not (and cannot: ProductVersion carries no
 		// pre-release suffix) publish beta MSIs. On an include_beta MSI host,
 		// 'latest' can resolve to a beta whose MSI is never built — downloading
@@ -377,16 +422,20 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 		}
 
 		// If a previous cycle already launched an MSI for this exact version and
-		// we are still here wanting it, the install did not apply (1618, a
-		// policy block, a service-stop timeout...). msiexec restarts the service
-		// on success, so a surviving process on the same version is the failure
-		// signal — surface it loudly (m8).
-		if prev := a.lastMsiAttempt.Load(); prev != nil && prev.version == expectedVersion {
-			agentstate.IncrementUpdateRejected("msi_install_unconfirmed")
-			a.logger.Error().
+		// we are still here wanting it past the apply grace period, the install
+		// did not apply (1618, a policy block, a service-stop timeout...):
+		// msiexec restarts the service on success, so a surviving process on the
+		// same version is the failure signal. Mark it so neither path retries
+		// (m8). Within the grace period msiexec may still be running: wait.
+		if prev := a.lastMsiAttempt.Load(); prev != nil && canonicalVersion(prev.version) == canonicalVersion(expectedVersion) {
+			if a.msiAttemptFailed(expectedVersion) {
+				a.markMsiInstallFailed(expectedVersion, prev.logPath)
+				return false, nil
+			}
+			a.logger.Debug().
 				Str("version", expectedVersion).
-				Str("msiexec_log", prev.logPath).
-				Msg("Previous MSI-managed upgrade did not apply; inspect the msiexec log before retrying")
+				Msg("Previous MSI launch for this version is still within its apply grace period; not relaunching")
+			return false, nil
 		}
 
 		msiURL, err := a.GetMsiUrl(registry, expectedVersion)
@@ -395,7 +444,7 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 			return false, err
 		}
 		a.logger.Info().Str("msi_url", msiURL).Msg("Applying MSI-managed update")
-		if err := a.applyMsiUpdate(msiURL, expectedVersion); err != nil {
+		if err := a.msiInstaller()(msiURL, expectedVersion); err != nil {
 			a.logger.Error().Err(err).Msg("Failed to apply MSI update")
 			return false, err
 		}
@@ -410,19 +459,7 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 		return false, err
 	}
 
-	// An operator naming a version on the command line keeps the last word; the
-	// periodic check does not retry a version that failed to boot until a newer
-	// one is released.
 	if !a.operatorDriven {
-		if skip, rec := a.rollbackEnvFor("").skipsVersion(expectedVersion); skip {
-			if a.rollbackSkipWarned.CompareAndSwap(false, true) {
-				a.logger.Warn().
-					Str("skipped_version", expectedVersion).
-					Str("failed_version", rec.FailedVersion).
-					Msg("Auto-update skipped: that version failed to start after an earlier update and was rolled back; waiting for a newer release")
-			}
-			return false, nil
-		}
 		// The binary on disk may already be this version, written by an
 		// "update --no-restart" the service has not restarted into yet;
 		// applying it again would keep it as the "previous" binary.
@@ -833,6 +870,11 @@ func (a *autoUpdate) updateLock() (func(), error) {
 }
 
 func (a *autoUpdate) checkForUpdateOnce() error {
+	// A clean stop was already requested: the current version is still the old
+	// one on disk, so a new check would redo the update during the shutdown.
+	if a.stopRequested.Load() {
+		return nil
+	}
 	// auto_update.enabled can be turned off while the agent runs: the
 	// updater started with it on keeps its scheduler, so every check reads
 	// the setting in force.
@@ -840,6 +882,7 @@ func (a *autoUpdate) checkForUpdateOnce() error {
 	enabled, expectedVersion := a.effectiveSettings()
 	if !enabled {
 		a.logger.Debug().Msg("Update check skipped: auto_update is disabled")
+		agentstate.ClearUpdateAvailability()
 		if CurrentDirective() != nil {
 			settleStatus(a.rollbackEnvFor("").stateDir)
 		}
@@ -882,11 +925,26 @@ func (a *autoUpdate) checkForUpdateOnce() error {
 	}
 
 	if updateApplied && !a.msiUpgradeLaunched.Load() {
-		// Binary self-replace path: the new binary is already on disk, so exit
-		// to let the service manager restart into it. The MSI path is handled by
+		// Binary self-replace path: the new binary is already on disk. A clean
+		// SCM stop, restarted by the update watcher, keeps the update from
+		// reading as a crash (ent#1095); otherwise exit and let the service
+		// manager's recovery restart into it. The MSI path is handled by
 		// msiexec (it stops and restarts the service), so we must NOT self-exit
 		// there — doing so would race the installer.
-		a.startFailedStartWatcher(a.resolved)
+		watcherStarted := false
+		if serviceSelfStoppable() && a.startFailedStartWatcher(a.resolved, true) {
+			watcherStarted = true
+			err := requestServiceStop()
+			if err == nil {
+				a.stopRequested.Store(true)
+				a.logger.Info().Msg("Stopping the service to apply the update; the update watcher starts it on the new binary")
+				return nil
+			}
+			a.logger.Warn().Err(err).Msg("Could not request a clean service stop; exiting instead")
+		}
+		if !watcherStarted {
+			a.startFailedStartWatcher(a.resolved, false)
+		}
 		a.logger.Info().Msg("Exiting to apply update")
 		os.Exit(0)
 	}

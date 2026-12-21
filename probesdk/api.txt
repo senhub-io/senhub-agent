@@ -212,6 +212,7 @@ alias EntitySwitches = senhub-agent.go/internal/agent/services/extension.EntityS
   field Enabled bool
   field Neighbors bool
 var ErrFleetSecretNotFound error
+var ErrUnavailable error
 alias Extension = senhub-agent.go/internal/agent/services/extension.Extension
   field Check func(block map[string]any, present bool) []senhub-agent.go/internal/agent/services/extension.CheckLine
   field ConfigBlock string
@@ -236,21 +237,25 @@ alias Host = senhub-agent.go/internal/agent/services/extension.Host
   imethod ApplyRevocations(token string) error
   imethod Authorized(feature string) bool
   imethod ConfigBlock(name string) (map[string]any, bool)
+  imethod DoctorReport() ([]byte, error)
   imethod EffectiveConfig() ([]senhub-agent.go/internal/agent/services/extension.ConfigFile, error)
   imethod FleetSecrets() (senhub-agent.go/internal/agent/services/extension.FleetSecretStore, error)
   imethod Health() senhub-agent.go/internal/agent/services/extension.Health
   imethod HostAttributes() (map[string]string, error)
   imethod Identity() senhub-agent.go/internal/agent/services/extension.Identity
+  imethod LogTail(lines int, minLevel string) ([]string, error)
   imethod Logger() *senhub-agent.go/internal/agent/services/logger.Logger
   imethod OnConfigChange(fn func())
   imethod OnUpdateStatusChange(fn func())
   imethod ProbeCatalog() []senhub-agent.go/internal/agent/services/extension.CatalogProbe
   imethod PublishStatus(status map[string]any)
   imethod ReloadConfig() error
+  imethod Restart(reason string) error
   imethod SetAutoUpdatePaused(paused bool)
   imethod SetLogLevel(level string) error
   imethod SetUpdateDirective(d *senhub-agent.go/internal/agent/services/extension.UpdateDirective)
   imethod StateDir() string
+  imethod StatusReport() ([]byte, error)
   imethod UpdateStatus() senhub-agent.go/internal/agent/services/extension.UpdateStatus
 alias Identity = senhub-agent.go/internal/agent/services/extension.Identity
   field Edition string
@@ -280,6 +285,7 @@ alias OutputHealth = senhub-agent.go/internal/agent/services/extension.OutputHea
   field FailureDetail string
   field FailureReason string
   field LastError string
+  field LastSent time.Time
   field Name string
 alias OverlayProbe = senhub-agent.go/internal/agent/services/extension.OverlayProbe
   field DisabledLocally bool
@@ -300,6 +306,7 @@ alias OverlayTarget = senhub-agent.go/internal/agent/services/extension.OverlayT
   imethod SetProbeInterval(name string, seconds int) bool
 alias ProbeHealth = senhub-agent.go/internal/agent/services/extension.ProbeHealth
   field Enabled bool
+  field EventDriven bool
   field Health string
   field LastCycle time.Time
   field LastError string
@@ -719,21 +726,25 @@ type senhub-agent.go/internal/agent/services/extension.Host interface
   imethod ApplyRevocations(token string) error
   imethod Authorized(feature string) bool
   imethod ConfigBlock(name string) (map[string]any, bool)
+  imethod DoctorReport() ([]byte, error)
   imethod EffectiveConfig() ([]senhub-agent.go/internal/agent/services/extension.ConfigFile, error)
   imethod FleetSecrets() (senhub-agent.go/internal/agent/services/extension.FleetSecretStore, error)
   imethod Health() senhub-agent.go/internal/agent/services/extension.Health
   imethod HostAttributes() (map[string]string, error)
   imethod Identity() senhub-agent.go/internal/agent/services/extension.Identity
+  imethod LogTail(lines int, minLevel string) ([]string, error)
   imethod Logger() *senhub-agent.go/internal/agent/services/logger.Logger
   imethod OnConfigChange(fn func())
   imethod OnUpdateStatusChange(fn func())
   imethod ProbeCatalog() []senhub-agent.go/internal/agent/services/extension.CatalogProbe
   imethod PublishStatus(status map[string]any)
   imethod ReloadConfig() error
+  imethod Restart(reason string) error
   imethod SetAutoUpdatePaused(paused bool)
   imethod SetLogLevel(level string) error
   imethod SetUpdateDirective(d *senhub-agent.go/internal/agent/services/extension.UpdateDirective)
   imethod StateDir() string
+  imethod StatusReport() ([]byte, error)
   imethod UpdateStatus() senhub-agent.go/internal/agent/services/extension.UpdateStatus
 type senhub-agent.go/internal/agent/services/extension.Identity struct
   field Edition string
@@ -751,6 +762,7 @@ type senhub-agent.go/internal/agent/services/extension.OutputHealth struct
   field FailureDetail string
   field FailureReason string
   field LastError string
+  field LastSent time.Time
   field Name string
 type senhub-agent.go/internal/agent/services/extension.OverlayTarget interface
   imethod AddProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
@@ -762,6 +774,7 @@ type senhub-agent.go/internal/agent/services/extension.OverlayTarget interface
   imethod SetProbeInterval(name string, seconds int) bool
 type senhub-agent.go/internal/agent/services/extension.ProbeHealth struct
   field Enabled bool
+  field EventDriven bool
   field Health string
   field LastCycle time.Time
   field LastError string

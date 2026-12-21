@@ -82,12 +82,44 @@ func runUpdateWatch(args []string) int {
 		start: func() (string, error) {
 			return restartServiceAfterUpdate(true)
 		},
-		binary: a.binary,
-		wait:   90 * time.Second,
-		settle: 15 * time.Second,
-		poll:   time.Second,
-		now:    time.Now,
-		sleep:  time.Sleep,
+		stopped: func() bool {
+			m, err := mgr.Connect()
+			if err != nil {
+				return false
+			}
+			defer m.Disconnect() //nolint:errcheck // best-effort release
+			s, err := m.OpenService(windowsServiceName)
+			if err != nil {
+				return false
+			}
+			defer s.Close() //nolint:errcheck // best-effort release
+			st, err := s.Query()
+			if err != nil {
+				return false
+			}
+			return st.State == svc.Stopped
+		},
+		startStopped: func() error {
+			m, err := mgr.Connect()
+			if err != nil {
+				return err
+			}
+			defer m.Disconnect() //nolint:errcheck // best-effort release
+			s, err := m.OpenService(windowsServiceName)
+			if err != nil {
+				return err
+			}
+			defer s.Close() //nolint:errcheck // best-effort release
+			return s.Start()
+		},
+		startIfStopped: a.startIfStopped,
+		logf:           logf,
+		binary:         a.binary,
+		wait:           90 * time.Second,
+		settle:         15 * time.Second,
+		poll:           time.Second,
+		now:            time.Now,
+		sleep:          time.Sleep,
 	}
 	outcome, err := w.run()
 	if err != nil {

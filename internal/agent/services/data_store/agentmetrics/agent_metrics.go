@@ -520,6 +520,22 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 		})
 	}
 
+	// Update availability — 1 when the release server offers a version
+	// newer than the running one. On Linux the daemon does not install
+	// itself: this is what tells an operator a host is waiting on a
+	// deploy. Absent until the first check completes (e.g. while
+	// auto_update is disabled).
+	if offered, newer, known := agentstate.GetUpdateAvailability(); known {
+		records = append(records, otelmapper.OtelRecord{
+			Name:        "senhub.agent.update.available",
+			Unit:        "{status}",
+			Type:        "gauge",
+			Attributes:  map[string]string{"version": offered},
+			Value:       map[bool]float64{true: 1, false: 0}[newer],
+			Description: "1 when the release server offers a version newer than the running one, 0 when the agent is up to date.",
+		})
+	}
+
 	// License rejection state — a configured licence the validator refused,
 	// labelled by reason (validation_failed, binding_mismatch,
 	// expired_no_grace). 1 means the agent is silently degraded to free tier
@@ -622,6 +638,24 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 			Attributes:  map[string]string{"strategy": f.Strategy, "reason": f.Reason},
 			Value:       float64(f.Count),
 			Description: "Cumulative count of failed delivery attempts by a push strategy, by strategy and reason (transport: batch kept and retried; validation/configuration: batch dropped).",
+		})
+	}
+
+	// The success side of the counter above: one increment per delivered
+	// batch. Together they give the success ratio of an output, which
+	// neither counter alone does.
+	for _, s := range agentstate.GetExportSuccesses() {
+		attrs := map[string]string{"strategy": s.Strategy}
+		if s.Signal != "" {
+			attrs["signal"] = s.Signal
+		}
+		records = append(records, otelmapper.OtelRecord{
+			Name:        "senhub.agent.export.sent",
+			Unit:        "{batch}",
+			Type:        "counter",
+			Attributes:  attrs,
+			Value:       float64(s.Count),
+			Description: "Cumulative count of batches a push strategy delivered successfully, by strategy and signal. With senhub.agent.export.send.failed it gives the success ratio of an output.",
 		})
 	}
 

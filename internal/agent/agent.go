@@ -300,11 +300,14 @@ func (a agent) services() []Service {
 	if a.entityDetector != nil {
 		servicesToStart = append(servicesToStart, a.entityDetector)
 	}
+	// The extensions come before the updater: the OpAMP extension restores
+	// a stored Fleet pause when it starts, and the updater checks at once.
+	// An extension must therefore not need the updater running in its Start.
+	servicesToStart = append(servicesToStart, a.extensions...)
 	if a.updater != nil {
 		a.logger.Info().Msg("Adding auto-updater to services")
 		servicesToStart = append(servicesToStart, a.updater)
 	}
-	servicesToStart = append(servicesToStart, a.extensions...)
 	return append(servicesToStart, a.sensors)
 }
 

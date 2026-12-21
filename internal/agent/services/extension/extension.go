@@ -123,7 +123,25 @@ type Host interface {
 	// ApplyRevocations validates a signed revocation list, refuses one not
 	// newer than the list held, writes it and reloads.
 	ApplyRevocations(token string) error
+	// Restart asks for the agent to be started again: it stops as a
+	// service stop would and exits, and systemd or the Windows service
+	// recovery starts it. It returns an error, and nothing happens, when
+	// no service manager would start it again.
+	Restart(reason string) error
+	// DoctorReport returns the JSON of `doctor --json`
+	// (senhub.cli.doctor/v1), computed in the agent's process.
+	DoctorReport() ([]byte, error)
+	// StatusReport returns the JSON of `status --json`
+	// (senhub.cli.status/v1), computed in the agent's process.
+	StatusReport() ([]byte, error)
+	// LogTail returns the last lines of the agent's log file at minLevel
+	// (debug, info, warn or error) or above, in file order, as written:
+	// already masked. ErrUnavailable means the agent writes no log file.
+	LogTail(lines int, minLevel string) ([]string, error)
 }
+
+// ErrUnavailable says the host has no such source, such as a log file.
+var ErrUnavailable = errors.New("not available on this host")
 
 // UpdateDirective is an update setting pushed by a server.
 type UpdateDirective struct {
@@ -251,7 +269,12 @@ type ProbeHealth struct {
 	// StartedAt is when the probe joined the running set; zero when it
 	// is not running.
 	StartedAt time.Time
+	// LastCycle is when the probe last handed datapoints to the outputs;
+	// zero until it has.
 	LastCycle time.Time
+	// EventDriven is true for a probe whose data arrives through a
+	// listener or a callback: a quiet LastCycle is no failure.
+	EventDriven bool
 }
 
 // OutputHealth is one configured output.
@@ -265,6 +288,8 @@ type OutputHealth struct {
 	// latest export error.
 	Failing   bool
 	LastError string
+	// LastSent is when the output last delivered a batch; zero until it has.
+	LastSent time.Time
 }
 
 // ConfigFile is one loaded configuration file, redacted.

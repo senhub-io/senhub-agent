@@ -18,6 +18,7 @@ import (
 	"aead.dev/minisign"
 
 	"senhub-agent.go/internal/agent/cliArgs"
+	"senhub-agent.go/internal/agent/services/agentstate"
 )
 
 // Refusal codes of an update a server drives.
@@ -124,6 +125,12 @@ func (a *autoUpdate) updateForDirective(d Directive, registryUrl string) (bool, 
 	if err != nil {
 		return refuse(StateFailed, target, ReasonInstall, fmt.Errorf("comparing %s with the running %s: %w", target, current, err))
 	}
+	switch {
+	case cmp > 0:
+		agentstate.SetUpdateAvailability(target, true)
+	case cmp == 0:
+		agentstate.SetUpdateAvailability(target, false)
+	}
 	if cmp == 0 || (cmp < 0 && !explicit) {
 		a.logger.Debug().Str("current_version", current).Str("target", target).Msg("No update required")
 		settleStatus(stateDir)
@@ -156,7 +163,10 @@ func (a *autoUpdate) updateForDirective(d Directive, registryUrl string) (bool, 
 	if !canReplaceSelf(a.goosName(), kind) {
 		return refuse(StateFailed, target, ReasonNotReplace, nil)
 	}
-	if privileged == nil && a.rollbackEnvFor("").stagedAwaitingRestart(target) {
+	// An MSI marker means msiexec owns the pending install, not that a binary
+	// on disk awaits a restart: the refusal below applies to the binary paths
+	// only.
+	if privileged == nil && kind != KindMSI && a.rollbackEnvFor("").stagedAwaitingRestart(target) {
 		a.logger.Info().Str("version", target).Msg("Update skipped: this version is already installed and waits for a service restart")
 		return false, nil
 	}
@@ -166,6 +176,21 @@ func (a *autoUpdate) updateForDirective(d Directive, registryUrl string) (bool, 
 
 	switch {
 	case kind == KindMSI:
+		// A previous launch for this exact version that never applied past the
+		// grace period means the install failed: mark it and refuse, the same
+		// way the periodic path does (m8). Within the grace period msiexec may
+		// still be running: wait.
+		if prev := a.lastMsiAttempt.Load(); prev != nil && canonicalVersion(prev.version) == canonicalVersion(target) {
+			if a.msiAttemptFailed(target) {
+				a.markMsiInstallFailed(target, prev.logPath)
+				setStatus(Status{State: StateRolledBack, Target: target, Reason: codeRolledBackPrefix + canonicalVersion(target)})
+				return false, nil
+			}
+			a.logger.Debug().
+				Str("version", target).
+				Msg("Previous MSI launch for this version is still within its apply grace period; not relaunching")
+			return false, nil
+		}
 		msiURL, err := a.GetMsiUrl(registry, target)
 		if err != nil {
 			setStatus(Status{State: StateFailed, Target: target, Reason: ReasonInstall})

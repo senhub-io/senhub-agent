@@ -18,6 +18,9 @@ case "$1" in
         fi
         # dpkg purge only: removes what the operator and the agent created.
         rm -rf /etc/senhub-agent /var/lib/senhub-agent /var/lib/senhub-agent-update /var/log/senhub-agent
+        # The drop-in update-apply wrote; an administrator's own files stay.
+        rm -f /etc/systemd/system/senhub-agent.service.d/10-senhub-agent.conf
+        rmdir /etc/systemd/system/senhub-agent.service.d 2>/dev/null || true
         if getent passwd senhub >/dev/null 2>&1; then
             userdel senhub >/dev/null 2>&1 || true
         fi
