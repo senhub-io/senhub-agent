@@ -39,6 +39,8 @@ the OTLP receiver counters once that probe has received traffic.
 | `senhub_agent_otlp_receiver_received_without_host_id_total` | counter | Relayed records that still had no `host.id` afterwards; expected on `origin=remote`, a defect on `uds` | `signal`, `origin`, `senhub_otlp_receiver_sender_service_name` |
 | `senhub_agent_otlp_receiver_dropped_total` | counter | Items the OTLP receiver discarded, by signal and reason (`no_sink`, `unmapped`) | `signal`, `reason` |
 | `senhub_agent_otlp_receiver_refused_total` | counter | OTLP/HTTP requests the receiver refused, by signal and reason (`bad_body`, `too_large`, `media_type`, `encoding`, `rate_limited`, `method`, `unauthorized`, `forbidden`) | `signal`, `reason` |
+| `senhub_agent_export_sent_total` | counter | Batches a push output (`otlp`, `cloud`, `http` push) delivered successfully, per output and signal | `strategy`, `signal` |
+| `senhub_agent_export_send_failed_total` | counter | Failed delivery attempts of a push output, per output and reason (`transport`: the batch is kept and retried; `validation`, `configuration`: the batch is dropped); with `senhub_agent_export_sent_total` it gives an output's success ratio | `strategy`, `reason` |
 | `senhub_agent_http_requests_total` | counter | HTTP requests served per route template | `endpoint` |
 | `senhub_agent_build_info` | gauge (=1) | Agent build metadata | `version`, `commit` |
 | `senhub_agent_update_info` | gauge (=1) | Automatic update setting in force: on or off, beta channel, target (`latest` or a pinned version), and whether it comes from the local file or a server directive | `enabled`, `include_beta`, `target`, `source` (`local`, `server`) |
