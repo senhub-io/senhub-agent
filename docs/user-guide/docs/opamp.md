@@ -245,7 +245,7 @@ A refusal is reported in the health, as a component `command:restart` with `heal
 
 ## Diagnostics report
 
-A server can ask for a diagnostics report through the custom capability `io.senhub.diagnostics/v1`, available with every licence. The report has six sections: `health`, `status`, `doctor`, `runtime`, `effective_config` and `log_tail`, the end of the agent's log (200 lines by default, with an optional minimum level). The server may ask for some of them only.
+A server can ask for a diagnostics report through the custom capability `io.senhub.diagnostics/v1`. It needs no licence beyond the one OpAMP requires. The report has six sections: `health`, `status`, `doctor`, `runtime`, `effective_config` and `log_tail`, the end of the agent's log (200 lines by default, with an optional minimum level). The server may ask for some of them only.
 
 - Secrets are masked in every section.
 - A section that cannot be read is listed in `refused` with its reason, and the others are still sent.
