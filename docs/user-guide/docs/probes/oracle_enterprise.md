@@ -5,16 +5,19 @@
 
 # Oracle Database (Enterprise)
 
-The Oracle Enterprise probe monitors Oracle Database instances that run **Enterprise Edition with the Diagnostics Pack**, collecting performance and availability metrics from the in-memory diagnostic views: `v$sysmetric` (AWR-equivalent 1-minute rates), `v$active_session_history` (ASH), the `gv$` cluster views for **Real Application Clusters (RAC)**, and `v$dataguard_stats` for **Data Guard** standby lag.
+The Oracle Enterprise probe monitors Oracle Database Enterprise Edition instances, collecting performance and availability metrics from the in-memory diagnostic views: `v$sysmetric` (1-minute load-profile rates), `v$active_session_history` (ASH, only when enabled, see below), the `gv$` cluster views for **Real Application Clusters (RAC)**, and `v$dataguard_stats` for **Data Guard** standby lag.
 
 One probe instance monitors one Oracle service (SID / PDB); add more instances for additional databases. The monitored instance is also emitted as a `db` entity so it appears in the topology view, anchored from the moment the probe starts even while the database is unreachable.
 
 !!! note "Diagnostics Pack licensing"
-    `v$sysmetric` and `v$active_session_history` are part of the Oracle
-    **Diagnostics Pack**, a separately licensed option of Enterprise Edition.
-    For a Standard Edition or unlicensed instance, use the Free
-    [Oracle Database](oracle.md) probe instead, which reads only the always-free
-    dynamic performance views.
+    `v$active_session_history` (ASH) is part of the Oracle **Diagnostics Pack**,
+    a separately licensed option of Enterprise Edition. The probe queries it only
+    when `diagnostics_pack: true` **and** the instance's
+    `CONTROL_MANAGEMENT_PACK_ACCESS` is `DIAGNOSTIC` or `DIAGNOSTIC+TUNING` (read
+    from `v$parameter` at the first collection, then hourly). Set it only on a
+    database licensed for the pack. The `awr.*` metrics come from `v$sysmetric`,
+    not from AWR, and need no pack. For a Standard Edition instance, the Free
+    [Oracle Database](oracle.md) probe also works.
 
 **Collected data:**
 
@@ -61,7 +64,7 @@ Disable the `gv$` cluster queries on a non-clustered instance to avoid needless 
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
-<!-- sha256:faaa188e0b6610f60d5e7f18c559b2930e326f05002a1cb3b55ce707546f16dd -->
+<!-- sha256:a0dad493096332fc8213ad0e087267f53875912e7e20dc3e5821aa35970b89d6 -->
 
 | Parameter | Must set | Default | Description |
 |---|---|---|---|
@@ -69,6 +72,7 @@ Disable the `gv$` cluster queries on a non-clustered instance to avoid needless 
 | `interval` | No | `300` | Seconds between collections |
 | `timeout` | No | `30` | Query timeout per cycle, in seconds |
 | `collect_rac` | No | `true` | Query the gv$ cluster views for RAC metrics; false on a single-instance database |
+| `diagnostics_pack` | No | `false` | Query v$active_session_history (ASH), a view of the Oracle Diagnostics Pack. Enable only when this database is licensed for the Diagnostics Pack; ASH is also skipped while the instance's CONTROL_MANAGEMENT_PACK_ACCESS parameter is not DIAGNOSTIC or DIAGNOSTIC+TUNING |
 
 <!-- schema:params:end -->
 
@@ -95,7 +99,7 @@ All metrics carry `engine`, `instance`, `server.address`, `server.port` and `ser
 | `senhub.oracle_enterprise.awr.physical_writes` | `{write}/s` | Physical writes per second |
 | `senhub.oracle_enterprise.awr.executions` | `{execution}/s` | SQL executions per second |
 
-### ASH (v$active_session_history)
+### ASH (v$active_session_history, only with `diagnostics_pack: true`)
 
 | Metric | Unit | Description |
 |--------|------|-------------|
@@ -128,8 +132,8 @@ All metrics carry `engine`, `instance`, `server.address`, `server.port` and `ser
 
 ## Requirements
 
-- **Oracle Database Enterprise Edition** with the **Diagnostics Pack** option licensed (required for `v$sysmetric` and `v$active_session_history`).
-- A **database user** with `CREATE SESSION` and `SELECT` on the diagnostic views: `v$sysmetric`, `v$active_session_history`, `v$version`, `v$instance`, `v$database`, `v$dataguard_stats`, and — for RAC — `gv$instance` and `gv$sysstat`. Granting `SELECT_CATALOG_ROLE` (or `SELECT ANY DICTIONARY`) covers all of them; no administrative rights are required.
+- **Oracle Database Enterprise Edition.** The **Diagnostics Pack** is needed only if you enable ASH with `diagnostics_pack: true`.
+- A **database user** with `CREATE SESSION` and `SELECT` on the diagnostic views: `v$sysmetric`, `v$parameter`, `v$version`, `v$active_session_history` (only with `diagnostics_pack: true`), `v$instance`, `v$database`, `v$dataguard_stats`, and — for RAC — `gv$instance` and `gv$sysstat`. Granting `SELECT_CATALOG_ROLE` (or `SELECT ANY DICTIONARY`) covers all of them; no administrative rights are required.
 - Network path from the agent host to the database listener (default TCP port 1521).
 
 ## Outputs

@@ -6,3 +6,7 @@
 ## OTLP output
 
 - **A queued request the collector is slow to acknowledge no longer holds back the queue behind it.** A replayed request first gets 10 seconds, then twice as long at each timeout, up to the export `timeout` (60 seconds by default). After two timeouts at that longest wait, the agent sends the next request first; if the collector acknowledges it, the slow request is tried once more, and dropped if it times out again. The drop is counted in `senhub.agent.otlp.dropped` with `reason="replay_timeout"` and logged once with the request's age and size. When the collector does not acknowledge the next request either, nothing is dropped and the queue keeps its order.
+
+## Before you upgrade
+
+- **Oracle Enterprise no longer collects Active Session History (ASH) by default.** `v$active_session_history` belongs to the separately licensed Oracle Diagnostics Pack; ASH collection is now off unless you set `diagnostics_pack: true`, and even then it runs only when the database's `CONTROL_MANAGEMENT_PACK_ACCESS` enables the pack. Load-profile (`awr.*`, from `v$sysmetric`), RAC and Data Guard metrics are unchanged and need no pack.
