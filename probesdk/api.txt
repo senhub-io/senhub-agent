@@ -173,6 +173,13 @@ alias SeriesPoint = senhub-agent.go/internal/agent/services/exporthook.SeriesPoi
   field Name string
   field Probe string
 == senhub-agent.go/probesdk/extension (package extension) ==
+alias CatalogOutput = senhub-agent.go/internal/agent/services/extension.CatalogOutput
+  field DisplayName string
+  field Mode string
+  field Params []senhub-agent.go/internal/agent/probes/spec.ParamSpec
+  field Singleton bool
+  field Summary string
+  field Type string
 alias CatalogParam = senhub-agent.go/internal/agent/services/extension.CatalogParam
   field Kind string
   field Name string
@@ -227,6 +234,9 @@ alias FleetSecretStore = senhub-agent.go/internal/agent/services/extension.Fleet
   imethod Get(name string) (string, error)
   imethod List() ([]string, error)
   imethod Set(name string, value string) error
+alias FullCatalog = senhub-agent.go/internal/agent/services/extension.FullCatalog
+  field Outputs []senhub-agent.go/internal/agent/services/extension.CatalogOutput
+  field Probes []senhub-agent.go/internal/agent/probes/spec.Probe
 alias Health = senhub-agent.go/internal/agent/services/extension.Health
   field Healthy bool
   field Outputs []senhub-agent.go/internal/agent/services/extension.OutputHealth
@@ -240,6 +250,7 @@ alias Host = senhub-agent.go/internal/agent/services/extension.Host
   imethod DoctorReport() ([]byte, error)
   imethod EffectiveConfig() ([]senhub-agent.go/internal/agent/services/extension.ConfigFile, error)
   imethod FleetSecrets() (senhub-agent.go/internal/agent/services/extension.FleetSecretStore, error)
+  imethod FullCatalog() senhub-agent.go/internal/agent/services/extension.FullCatalog
   imethod Health() senhub-agent.go/internal/agent/services/extension.Health
   imethod HostAttributes() (map[string]string, error)
   imethod Identity() senhub-agent.go/internal/agent/services/extension.Identity
@@ -317,6 +328,7 @@ alias ProbeHealth = senhub-agent.go/internal/agent/services/extension.ProbeHealt
   field TargetError string
 func RedactSecrets(s string) string
 func Register(e senhub-agent.go/probesdk/extension.Extension)
+func RegisteredCatalog() senhub-agent.go/probesdk/extension.FullCatalog
 alias Service = senhub-agent.go/internal/agent/services/extension.Service
   imethod Shutdown(ctx context.Context) error
   imethod Start(ctx context.Context) error
@@ -787,6 +799,7 @@ type senhub-agent.go/internal/agent/services/extension.Host interface
   imethod DoctorReport() ([]byte, error)
   imethod EffectiveConfig() ([]senhub-agent.go/internal/agent/services/extension.ConfigFile, error)
   imethod FleetSecrets() (senhub-agent.go/internal/agent/services/extension.FleetSecretStore, error)
+  imethod FullCatalog() senhub-agent.go/internal/agent/services/extension.FullCatalog
   imethod Health() senhub-agent.go/internal/agent/services/extension.Health
   imethod HostAttributes() (map[string]string, error)
   imethod Identity() senhub-agent.go/internal/agent/services/extension.Identity
