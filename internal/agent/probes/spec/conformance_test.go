@@ -53,7 +53,7 @@ func TestConformanceCasesAreWellFormed(t *testing.T) {
 	for _, path := range paths {
 		path := path
 		t.Run(filepath.Base(path), func(t *testing.T) {
-			data, err := os.ReadFile(path)
+			data, err := os.ReadFile(path) // #nosec G304 - the repository's own test data
 			if err != nil {
 				t.Fatalf("read case: %v", err)
 			}
