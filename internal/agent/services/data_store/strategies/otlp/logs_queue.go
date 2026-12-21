@@ -208,44 +208,9 @@ var errBatchDiscarded = errors.New("batch discarded")
 // once send returned nil, which is the backend's acknowledgement. The first
 // failure stops the drain and leaves that file and every later one on disk.
 // Returns the number of records acknowledged.
+// This is drainGuarded without a guard.
 func (q *logsQueue) drainAcked(send func([]persistedLogRecord) error) (int, error) {
-	replayed := 0
-	for _, name := range q.files() {
-		path := filepath.Join(q.dir, name)
-		b, err := q.readBatchFile(path)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue // evicted by the size cap or the age sweep meanwhile
-			}
-			// Corrupt or too-new file: drop it so it can't wedge the queue.
-			q.removeFile(name)
-			if q.logger != nil {
-				q.logger.Warn().Err(err).Str("file", name).Msg("OTLP logs queue: dropping unreadable file")
-			}
-			continue
-		}
-		switch sendErr := send(b.Records); {
-		case sendErr == nil:
-			replayed += len(b.Records)
-			agentstate.IncrementOTLPLogsReplayed(len(b.Records))
-			q.removeFile(name)
-		case errors.Is(sendErr, errBatchDiscarded):
-			q.removeFile(name)
-		default:
-			// Part of the batch got through: only the rest stays queued,
-			// or the next replay delivers those records a second time.
-			var rem *replayRemainderError
-			if errors.As(sendErr, &rem) {
-				if len(rem.remaining) == 0 {
-					q.removeFile(name)
-				} else {
-					q.rewriteFile(name, b, rem.remaining)
-				}
-			}
-			return replayed, sendErr
-		}
-	}
-	return replayed, nil
+	return q.drainGuarded(nil, func(_ string, records []persistedLogRecord) error { return send(records) })
 }
 
 // replayRemainderError carries what a replayed batch still has to deliver.
@@ -491,17 +456,17 @@ func (e *persistentLogExporter) Shutdown(ctx context.Context) error {
 // drains (boot replay, recovery, retry loop) collapse to one.
 type logsReplayer struct {
 	replayLoop
-	queue         *logsQueue
-	pipeline      *logsPipeline
-	exporter      *persistentLogExporter
-	running       atomic.Bool
-	exportTimeout time.Duration
+	queue    *logsQueue
+	pipeline *logsPipeline
+	exporter *persistentLogExporter
+	running  atomic.Bool
+	guard    *headGuard
 }
 
 func newLogsReplayer(q *logsQueue, p *logsPipeline, exp *persistentLogExporter, log *logger.ModuleLogger) *logsReplayer {
 	r := &logsReplayer{
 		queue: q, pipeline: p, exporter: exp,
-		exportTimeout: replayExportTimeout,
+		guard: newHeadGuard(replayExportTimeout, replayExportTimeout),
 	}
 	r.initLoop("OTLP logs queue", log)
 	r.pending = q.pending
@@ -523,7 +488,7 @@ func (r *logsReplayer) replay() (int, error) {
 	defer r.running.Store(false)
 
 	r.queue.sweepAged()
-	n, err := r.queue.drainAcked(r.sendBatch)
+	n, err := r.queue.drainGuarded(r.guard, r.sendGuarded)
 	if n > 0 && r.logger != nil {
 		r.logger.Info().Int("records", n).Msg("OTLP logs queue: replayed records")
 	}
@@ -539,13 +504,29 @@ func (r *logsReplayer) replay() (int, error) {
 	return n, err
 }
 
-// sendBatch exports one queued batch and returns nil only on acknowledgement.
-func (r *logsReplayer) sendBatch(prs []persistedLogRecord) error {
+// sendGuarded exports one queued batch within the time the guard gives its
+// file, and tells the guard how it went.
+func (r *logsReplayer) sendGuarded(name string, prs []persistedLogRecord) error {
 	if err := r.ctx.Err(); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(r.ctx, r.exportTimeout)
+	timeout := r.guard.attemptTimeout(name)
+	ctx, cancel := context.WithTimeout(r.ctx, timeout)
 	defer cancel()
+	err := r.sendBatch(ctx, prs)
+	var rem *replayRemainderError
+	switch {
+	case err == nil || errors.Is(err, errBatchDiscarded) || errors.As(err, &rem):
+		r.guard.noteDone(name)
+	case r.ctx.Err() == nil && isReplayTimeout(ctx, err):
+		r.guard.noteTimeout(name, timeout)
+		return &replayTimeoutError{err: err}
+	}
+	return err
+}
+
+// sendBatch exports one queued batch and returns nil only on acknowledgement.
+func (r *logsReplayer) sendBatch(ctx context.Context, prs []persistedLogRecord) error {
 	records := r.pipeline.rebuildEventLogs(ctx, prs)
 	if len(records) == 0 {
 		return nil
