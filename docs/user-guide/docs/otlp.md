@@ -666,6 +666,20 @@ request the collector does not acknowledge. A probe never holds the agent for
 more than 4 seconds, so a collector that drops packets does not stop the
 exports that have to be written meanwhile.
 
+A replayed request is given 10 seconds at first. When the collector does not
+answer it in time, the same request gets twice as long at the next attempt
+(20, 40 seconds and so on) up to the export `timeout` (60 seconds by default).
+The logs queue keeps 10 seconds. A request that times out twice at that
+longest wait no longer holds the others back: the agent sends the request
+behind it first, and if the collector acknowledges that one, it tries the
+slow request once more. If that attempt times out too, the request is
+dropped, counted in `senhub.agent.otlp.dropped` with `reason="replay_timeout"`
+(in data points, spans or records), and the agent logs one warning naming the
+file, its age, its size and the number of attempts. A collector that times
+out on every request is down, not slow on one: nothing is dropped then, and
+the queue keeps its order. A collector that keeps working on a request after
+the agent gave up on it can receive that request several times.
+
 When the collector is up but overloaded and says so, the agent slows down
 instead of retrying on its own clock. It reads the wait the collector asks
 for: `Retry-After` on an HTTP 429 or 503 (a number of seconds or an HTTP

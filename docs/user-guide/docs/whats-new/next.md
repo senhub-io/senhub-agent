@@ -33,6 +33,10 @@ This release lets a fleet server see and act on each agent: when each probe last
 - **linux_logs and syslog read the level a message states.** When a journald entry or a syslog message carries a JSON or logfmt `level` field (or a klog prefix), that level becomes the record's severity, even if the transport priority says otherwise; without one, PRIORITY or the syslog header severity applies as before. A structured field's text is kept as written, including a value the agent does not recognise. When that level differs from the journald or syslog one, the latter is kept on the record as `senhub.log.transport_severity_number`, so a lowered or raised level stays visible.
 - **Log files: a line longer than `max_bytes_per_line` is cut to that size.** Its end is not kept, and the record carries no mark of the cut. The documentation now says so; "no line is dropped" is about multiline folding only.
 
+## OTLP output
+
+- **A queued request the collector is slow to acknowledge no longer holds back the queue behind it.** A replayed request first gets 10 seconds, then twice as long at each timeout, up to the export `timeout` (60 seconds by default). After two timeouts at that longest wait, the agent sends the next request first; if the collector acknowledges it, the slow request is tried once more, and dropped if it times out again. The drop is counted in `senhub.agent.otlp.dropped` with `reason="replay_timeout"` and logged once with the request's age and size. When the collector does not acknowledge the next request either, nothing is dropped and the queue keeps its order.
+
 ## Security
 
 - **Built with Go 1.27.5 and golang.org/x/net 0.64.0,** with the security fixes GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052 in `net/http`, HTTP/2 and `mime/multipart`, the packages that serve the agent's own HTTP endpoints (event receiver, PRTG, Nagios, Prometheus, console).

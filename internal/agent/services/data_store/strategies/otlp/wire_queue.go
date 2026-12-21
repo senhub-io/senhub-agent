@@ -209,32 +209,8 @@ func (q *wireQueue) readRequest(name string) (request []byte, units int, err err
 // drainAcked sends every queued request in FIFO order and removes a file
 // only once send returned nil, which is the backend's acknowledgement. The
 // first failure stops the drain and leaves that file and every later one on
-// disk. Returns the number of units acknowledged.
+// disk. Returns the number of units acknowledged. It is drainGuarded
+// without a guard.
 func (q *wireQueue) drainAcked(send func(request []byte, units int) error) (int, error) {
-	replayed := 0
-	for _, name := range q.files() {
-		request, units, err := q.readRequest(name)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue // evicted by the size cap or the age sweep meanwhile
-			}
-			// Corrupt or too-new file: drop it so it can't wedge the queue.
-			q.removeFile(name)
-			if q.logger != nil {
-				q.logger.Warn().Err(err).Str("file", name).Msg(q.label + ": dropping unreadable file")
-			}
-			continue
-		}
-		switch sendErr := send(request, units); {
-		case sendErr == nil:
-			replayed += units
-			agentstate.IncrementOTLPReplayed(q.signal, units)
-			q.removeFile(name)
-		case errors.Is(sendErr, errBatchDiscarded):
-			q.removeFile(name)
-		default:
-			return replayed, sendErr
-		}
-	}
-	return replayed, nil
+	return q.drainGuarded(nil, func(_ string, request []byte, units int) error { return send(request, units) })
 }

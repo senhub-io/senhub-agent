@@ -1201,6 +1201,7 @@ func (s *OTLPSyncStrategy) startLogsRelayQueue(relay *logsRelay) {
 // previous run left behind.
 func (s *OTLPSyncStrategy) startWireReplayer(ch *wireChannel) *wireReplayer {
 	rp := newWireReplayer(ch, s.logger)
+	rp.guard = newHeadGuard(replayExportTimeout, replayTimeoutCap(s.cfg.Timeout))
 	ch.setOnRecovered(func() { _, _ = rp.replay() })
 	ch.setOnQueued(rp.kick)
 	rp.start()
