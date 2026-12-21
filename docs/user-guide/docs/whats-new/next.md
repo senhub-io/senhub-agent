@@ -1,3 +1,3 @@
 # Next (unreleased)
 
-Nothing released yet since 0.7.4. Changes land here as they are merged.
+- **`opamp.remote_actions` chooses the actions an agent accepts from its fleet server.** The list names them among `restart`, `diagnostics`, `probe_test`, `debug_window` and `detach`. Without the setting, the agent accepts every action except `detach`; `[]` accepts none. An action left out is not announced to the server, and a request for it is refused: a restart command with the reason `not permitted by opamp.remote_actions`, a diagnostics request with the error code `not_permitted`. `config check` reports an unknown name as an error. See [OpAMP remote management](../opamp.md#configuration).
