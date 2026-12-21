@@ -99,12 +99,12 @@ Prefer them for a first install. For a build you need to reproduce
 later, pin the version instead:
 
 ```bash
-https://github.com/senhub-io/senhub-agent/releases/download/0.7.3/senhub-agent-linux-amd64.zip
+https://github.com/senhub-io/senhub-agent/releases/download/0.7.4/senhub-agent-linux-amd64.zip
 ```
 
 !!! warning "Release tags carry no `v` prefix"
 
-    The tag is `0.7.3`, not `v0.7.3`. A pinned URL built with the `v`
+    The tag is `0.7.4`, not `v0.7.4`. A pinned URL built with the `v`
     returns 404, which reads like a missing file rather than a wrong
     name — this is the single most common reason a direct download fails.
 
@@ -134,7 +134,7 @@ signature next to it. Verify before you run it, especially in an
 automated build:
 
 ```bash
-VERSION=0.7.3
+VERSION=0.7.4
 BASE=https://github.com/senhub-io/senhub-agent/releases/download/$VERSION
 curl -fsSLO "$BASE/senhub-agent-linux-amd64.zip"
 curl -fsSLO "$BASE/senhub-agent-linux-amd64.zip.minisig"
@@ -308,7 +308,7 @@ Invoke-WebRequest -Uri "http://localhost:8080/health"
 
 Expected response:
 ```json
-{"status":"ok","timestamp":"2026-12-14T10:42:07+01:00","memory_mb":104.8,"version":"0.7.3"}
+{"status":"ok","timestamp":"2026-12-14T10:42:07+01:00","memory_mb":104.8,"version":"0.7.4"}
 ```
 
 ![Windows service running](images/installation/windows-service-running.webp "Services.msc showing SenHub Agent in Running state")
