@@ -20,9 +20,10 @@ func reportedOutputs(configPath string) (masked map[string]map[string]any, secre
 	masked = make(map[string]map[string]any, len(data.Storage))
 	secretBearing = make(map[string][]string, len(data.Storage))
 	for _, s := range data.Storage {
+		outputSpec, _ := outputspec.For(s.Name)
 		raw := map[string]any(s.Params)
-		masked[s.Name] = maskReported(raw)
-		secretBearing[s.Name] = secretBearingParams(raw)
+		masked[s.Name] = maskReported(outputSpec.Params, raw)
+		secretBearing[s.Name] = secretBearingParams(outputSpec.Params, raw)
 	}
 	return masked, secretBearing, true
 }

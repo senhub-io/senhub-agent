@@ -168,11 +168,12 @@ func DetachedOutputRefusal(configPath, file string, o extension.ManagedOutput, p
 // secret, by the rule of the local report. Neither the names nor the
 // error carry a value.
 func DetachedOutputSecretParams(configPath, file, outputType string) ([]string, error) {
-	params, exists, err := readOutputElement(configPath, file, outputType)
+	raw, exists, err := readOutputElement(configPath, file, outputType)
 	if err != nil || !exists {
 		return nil, fmt.Errorf("%s: no readable output of type %s", file, outputType)
 	}
-	return secretBearingParams(params), nil
+	outputSpec, _ := outputspec.For(outputType)
+	return secretBearingParams(outputSpec.Params, raw), nil
 }
 
 // verifiedOutputParams returns params with each top-level key holding a changed protected setting put back to its reference value, or removed when the reference has none. It is what a disabled output is recorded with, so that nothing reads a path or an address the server chose.
