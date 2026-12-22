@@ -157,6 +157,31 @@ An adopting probe sets its interval with the `interval` field, not as a paramete
 
 On restart, the stored overlay is verified again like any other overlay, and the agent checks again that the local probe still allows the adoption. If it no longer does (for example the probe was disabled, renamed or changed type in the file), the adoption is not applied, the agent logs `OpAMP adoption not applied: the local probe no longer allows it`, and the local probe runs as written.
 
+## Adopting a local output (v2)
+
+Adoption lets the server take over an output that is already defined locally. The local file is not modified. Withdrawing the overlay or disabling OpAMP brings the local output back as it was written.
+
+The agent announces `io.senhub.adopt/v2` beside `adopt/v1`. Under it, a server may put `adopts` on an element of `managed_outputs`. The element names the local output and keeps its type. Adoption with `adopt/v1` stays for probes, and an older agent never receives an output adoption.
+
+The agent reports its local outputs in the effective configuration under `senhub.local_outputs`: `status`, `truncated` and `outputs`. Each output has `name`, its key in the `strategies.d` file, which is its type for a local output, plus `type`, `enabled`, `env_defined`, `hash`, masked `params`, `target_params`, `local_secret_params`, `file` and `file_probes`. The hash is its own fingerprint, separate from the probes'. `file_probes` is 1 for a `strategies.d` file. The report is capped at 200 outputs.
+
+The overlay merges key by key. A list or a block is replaced whole. Empty parameters keep the local values.
+
+What an overlay may change is declared in each output's catalogue entry. Anything else is refused by default:
+
+- `adopt_overridable` parameters cover delivery tuning: cadence, timeouts, batch and buffer sizes, retries and compression. They may change while the output keeps a local secret.
+- `destination` parameters cover endpoints at any depth, headers, TLS and verification, protocol and tenant. They may change only when every local secret is replaced by a sealed one.
+- `inbound` parameters cover the listener of the http output, the Zabbix passive listener and the admin key. These parameters and parameters naming a file or directory on the host are never set or changed (`param_file_only`).
+- A secret is accepted only when sealed (`secret_not_sealed` otherwise).
+
+The agent runs one output per type. A second element of a type already configured, locally or in the overlay, is refused with `output_singleton`. An output element may carry the name of a probe. The two name spaces are separate.
+
+With `enabled: false`, the output is not instantiated. It opens no connection and replays nothing. Its OTLP disk queue stays on disk. The agent does not replay it while the output is disabled and never wipes it. Items past `*_queue_max_age` are purged when the output starts again, before any replay.
+
+A disabled element is exempt from `allowed_destinations`. An element without `enabled`, or with `enabled: true`, is checked. The last output cannot be disabled: the configuration needs at least one output. If the overlay tries it, the overlay is reverted as `invalid`.
+
+An adoption that the local files no longer allow at load is not applied. The agent logs `OpAMP managed output not applied: the local configuration does not allow it`. The output is listed in `inert_outputs` of `senhub.overlay.applied`. The existing `inert` list stays for probes.
+
 ## Sealed secrets (v2)
 
 A managed probe often needs a password or a token. The server never sends it in clear: it seals it for your agent.
@@ -263,6 +288,8 @@ Each component also carries the time of its last success, as a child entry:
 When only these times change, the agent sends its health at most every five minutes, so a fleet of agents adds one message per agent every five minutes, not one per collection.
 
 A target that is down does not make the probe unhealthy: the agent still runs it and reports the outage as data (`up = 0`, `senhub.probe.check.result`). `target_down` comes from probes that publish `senhub.probe.check.result`: active checks, databases, brokers and application probes. An output is `running`, `degraded` while its exports fail, or `failed` when it could not start.
+
+Each output is a component `output:<name>`. A singleton output named other than its type also answers under `output:<type>` for one transition version. A disabled output has status `disabled` and stays healthy. An output with a disk queue (OTLP) has a child `queued`. Its status is the number of items waiting, as text. Its status time is when the oldest item was queued.
 
 ## Restart requested by the server
 
@@ -371,6 +398,10 @@ The key pair, with the previous key while a rotation waits for the server, is ke
 | `adopt_type_mismatch:<probe>` | The adopting probe has another type than the local probe (v2). |
 | `adopt_env_defined:<probe>` | The local probe is defined by environment variables and cannot be adopted (v2). |
 | `adopt_retarget_with_local_secret:<probe>` | The adoption changes the target of a probe that holds a local secret the overlay does not replace (v2). |
+| `output_singleton` | A second output of a type already configured, locally or in the overlay, is refused (v2). |
+| `param_file_only` | The core refuses an inbound parameter or a parameter naming a host file or directory at load; the element is then inert (v2). |
+| `secret_not_sealed` | The core refuses an unsealed secret at load; the element is then inert (v2). |
+| `adopt_retarget_with_local_secret:<output>` | The output adoption changes a destination while the local output keeps a secret the overlay does not replace (v2). |
 | `name_conflict` | A managed probe has the name of a local probe (v2). |
 | `param_invalid` | A managed probe or output has a type absent from the catalogue, an unknown parameter or a parameter of the wrong type (v2). Every managed output is refused this way in this version. |
 | `type_not_licensed` | A managed probe has a type the licence does not cover (v2). |
