@@ -36,9 +36,12 @@
       msiexec /i senhub-agent.msi /qn ZABBIX_SERVER=zabbix.example.com:10051
 
   HTTP_PORT moves the local HTTP endpoints (PRTG, Web UI, Nagios) off
-  the 8080 default. The seeding step refuses a port already in use, and
-  the install fails with it: a service that starts on a taken port runs,
-  logs one line and answers nothing, which is worse than a refusal.
+  the 8080 default. A port chosen by the operator is refused when it is
+  in use, and the install fails. An untouched default is replaced by the
+  first free port from 8081 to 8089, and the install fails only when all
+  ten are taken. A service that starts on a taken port runs, logs one
+  line and answers nothing, which is worse than a refusal. The port used
+  is recorded in the install log and in strategies.d\00-http.yaml.
 
   An upgrade keeps operator state under %ProgramData%\SenHub (config,
   sealed secret store, license) so it is never lost across versions. A
@@ -139,9 +142,15 @@
          autoregistration action matches. -->
     <Property Id="ZABBIX_SERVER" Secure="yes" />
     <Property Id="ZABBIX_HOST_METADATA" Secure="yes" />
-    <!-- Port of the local HTTP endpoints. Defaulted so the options page
-         shows the value the seeding step will use. -->
-    <Property Id="HTTP_PORT" Value="8080" Secure="yes" />
+    <!-- An empty HTTP_PORT means nobody chose a port; the seeding step
+         then searches from 8080. A port given on the command line,
+         including 8080, is used as given or refused. -->
+    <Property Id="HTTP_PORT" Secure="yes" />
+    <Property Id="HTTP_PORT_DEFAULTED" Secure="yes" />
+    <!-- The wizard page shows 8080; the mark remembers that nobody
+         asked for it. -->
+    <SetProperty Id="HTTP_PORT_DEFAULTED" Action="MarkDefaultHttpPort" Value="1" After="AppSearch" Sequence="ui" Condition="NOT HTTP_PORT" />
+    <SetProperty Id="HTTP_PORT" Action="ShowDefaultHttpPort" Value="8080" After="MarkDefaultHttpPort" Sequence="ui" Condition="NOT HTTP_PORT" />
     <!-- Desktop shortcut to the web console (1 = create, the default;
          DESKTOP_SHORTCUT=0 on the command line skips it). -->
     <Property Id="DESKTOP_SHORTCUT" Value="1" Secure="yes" />
@@ -220,16 +229,22 @@
       docs/deployment/windows-msi.md, "Config seeding").
 
       Return="check": a failed seeding fails the install. config init
-      exits non-zero on an invalid property value and on an HTTP port
-      already in use; both used to be swallowed, leaving a service that
-      started on its defaults with nothing the operator asked for. The
+      exits non-zero on an invalid property value. A chosen HTTP port
+      already in use is refused and the install fails; an untouched
+      default is replaced by the first free port from 8081 to 8089,
+      and the install fails only when all ten are taken. The port used
+      is recorded in the install log and in strategies.d\00-http.yaml.
+      These failures used to be swallowed, leaving a service that started
+      on its defaults with nothing the operator asked for. The
       idempotency guard makes a rerun on an existing config a no-op, so
       repair and reinstall are unaffected. A kept config makes config init
       exit 3 ("unchanged"); the ok-if-unchanged flag turns that into 0, which is
       what Return="check" needs.
     -->
+    <SetProperty Id="SEED_HTTP_PORT" Action="SetSeedHttpPort" Value="[HTTP_PORT]" Before="SetSeedConfig" Sequence="execute" Condition="NOT Installed AND HTTP_PORT AND NOT (HTTP_PORT_DEFAULTED AND HTTP_PORT = &quot;8080&quot;)" />
     <SetProperty Id="SeedConfig"
-                 Value="&quot;[INSTALLFOLDER]senhub-agent.exe&quot; config init --config-path &quot;[CommonAppDataFolder]SenHub\agent.yaml&quot; --license &quot;[LICENSE_KEY]&quot; --tags &quot;[TAGS]&quot; --otlp-endpoint &quot;[OTLP_ENDPOINT]&quot; --zabbix-server &quot;[ZABBIX_SERVER]&quot; --zabbix-host-metadata &quot;[ZABBIX_HOST_METADATA]&quot; --http-port &quot;[HTTP_PORT]&quot; --license-file &quot;[LICENSE_FILE]&quot; --auto-update &quot;[AUTO_UPDATE]&quot; --ok-if-unchanged"
+                 Action="SetSeedConfig"
+                 Value="&quot;[INSTALLFOLDER]senhub-agent.exe&quot; config init --config-path &quot;[CommonAppDataFolder]SenHub\agent.yaml&quot; --license &quot;[LICENSE_KEY]&quot; --tags &quot;[TAGS]&quot; --otlp-endpoint &quot;[OTLP_ENDPOINT]&quot; --zabbix-server &quot;[ZABBIX_SERVER]&quot; --zabbix-host-metadata &quot;[ZABBIX_HOST_METADATA]&quot; --http-port &quot;[SEED_HTTP_PORT]&quot; --license-file &quot;[LICENSE_FILE]&quot; --auto-update &quot;[AUTO_UPDATE]&quot; --ok-if-unchanged"
                  Before="SeedConfig"
                  Sequence="execute"
                  Condition="NOT Installed" />
@@ -376,8 +391,11 @@
 
         The port field takes integers only; the range is checked on Next
         and refused with SenHubBadPortDlg before anything is installed.
-        A port already in use is refused later by the seeding step, which
-        fails the install (see SeedConfig).
+        A chosen port already in use is refused later by the seeding step,
+        which fails the install. An untouched default is replaced by the
+        first free port from 8081 to 8089, and the install fails only when
+        all ten are taken. The port used is recorded in the install log and
+        in strategies.d\00-http.yaml (see SeedConfig).
       -->
       <Dialog Id="SenHubOptionsDlg" Width="370" Height="270" Title="[ProductName] Setup">
         <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
@@ -394,7 +412,7 @@
           <Publish Property="LICENSE_FILE" Value="[LICENSE_FILE]" Order="2" />
         </Control>
 
-        <Control Id="PortLabel" Type="Text" X="20" Y="112" Width="330" Height="24" NoPrefix="yes" Text="Port of the web console and of the PRTG / Nagios endpoints, on this machine only (default 8080):" />
+        <Control Id="PortLabel" Type="Text" X="20" Y="112" Width="330" Height="24" NoPrefix="yes" Text="Port of the web console and of the PRTG / Nagios endpoints, on this machine only. If 8080 is taken, the first free port up to 8089 is used:" />
         <Control Id="PortEdit" Type="Edit" X="20" Y="138" Width="60" Height="18" Property="HTTP_PORT" Integer="yes" />
         <Control Id="PortHint" Type="Text" X="86" Y="141" Width="264" Height="15" NoPrefix="yes" Text="The console will answer on http://localhost:&lt;port&gt;/" />
 
