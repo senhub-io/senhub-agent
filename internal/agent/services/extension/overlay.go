@@ -5,8 +5,7 @@ import "senhub-agent.go/internal/agent/probes/spec"
 // OverlayTarget is the loaded configuration as an overlay may change it.
 // It exposes only what an overlay is allowed to touch: whether a probe
 // runs, its interval, whole managed probes and the entity detection
-// switches. A local probe's connection parameters and credentials, and
-// every output, stay out of reach.
+// switches. A local element's credentials stay out of reach: an adoption may not send them to a new target.
 type OverlayTarget interface {
 	// Probes lists the probes of the local configuration, in file order.
 	Probes() []OverlayProbe
@@ -35,6 +34,23 @@ type OverlayTarget interface {
 	// declared by SENHUB_PROBE_* environment variables, Interval is
 	// non-zero and outside 10..3600, or Params carries "interval".
 	AdoptProbe(p ManagedProbe) bool
+	// AddOutput appends a managed output that no local file defines. The
+	// configuration runs at most one output per type, keyed by type: it
+	// returns false, changing nothing, when the name or the type is empty,
+	// or when an output of that type is already configured. An output with
+	// Enabled false is recorded as disabled and is not instantiated: no
+	// connection, no queue replay.
+	AddOutput(o ManagedOutput) bool
+	// AdoptOutput replaces, in memory, the local output named o.Name with
+	// the managed definition o: same name and same type. A parameter o does
+	// not carry keeps its local value, secrets included; a list or an object
+	// is replaced whole. With Enabled false the output is taken out of the
+	// running configuration and recorded as disabled; its files and its
+	// on-disk queue are left alone. It returns false, changing nothing, when
+	// no local output has that name, the types differ, or o changes a
+	// parameter that says where the output connects (IsTargetParam) while a
+	// local secret-bearing parameter is left behind.
+	AdoptOutput(o ManagedOutput) bool
 	// Entities returns the entity detection switches.
 	Entities() EntitySwitches
 	// SetEntities replaces the entity detection switches.
@@ -48,6 +64,15 @@ type ManagedProbe struct {
 	Enabled  bool
 	Interval int            // seconds, 0 = probe default; else 10..3600
 	Params   map[string]any // JSON-decoded; the only reference allowed is an exact "${secret:fleet.<name>}" string, resolved by the agent
+}
+
+// ManagedOutput is a whole output defined by the overlay. Name is the
+// element's name; Type selects the strategy.
+type ManagedOutput struct {
+	Name    string
+	Type    string
+	Enabled bool
+	Params  map[string]any // JSON-decoded; the only reference allowed is an exact "${secret:fleet.<name>}" string, resolved by the agent
 }
 
 // OverlayProbe is one probe of the local configuration.
@@ -85,13 +110,22 @@ type OverlayProbe struct {
 
 // OverlayOutput is one output of the local configuration.
 type OverlayOutput struct {
-	// Name is the output's key in its file; it is also its type.
+	// Name is the output's key in its file. Local outputs are keyed by type, so Name and Type are equal for them.
 	Name string
 	Type string
 	// File is the strategies.d file that defines the output, relative to
 	// the configuration directory ("strategies.d/20-otlp.yaml"); empty
 	// when the output is written in the main file.
 	File string
+	// Params are the output's parameters as the file writes them, masked as
+	// OverlayProbe.Params are. Nil when the file cannot be read.
+	Params map[string]any
+	// SecretParams are the names of the local parameters that carry or may
+	// carry a secret, as for OverlayProbe.
+	SecretParams []string
+	// TargetParams are the sorted names of the reported parameters that say
+	// where the output connects (IsTargetParam).
+	TargetParams []string
 }
 
 // DetachedFile is a configuration file the agent set aside as

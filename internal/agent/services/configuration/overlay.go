@@ -117,7 +117,7 @@ func (t *overlayTarget) Outputs() []extension.OverlayOutput {
 			File: files[s.Name],
 		})
 	}
-	return out
+	return t.withReportedParams(out)
 }
 
 func reportedProbes(configPath string) (masked map[string]map[string]any, secretBearing map[string][]string, ok bool) {

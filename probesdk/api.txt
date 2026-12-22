@@ -43,6 +43,7 @@ alias LocalConfigurationData = senhub-agent.go/internal/agent/services/configura
   field AutoUpdate *senhub-agent.go/internal/agent/services/configuration.AutoUpdateConfig `yaml:"auto_update,omitempty"`
   field Cache *senhub-agent.go/internal/agent/services/configuration.CacheConfig `yaml:"cache,omitempty"`
   field ConfigVersion int `yaml:"config_version"`
+  field DisabledOutputs []senhub-agent.go/internal/agent/services/configuration.StorageConfig `yaml:"-"`
   field Entities *senhub-agent.go/internal/agent/services/configuration.EntitiesConfig `yaml:"entities,omitempty"`
   field Extensions map[string]interface{} `yaml:",inline"`
   field Governance map[string]interface{} `yaml:"governance,omitempty"`
@@ -198,6 +199,12 @@ const CheckWarn untyped string = "warn"
 alias ConfigFile = senhub-agent.go/internal/agent/services/extension.ConfigFile
   field Body []byte
   field Name string
+alias DetachedFile = senhub-agent.go/internal/agent/services/extension.DetachedFile
+  field File string
+  field Kind string
+  field Name string
+  field Type string
+  field Unreadable bool
 const DoctorFail untyped string = "fail"
 alias DoctorInput = senhub-agent.go/internal/agent/services/extension.DoctorInput
   field AgentAnswered bool
@@ -247,8 +254,10 @@ alias Host = senhub-agent.go/internal/agent/services/extension.Host
   imethod ApplyRevocations(token string) error
   imethod Authorized(feature string) bool
   imethod ConfigBlock(name string) (map[string]any, bool)
+  imethod DetachedFiles() []senhub-agent.go/internal/agent/services/extension.DetachedFile
   imethod DoctorReport() ([]byte, error)
   imethod EffectiveConfig() ([]senhub-agent.go/internal/agent/services/extension.ConfigFile, error)
+  imethod ElementDirWritable(dir string) error
   imethod FleetSecrets() (senhub-agent.go/internal/agent/services/extension.FleetSecretStore, error)
   imethod FullCatalog() senhub-agent.go/internal/agent/services/extension.FullCatalog
   imethod Health() senhub-agent.go/internal/agent/services/extension.Health
@@ -261,6 +270,7 @@ alias Host = senhub-agent.go/internal/agent/services/extension.Host
   imethod ProbeCatalog() []senhub-agent.go/internal/agent/services/extension.CatalogProbe
   imethod PublishStatus(status map[string]any)
   imethod ReloadConfig() error
+  imethod RenameElementFile(file string, detach bool) error
   imethod Restart(reason string) error
   imethod SetAutoUpdatePaused(paused bool)
   imethod SetLogLevel(level string) error
@@ -285,6 +295,11 @@ alias LicenseRefusal = senhub-agent.go/internal/agent/services/extension.License
   field Reason string
   method (*senhub-agent.go/internal/agent/services/extension.LicenseRefusal) Error() string
   method (*senhub-agent.go/internal/agent/services/extension.LicenseRefusal) Unwrap() error
+alias ManagedOutput = senhub-agent.go/internal/agent/services/extension.ManagedOutput
+  field Enabled bool
+  field Name string
+  field Params map[string]any
+  field Type string
 alias ManagedProbe = senhub-agent.go/internal/agent/services/extension.ManagedProbe
   field Enabled bool
   field Interval int
@@ -298,9 +313,18 @@ alias OutputHealth = senhub-agent.go/internal/agent/services/extension.OutputHea
   field LastError string
   field LastSent time.Time
   field Name string
+alias OverlayOutput = senhub-agent.go/internal/agent/services/extension.OverlayOutput
+  field File string
+  field Name string
+  field Params map[string]any
+  field SecretParams []string
+  field TargetParams []string
+  field Type string
 alias OverlayProbe = senhub-agent.go/internal/agent/services/extension.OverlayProbe
   field DisabledLocally bool
   field EnvDefined bool
+  field File string
+  field FileProbes int
   field Interval int
   field Name string
   field Params map[string]any
@@ -308,9 +332,12 @@ alias OverlayProbe = senhub-agent.go/internal/agent/services/extension.OverlayPr
   field TargetParams []string
   field Type string
 alias OverlayTarget = senhub-agent.go/internal/agent/services/extension.OverlayTarget
+  imethod AddOutput(o senhub-agent.go/internal/agent/services/extension.ManagedOutput) bool
   imethod AddProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
+  imethod AdoptOutput(o senhub-agent.go/internal/agent/services/extension.ManagedOutput) bool
   imethod AdoptProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
   imethod Entities() senhub-agent.go/internal/agent/services/extension.EntitySwitches
+  imethod Outputs() []senhub-agent.go/internal/agent/services/extension.OverlayOutput
   imethod Probes() []senhub-agent.go/internal/agent/services/extension.OverlayProbe
   imethod SetEntities(senhub-agent.go/internal/agent/services/extension.EntitySwitches)
   imethod SetProbeEnabled(name string, enabled bool) bool
@@ -749,6 +776,7 @@ type senhub-agent.go/internal/agent/services/configuration.LocalConfigurationDat
   field AutoUpdate *senhub-agent.go/internal/agent/services/configuration.AutoUpdateConfig `yaml:"auto_update,omitempty"`
   field Cache *senhub-agent.go/internal/agent/services/configuration.CacheConfig `yaml:"cache,omitempty"`
   field ConfigVersion int `yaml:"config_version"`
+  field DisabledOutputs []senhub-agent.go/internal/agent/services/configuration.StorageConfig `yaml:"-"`
   field Entities *senhub-agent.go/internal/agent/services/configuration.EntitiesConfig `yaml:"entities,omitempty"`
   field Extensions map[string]interface{} `yaml:",inline"`
   field Governance map[string]interface{} `yaml:"governance,omitempty"`
@@ -780,6 +808,7 @@ type senhub-agent.go/internal/agent/services/configuration.ProbeConfig struct
 type senhub-agent.go/internal/agent/services/configuration.ShowMode int
   underlying int
 type senhub-agent.go/internal/agent/services/configuration.StorageConfig struct
+  field Label string `json:"-" yaml:"-"`
   field Name string `json:"name"`
   field Params senhub-agent.go/internal/agent/services/configuration.StorageConfigParams `json:"params"`
 type senhub-agent.go/internal/agent/services/datasample.Probe struct
@@ -813,8 +842,10 @@ type senhub-agent.go/internal/agent/services/extension.Host interface
   imethod ApplyRevocations(token string) error
   imethod Authorized(feature string) bool
   imethod ConfigBlock(name string) (map[string]any, bool)
+  imethod DetachedFiles() []senhub-agent.go/internal/agent/services/extension.DetachedFile
   imethod DoctorReport() ([]byte, error)
   imethod EffectiveConfig() ([]senhub-agent.go/internal/agent/services/extension.ConfigFile, error)
+  imethod ElementDirWritable(dir string) error
   imethod FleetSecrets() (senhub-agent.go/internal/agent/services/extension.FleetSecretStore, error)
   imethod FullCatalog() senhub-agent.go/internal/agent/services/extension.FullCatalog
   imethod Health() senhub-agent.go/internal/agent/services/extension.Health
@@ -827,6 +858,7 @@ type senhub-agent.go/internal/agent/services/extension.Host interface
   imethod ProbeCatalog() []senhub-agent.go/internal/agent/services/extension.CatalogProbe
   imethod PublishStatus(status map[string]any)
   imethod ReloadConfig() error
+  imethod RenameElementFile(file string, detach bool) error
   imethod Restart(reason string) error
   imethod SetAutoUpdatePaused(paused bool)
   imethod SetLogLevel(level string) error
@@ -853,9 +885,12 @@ type senhub-agent.go/internal/agent/services/extension.OutputHealth struct
   field LastSent time.Time
   field Name string
 type senhub-agent.go/internal/agent/services/extension.OverlayTarget interface
+  imethod AddOutput(o senhub-agent.go/internal/agent/services/extension.ManagedOutput) bool
   imethod AddProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
+  imethod AdoptOutput(o senhub-agent.go/internal/agent/services/extension.ManagedOutput) bool
   imethod AdoptProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
   imethod Entities() senhub-agent.go/internal/agent/services/extension.EntitySwitches
+  imethod Outputs() []senhub-agent.go/internal/agent/services/extension.OverlayOutput
   imethod Probes() []senhub-agent.go/internal/agent/services/extension.OverlayProbe
   imethod SetEntities(senhub-agent.go/internal/agent/services/extension.EntitySwitches)
   imethod SetProbeEnabled(name string, enabled bool) bool

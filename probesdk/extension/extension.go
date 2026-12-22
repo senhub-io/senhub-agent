@@ -44,11 +44,13 @@ type (
 	// as <file>.detached.
 	OverlayOutput = iextension.OverlayOutput
 	DetachedFile  = iextension.DetachedFile
-	// ManagedProbe is a whole probe an overlay adds; CatalogProbe and
-	// CatalogParam describe the probe types the agent can run.
-	ManagedProbe = iextension.ManagedProbe
-	CatalogProbe = iextension.CatalogProbe
-	CatalogParam = iextension.CatalogParam
+	// ManagedProbe and ManagedOutput are whole elements an overlay adds
+	// or adopts; CatalogProbe and CatalogParam describe the probe types
+	// the agent can run.
+	ManagedProbe  = iextension.ManagedProbe
+	ManagedOutput = iextension.ManagedOutput
+	CatalogProbe  = iextension.CatalogProbe
+	CatalogParam  = iextension.CatalogParam
 	// FullCatalog and CatalogOutput carry the whole parameter description
 	// of every probe and output type (Host.FullCatalog).
 	FullCatalog   = iextension.FullCatalog
