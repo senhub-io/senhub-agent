@@ -12,12 +12,15 @@ import (
 	"testing"
 )
 
-var debugWindowGuardRawKey = regexp.MustCompile(`^(line|message|msg|body|payload|output|stdout|stderr|xml|data|response|response_body|raw|content|record|text|entry|command)$`)
+var debugWindowGuardRawKey = regexp.MustCompile(`^(line|message|msg|body|payload|output|stdout|stderr|xml|data|response|response_body|raw|content|record|text|entry|command|tags)$`)
 
 var debugWindowGuardAllowed = map[string]string{
-	"agent/probes/subcollect": "message is a caller-supplied literal",
-	"agent/windows/pdh":       "PDH status text, no external content",
-	"agent/probes/network":    "WMI query text written by the agent",
+	"agent/probes/subcollect":  "message is a caller-supplied literal",
+	"agent/windows/pdh":        "PDH status text, no external content",
+	"agent/probes/network":     "WMI query text written by the agent",
+	"agent/probes/cpu":         "tags of the probe's own host metrics, built by the agent",
+	"agent/probes/memory":      "tags of the probe's own host metrics, built by the agent",
+	"agent/probes/logicaldisk": "tags of the probe's own host metrics, built by the agent",
 }
 
 type debugWindowGuardFile struct {

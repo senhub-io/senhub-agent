@@ -20,6 +20,7 @@ var debugWindowExclusions = []struct{ Prefix, Why string }{
 	{Prefix: "server", Why: "the local HTTP API: requests, paths and authentication material"},
 	{Prefix: "data_store", Why: "logs event bodies (message tag) of stored points"},
 	{Prefix: "strategy", Why: "every output: debug lines carry whole outgoing payloads"},
+	{Prefix: "transformer", Why: "logs the complete tag map of every point, including points from excluded probes"},
 	{Prefix: "probe.exec", Why: "logs the command line and the raw stderr of the executed command"},
 	{Prefix: "probe.syslog", Why: "logs received syslog message bodies"},
 	{Prefix: "probe.event", Why: "receives events whose bodies are external content"},
