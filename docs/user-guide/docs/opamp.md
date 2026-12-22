@@ -22,7 +22,7 @@ The `opamp:` block of `agent.yaml` configures the client.
 | `opamp.overlay.signing_keys` | empty | Pinned ed25519 public keys. Each entry has `id` and `public_key`. A key never arrives over OpAMP. |
 | `opamp.overlay.managed_probe_types` | empty | Probe types the server may create as managed probes. Empty means every type except `exec`. |
 | `opamp.license_from_server` | `false` | Receives the licence and the revocation list from the fleet server. While it is `true`, `license activate` and `license remove` refuse: the server is the only writer of the licence. See [Licence delivered by the server](#licence-delivered-by-the-server). |
-| `opamp.remote_actions` | every action except `detach` | Actions the agent accepts from the fleet server: `restart`, `diagnostics`, `probe_test`, `debug_window`, `detach`. A list replaces the default; `[]` accepts none. An action left out is not announced to the server, and a request for it is refused. `config check` reports an unknown name as an error; the running agent ignores it and logs a warning. `probe_test`, `debug_window` and `detach` have no effect in this version. |
+| `opamp.remote_actions` | every action except `detach` | Actions the agent accepts from the fleet server: `restart`, `diagnostics`, `probe_test`, `debug_window`, `detach`. A list replaces the default; `[]` accepts none. An action left out is not announced to the server, and a request for it is refused. `config check` reports an unknown name as an error; the running agent ignores it and logs a warning. `probe_test` and `detach` have no effect in this version. |
 
 Minimal example:
 
@@ -300,6 +300,40 @@ The agent also announces `io.senhub.diagnostics/v2`, adding `sample`: the last p
 - Private tags are omitted; secret-like attribute names become `***`, and credentials in URL user info, query tokens, and `password=` pairs are masked. Values are cut at 1 KiB; report masking also applies.
 - Over 256 KiB, halve points per probe until the report fits, then remove probes. The section and report are marked `truncated`. Omission order places `sample` after `doctor` and before `status` and `health`.
 - `sample` requires `diagnostics` in `opamp.remote_actions`; without it, neither capability is announced and sample requests get `not_permitted`.
+
+## Debug logs for a limited time
+
+The custom capability `io.senhub.debug-window/v1` lets a server ask the agent to log at debug level for up to 30 minutes. The window can cover the whole agent or only some probe types. The agent restores its levels on its own when the time is up. The window does not create any file on disk.
+
+- **Duration:** The request gives minutes. The agent caps the duration at 30 minutes, whatever the server asks, and refuses less than one minute.
+- **Scope:** An empty probe type list covers every module of the agent, except those listed under **Modules never raised** below. A list such as `mysql`, `postgresql` raises only the log modules of those types, such as `probe.mysql` and `probe.mysql.*`. Two probes of the same type share their log module, so the window covers every probe of a listed type. A type the agent does not know, or one of the probe types above, is refused.
+- **Replace and close:** A new request while a window is open replaces it, with a new scope and a new end at most 30 minutes from now. The server can close the window early. A request repeated with the same `request_id` returns the same answer and does not move the end.
+- **Above the level in force:** The window sits above the configured level and above a `log.level` set by an overlay. When it ends, the agent returns to the level in force at that moment.
+- **Modules never raised:** A window never raises the modules whose debug lines carry raw external content or secret material that log masking cannot recognise: `configuration`, `opamp`, `extension`, `server`, `data_store`, `transformer`, every output (`strategy.*`), and the probe types `exec`, `syslog`, `event`, `otlp_receiver`, `filetail`, `linux_logs`, `windows_eventlog`, `kubernetes_logs`, `snmp_trap`, `azure_container_apps`, `azure_container_app_jobs`, `citrix`, `netscaler` and `redfish`. Every other line is masked as at any other level.
+- **When it ends:** The window ends when the requested time expires, when the server closes it, when OpAMP is turned off or unlicensed, or when its block becomes invalid. It also ends when `debug_window` leaves `opamp.remote_actions`, and when the agent stops. A restart always starts at the normal level. The end does not depend on the server. An agent that loses its server still closes the window on time.
+
+Debug lines go to the agent log file and, under systemd, to the journal. They do not go through the outputs. The server reads them with a diagnostics report using `log_tail` with minimum level `debug`. The log file rotates at 10 MB with 5 archives. Thirty minutes do not fill the disk, but on a busy agent they can push the oldest archive out.
+
+While a window is open:
+
+- **Health:** The `debug_window` component is healthy, with status `active` and the opening time as its start time. It has two children: `debug_until`, whose time is the end of the window, and `scope`, with status `agent` or `probe_types:` followed by the comma-separated types. The component disappears when the window ends.
+- **Doctor and status:** `senhub-agent doctor` adds `debug logs until <time> (<scope>)` to the OpAMP line. `senhub-agent status --json` carries `debug_window_until` and `debug_window_scope` under the OpAMP extension.
+- **Logs:** The agent logs the opening and end at WARN, with `event` set to `agent.debug_window.open` or `agent.debug_window.close`. Close events include the reason: `request`, `expired`, `not_permitted`, `opamp_off` or `shutdown`.
+
+The server sends a request as a message of type `request`; a message of type `stop` always closes the window, whatever its content. A request to open a window for 15 minutes on MySQL probes, and a request to close it (sent as a `request` with `action: close`, or as a `stop`):
+
+```json
+{"request_id": "01JF8K2", "action": "open", "minutes": 15, "probe_types": ["mysql"]}
+{"request_id": "01JF8K3", "action": "close"}
+```
+
+The answer to the open request:
+
+```json
+{"request_id": "01JF8K2", "schema": "senhub.debug-window.report/v1", "agent_version": "0.7.5", "generated_at": "2026-12-22T10:00:00Z", "status": "active", "until": "2026-12-22T10:15:00Z", "minutes": 15, "probe_types": ["mysql"]}
+```
+
+When `action` is absent, it defaults to `open`. A refusal carries `error` with a code: `bad_request` for an unreadable request, a duration below one minute, or an invalid, unknown or excluded probe type; `not_permitted`; `unsupported`; or `failed`. The capability is announced when `opamp.remote_actions` permits `debug_window`, which it does by default. Otherwise it is not announced, and a request that arrives anyway is refused with `not_permitted`.
 
 ## State and persistence
 
