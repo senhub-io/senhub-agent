@@ -219,7 +219,7 @@ func (cm *ConfigurationManager) validateProbeSchema(probeName string, config map
 
 	cm.logger.Debug().
 		Str("probe", probeName).
-		Any("config", configuration.SanitizeOutputParamsForLog("http", config)).
+		Any("config", configuration.SanitizeProbeParamsForLog(probeName, config)).
 		Msg("Validating probe schema")
 
 	result := ValidationTestResult{
