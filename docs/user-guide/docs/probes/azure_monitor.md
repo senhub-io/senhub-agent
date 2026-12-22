@@ -78,14 +78,17 @@ The secret is taken from the first of these that is set: `client_secret`, `clien
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
-<!-- sha256:7a359e23a8079f1832fe1137ef1a8f8dcd4df1156c96e0e8b7489082f88089f1 -->
+<!-- sha256:4d366331207909384a8533f06be9919d9f23240004cf87959aeeca1b73b1db08 -->
 
 | Parameter | Must set | Default | Description |
 |---|---|---|---|
-| `tenant_id` | In practice | - | Entra ID tenant (directory) ID; required unless SENHUB_AZURE_TENANT_ID is set for every Azure probe of the agent |
-| `client_id` | In practice | - | Application (client) ID of the app registration; required unless SENHUB_AZURE_CLIENT_ID is set |
-| `client_secret` | In practice | - | Client secret of the app registration; one of client_secret, client_secret_file, SENHUB_AZURE_CLIENT_SECRET or SENHUB_AZURE_CLIENT_SECRET_FILE is required, in that order. A secret: reference it with `${secret:…}`, `${env:…}` or `${file:…}` rather than writing it in the file |
+| `tenant_id` | In practice | - | Entra ID tenant (directory) ID; required unless SENHUB_AZURE_TENANT_ID is set for every Azure probe of the agent; not needed with auth: managed_identity |
+| `client_id` | In practice | - | Application (client) ID of the app registration; required unless SENHUB_AZURE_CLIENT_ID is set; with auth: managed_identity, the client ID of a user-assigned identity (empty for the system-assigned one) |
+| `client_secret` | In practice | - | Client secret of the app registration; one of client_secret, client_secret_file, SENHUB_AZURE_CLIENT_SECRET or SENHUB_AZURE_CLIENT_SECRET_FILE is required, in that order; with auth: client_secret (the default) only. A secret: reference it with `${secret:…}`, `${env:…}` or `${file:…}` rather than writing it in the file |
 | `client_secret_file` | No | - | File holding the client secret; read when the probe is configured. Used when client_secret is not set |
+| `auth` | No | `client_secret` | How the probe authenticates to Entra ID: client_secret (default), certificate (an app registration certificate, certificate_file), or managed_identity (the identity of the Azure VM the agent runs on; client_id then names a user-assigned identity, empty for the system-assigned one). One of `client_secret`, `certificate`, `managed_identity` |
+| `certificate_file` | If `auth` is `certificate` | - | PEM file holding the app registration's certificate and its unencrypted RSA private key, read when the probe is configured. With auth: certificate. A .pfx must be converted to PEM first |
+| `certificate_key_file` | No | - | PEM file holding the private key, when certificate_file holds only the certificate |
 | `subscription_ids` | In practice | - | Subscriptions to discover and read; the application needs Reader (discovery) and Monitoring Reader (metrics) on each. SENHUB_AZURE_SUBSCRIPTION_ID is used when empty |
 | `subscription_id` | No | - | A single subscription, when subscription_ids is not set |
 | `interval` | No | `60` | Seconds between two metric reads |
