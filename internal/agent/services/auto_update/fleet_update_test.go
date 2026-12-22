@@ -2,6 +2,7 @@ package auto_update
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"aead.dev/minisign"
 
 	"senhub-agent.go/internal/agent/cliArgs"
+	"senhub-agent.go/internal/agent/lifecycle"
 	"senhub-agent.go/internal/agent/services/agentstate"
 	"senhub-agent.go/internal/agent/services/configuration"
 )
@@ -1094,5 +1096,125 @@ func TestFleetUpdate_RecordsUpdateAvailability(t *testing.T) {
 				t.Errorf("availability = (%q, %v, %v), want (\"0.7.2\", %v, true)", offered, newer, known, c.wantNewer)
 			}
 		})
+	}
+}
+
+// TestStart_ADirectiveSetBeforeStartRulesTheFirstCheck verifies that a
+// pre-start directive controls the initial registry check.
+func TestStart_ADirectiveSetBeforeStartRulesTheFirstCheck(t *testing.T) {
+	tests := []struct {
+		name      string
+		directive *Directive
+		wantCalls bool
+	}{
+		{name: "held by a server", directive: &Directive{Auto: false}, wantCalls: false},
+		{name: "local file alone", directive: nil, wantCalls: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cleanUpdateState(t)
+			srv, calls := newCountingRegistry(t)
+			cfg := newMockConfiguration("", `{"agent":{"version":"latest","registry_url":"`+srv.URL+`","update_enabled":true}}`)
+			a := newTestAutoUpdate(cfg, srv.Client())
+			a.stateDir = t.TempDir()
+
+			SetDirective(tt.directive)
+			if err := a.Start(context.Background()); err != nil {
+				t.Fatalf("Start() error = %v", err)
+			}
+			a.onConfigChange("test")
+
+			if tt.wantCalls {
+				deadline := time.Now().Add(2 * time.Second)
+				for calls.Load() == 0 && time.Now().Before(deadline) {
+					time.Sleep(10 * time.Millisecond)
+				}
+			} else {
+				time.Sleep(300 * time.Millisecond)
+			}
+
+			if err := a.Shutdown(context.Background()); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+			if got := calls.Load() > 0; got != tt.wantCalls {
+				t.Errorf("registry called = %v, want %v (calls = %d)", got, tt.wantCalls, calls.Load())
+			}
+		})
+	}
+}
+
+// slowStopService is a service whose shutdown blocks for a configured duration.
+type slowStopService struct {
+	wait time.Duration
+}
+
+func (s *slowStopService) GetName() string {
+	return "slow"
+}
+
+func (s *slowStopService) Start(context.Context) error {
+	return nil
+}
+
+func (s *slowStopService) StopBudget() time.Duration {
+	return s.wait + time.Second
+}
+
+func (s *slowStopService) Shutdown(ctx context.Context) error {
+	timer := time.NewTimer(s.wait)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	return nil
+}
+
+// TestALongStopNeverLetsAHeldUpdaterLookForAVersion verifies that configuration
+// changes cannot trigger registry lookups after the updater has stopped.
+func TestALongStopNeverLetsAHeldUpdaterLookForAVersion(t *testing.T) {
+	cleanUpdateState(t)
+	srv, calls := newCountingRegistry(t)
+	cfg := newMockConfiguration("", `{"agent":{"version":"latest","registry_url":"`+srv.URL+`","update_enabled":true}}`)
+	a := newTestAutoUpdate(cfg, srv.Client())
+	a.stateDir = t.TempDir()
+	SetDirective(&Directive{Auto: false})
+
+	supervisor := lifecycle.NewSupervisor(a.logger.Logger)
+	if errs := supervisor.Start(context.Background(), &slowStopService{wait: 3 * time.Second}, a); len(errs) != 0 {
+		t.Fatalf("Start() returned errors: %v", errs)
+	}
+
+	done := make(chan struct{})
+	shutdownErrs := make(chan []error, 1)
+	go func() {
+		shutdownErrs <- supervisor.Shutdown(context.Background())
+		close(done)
+	}()
+
+	rounds := 0
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+
+loop:
+	for {
+		select {
+		case <-done:
+			break loop
+		case <-ticker.C:
+			a.onConfigChange("test")
+			rounds++
+		}
+	}
+
+	if errs := <-shutdownErrs; len(errs) != 0 {
+		t.Errorf("Shutdown() returned errors: %v", errs)
+	}
+	if got := calls.Load(); got != 0 {
+		t.Errorf("registry calls = %d, want 0", got)
+	}
+	if rounds < 50 {
+		t.Errorf("configuration-change rounds = %d, want at least 50", rounds)
 	}
 }

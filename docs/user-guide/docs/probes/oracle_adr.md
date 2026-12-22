@@ -12,7 +12,7 @@ The probe needs no database account and runs no SQL. It emits OTLP log records a
 **Collected data:**
 
 - Database and ASM alert records, with severity derived from the ADR level or error content
-- Failed listener connections and TNS errors, plus counters for successful and failed connections
+- Listener entries counted by return code, and one record per refused entry (XML listener log)
 - Privileged audit sessions from `audit_file_dest`
 - File read, rotation, truncation and decoding counters
 - Followed-file and audit-directory gauges
@@ -40,7 +40,7 @@ The probe needs no database account and runs no SQL. It emits OTLP log records a
   params:
     alert_logs:
       - "/u01/app/oracle/diag/rdbms/orcl/ORCL/trace/alert_ORCL.log"
-      - "/u01/app/oracle/diag/tnslsnr/db1/listener/trace/listener.log"
+      - "/u01/app/oracle/diag/tnslsnr/db1/listener/alert/log.xml"
     format: text
     start_at: beginning
     bookmark_path: "/var/lib/senhub-agent/oracle-adr-explicit.oracle_adr.json"
@@ -51,7 +51,7 @@ Explicit entries in `alert_logs` are followed in addition to discovered files. A
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
-<!-- sha256:f565dd4863ef1bc8dd20bdee5ed860c9cf4d18c15bec41832dd47e74bf01fb53 -->
+<!-- sha256:06bdf585849a84c9031a07224627f43c60f694690dd1219d8572a7d6a64f1de9 -->
 
 | Parameter | Must set | Default | Description |
 |---|---|---|---|
@@ -68,7 +68,6 @@ Explicit entries in `alert_logs` are followed in addition to discovered files. A
 | `audit_max_files` | No | `200` | Maximum audit files re-parsed per scan; minimum 1. Example: `200` |
 | `audit_max_file_size` | No | `8388608` | Largest audit file parsed, in bytes (64 KiB to 64 MiB); a larger file is reported as oversized and not read |
 | `start_at` | No | `end` | Position used for files without a usable bookmark. One of `end`, `beginning`. Example: `end` |
-| `listener_max_clients` | No | `50` | Maximum distinct listener client tuples before aggregation into other; minimum 1. Example: `50` |
 | `bookmark_path` | No | - | Bookmark file path; empty uses the agent state directory and probe name. Example: `/var/lib/senhub-agent/oracle-adr.oracle_adr.json` |
 | `interval` | No | `60` | Metrics collection interval in seconds; minimum 10. Example: `60` |
 
@@ -82,7 +81,7 @@ The read position is stored in `bookmark_path`. By default, the bookmark is `<pr
 
 An ADR rotation, where `log.xml` is renamed to `log_N.xml`, is detected using the file inode and a CRC of its first 1000 bytes. The unread tail of the rotated file is read before the new file. A truncated file is read again from the start. A record that is still being written is left for the next poll, so a partial record is not emitted.
 
-Successful listener connections are counted rather than emitted individually. Counts are kept per service, client address and program, with at most `listener_max_clients` distinct combinations per home, which defaults to 50. Remaining combinations are grouped under `other`. Counters are published every `interval` seconds, which defaults to 60 and has a minimum of 10.
+Listener entries are counted by return code. Counters are published every `interval` seconds, which defaults to 60 and has a minimum of 10.
 
 ## What is collected
 
@@ -100,9 +99,19 @@ Every database alert and ASM record becomes one OTLP log record. ADR severity le
 | `ORA-00600`, `ORA-07445` or `ORA-04031` | Raised to ERROR |
 | Text record containing an ORA code | ERROR |
 
-Failed listener connections, meaning a return code other than 0, and records containing TNS errors are emitted as ERROR records. Routine listener commands such as `service_update`, `status` and `ping` are dropped. Successful connections are represented only by `senhub.oracle.listener.connections`.
+With the XML listener log, each entry whose return code is not 0 is emitted as an ERROR record that holds the return code (`oracle.listener.rc`, and `oracle.error.code` as `TNS-nnnnn`) and the time, without any text of the entry. Every entry, return code 0 included, is counted in `senhub.oracle.listener.entries`.
 
-Alert, ASM and listener record bodies contain only lines that strictly match a known diagnostic form at column 0. These forms are ORA- and TNS- messages, dropped when they contain a credential keyword, `Errors in file <trace>.trc`, `Incident details in: <dir>`, ADR timestamp lines, and fixed informational lines. The informational lines cover log switches (`Thread N advanced to log sequence`, `Current log#`, `cannot allocate new log`, `Checkpoint not complete`, and log switch checkpoint lines), instance startup and shutdown (`Starting ORACLE instance (normal)`, `Shutting down instance (immediate)`, and `Instance shutdown complete`), archived logs (`Archived Log entry ...`) and deleted managed files (`Deleted Oracle managed file`). Every other line is dropped, including SQL statements. The body then ends with `[n lines omitted]`, and the record carries `oracle.content_omitted=true`. ORA codes, the incident id and the trace file are extracted from the kept lines. Listener connection fields (service, client address, program, user and return code) are extracted from the connection line as attributes.
+Alert and ASM record bodies contain only lines that strictly match a known diagnostic form at column 0. These forms are ORA- and TNS- messages, dropped when they contain a credential keyword, `Errors in file <trace>.trc`, `Incident details in: <dir>`, ADR timestamp lines, and fixed informational lines. The informational lines cover log switches (`Thread N advanced to log sequence`, `Current log#`, `cannot allocate new log`, `Checkpoint not complete`, and log switch checkpoint lines), instance startup and shutdown (`Starting ORACLE instance (normal)`, `Shutting down instance (immediate)`, and `Instance shutdown complete`), archived logs (`Archived Log entry ...`) and deleted managed files (`Deleted Oracle managed file`). Every other line is dropped, including SQL statements. The body then ends with `[n lines omitted]`, and the record carries `oracle.content_omitted=true`. ORA codes, the incident id and the trace file are extracted from the kept lines. This body is the raw text of the kept lines and may contain text supplied by a client: base alerts on the code attributes and on the counters, not on the body.
+
+#### Listener log format
+
+In the XML listener log, `alert/log.xml`, the default with `format: xml`, the probe reads the return code that ends each entry. A code is accepted only as a number of at most five digits; any other entry, including a message line that is not an entry, counts under `unknown` and is not exported. The probe gives refused connections by error code, but not by client address or service. The counter by return code is indicative: use it for trends, not as evidence about one connection.
+
+A listener log read in text format provides a record count only. Each entry counts in `senhub.oracle.adr.records`, and it is not exported as a log record. No return code or error code is available: they require the XML log.
+
+The agent logs a warning once at start when a listener is read in text format, naming the setting to change, `format`, or `alert_logs` for an explicit path. With the default `format: xml`, a listener log that exists only in text format is not read at all: the probe reads nothing from it until `format` is set to `text`, and then only counts its records. A warning says so at start.
+
+For alert and ASM logs, once a record holds a connect descriptor (`CONNECT_DATA` or an `ADDRESS` block), no error code, trace file or incident number is taken from that line or the rest of the record, in XML and in text format. For example, a `Fatal NI connect error` for an outgoing connection writes its descriptor first, so its TNS codes stay in the text but not in the code attribute, while incoming errors keep their codes. Codes read from alert and ASM logs in text format are indicative.
 
 Credential keywords are matched as a case-insensitive substring of the raw text: `IDENTIFIED`, `PASSWORD`, `PWD`, `SECRET`, `KEYSTORE`, `WALLET`, `REPLACE`, `USING`, `BY VALUES` and `CREDENTIAL`. No masking is done anywhere. Text that holds one is omitted.
 
@@ -114,11 +123,11 @@ When the probe encounters an audit anomaly, it sends a WARN record with the even
 
 When an audit file breaks its own structure, such as a declared length that does not match, an unterminated field, an undecodable XML record, or a last record still cut once the file is settled, the probe does not guess where the next record starts, because a guess could be steered by text written inside a value. It publishes the record it was reading with the fields read so far and the anomaly, then emits one ERROR record with the event name oracle.audit.file_not_exported, giving the file, byte offset, file size, records exported so far, and reason, and counts it in senhub.oracle.audit.files_not_exported. That ERROR is raised again each time the file changes while it remains stopped. Such breaks are written either by Oracle or by someone with write access to the audit directory, which is why the probe reports them and stops on that file.
 
-A skipped alert or listener record, because it is too large for `max_read_bytes` or not decodable, is published as a fixed message giving only its size, file and offset. Its content is never published, and a skip in progress survives a restart and a rotation.
+A skipped alert or ASM record, because it is too large for `max_read_bytes` or not decodable, is published as a fixed message giving only its size, file and offset. A skipped listener record counts under `unknown`. Its content is never published, and a skip in progress survives a restart and a rotation.
 
 A status other than 0 produces WARN severity. INCIDENT_ERROR alert records use the event name `oracle.adr.incident`.
 
-Log attributes include the ADR source and home, file path and name, ADR organization and component identifiers, message identifiers and type, level, host, process, container and incident fields, and extracted error codes. Listener records add command, service and client fields. Audit records add action, database user, privilege, operating-system user, terminal, status, database ID and session ID.
+Log attributes include the ADR source and home, file path and name, ADR organization and component identifiers, message identifiers and type, level, host, process, container and incident fields, and extracted error codes. Listener records hold only the source, home, file, return code and error code. Audit records add action, database user, privilege, operating-system user, terminal, status, database ID and session ID.
 
 The record timestamp is the time written by Oracle. The observed timestamp is the time at which the probe read the record.
 
@@ -128,9 +137,9 @@ All counters are cumulative since the agent started. Every datapoint also has th
 
 | Metric | Type | Unit | Split by | Description |
 |---|---|---|---|---|
-| `senhub.oracle.adr.records` | Counter | `{record}` | by `oracle.adr.source`, `oracle.adr.home`, `oracle.adr.severity` | OTLP log records emitted by source, home and severity |
-| `senhub.oracle.adr.errors` | Counter | `{error}` | by `oracle.adr.source`, `oracle.adr.home`, `oracle.error.code` | ORA and TNS error codes found in records |
-| `senhub.oracle.listener.connections` | Counter | `{connection}` | by `oracle.adr.home`, `oracle.service.name`, `client.address`, `oracle.client.program`, `oracle.listener.result` | Listener connections by service, client and result |
+| `senhub.oracle.adr.records` | Counter | `{record}` | by `oracle.adr.source`, `oracle.adr.home`, `oracle.adr.severity` | Records exported by source, home and severity, plus the entries of a text listener log, which are counted without being exported |
+| `senhub.oracle.adr.errors` | Counter | `{error}` | by `oracle.adr.source`, `oracle.adr.home`, `oracle.error.code` | ORA error codes found in alert and ASM records |
+| `senhub.oracle.listener.entries` | Counter | `{entry}` | by `oracle.adr.home`, `oracle.listener.rc` | Listener entries by return code, 0 included |
 | `senhub.oracle.adr.read` | Counter | `By` | by `log.file.path` | Bytes read from each followed file |
 | `senhub.oracle.adr.rotations` | Counter | `{rotation}` | by `log.file.path` | Rotations detected for each followed file |
 | `senhub.oracle.adr.truncations` | Counter | `{truncation}` | by `log.file.path` | Truncations detected for each followed file |
@@ -142,7 +151,7 @@ All counters are cumulative since the agent started. Every datapoint also has th
 | `senhub.oracle.audit.anomalies` | Counter | `{anomaly}` | by `oracle.audit.dest`, `oracle.audit.anomaly` | Audit files or records not readable as declared |
 | `senhub.oracle.audit.files_not_exported` | Counter | `{file}` | by `oracle.audit.dest` | Audit files whose parsing stopped at a structure break |
 
-For `senhub.oracle.adr.errors`, at most 200 distinct `oracle.error.code` values are kept. Further codes are grouped under `other`. For listener connection counters, `oracle.listener.result` is `success` or `failure`.
+For `senhub.oracle.adr.errors`, at most 200 distinct `oracle.error.code` values are kept. Further codes are grouped under `other`.
 
 ## Metric reference
 
@@ -151,9 +160,9 @@ For `senhub.oracle.adr.errors`, at most 200 distinct `oracle.error.code` values 
 
 | Metric | Name | PRTG channel | Unit | Description |
 |---|---|---|---|---|
-| `senhub.oracle.adr.records` | `senhub.oracle.adr.records` | Oracle ADR Records {oracle.adr.source} {oracle.adr.home} {oracle.adr.severity} | # | Cumulative count of OTLP log records emitted by the Oracle ADR probe |
-| `senhub.oracle.adr.errors` | `senhub.oracle.adr.errors` | Oracle ADR Errors {oracle.adr.source} {oracle.adr.home} {oracle.error.code} | # | Cumulative count of ORA and TNS error codes found in followed records, with codes beyond 200 distinct values grouped under other |
-| `senhub.oracle.listener.connections` | `senhub.oracle.listener.connections` | Oracle Listener Connections {oracle.adr.home} {oracle.service.name} {client.address} {oracle.client.program} {oracle.listener.result} | # | Cumulative count of listener connections by home, service, client address, client program and result |
+| `senhub.oracle.adr.records` | `senhub.oracle.adr.records` | Oracle ADR Records {oracle.adr.source} {oracle.adr.home} {oracle.adr.severity} | # | Cumulative count of log records exported by the Oracle ADR probe, plus the entries of a text listener log, which are counted without being exported |
+| `senhub.oracle.adr.errors` | `senhub.oracle.adr.errors` | Oracle ADR Errors {oracle.adr.source} {oracle.adr.home} {oracle.error.code} | # | Cumulative count of ORA error codes found in alert and ASM records, with codes beyond 200 distinct values grouped under other |
+| `senhub.oracle.listener.entries` | `senhub.oracle.listener.entries` | Oracle Listener Entries {oracle.adr.home} {oracle.listener.rc} | # | Cumulative count of XML listener log entries by return code, 0 included; unknown when the code cannot be read |
 | `senhub.oracle.adr.read` | `senhub.oracle.adr.read` | Oracle ADR Bytes Read {log.file.path} | bytes | Cumulative number of bytes read from a followed file |
 | `senhub.oracle.adr.rotations` | `senhub.oracle.adr.rotations` | Oracle ADR Rotations {log.file.path} | # | Cumulative count of rotations detected for a followed file |
 | `senhub.oracle.adr.truncations` | `senhub.oracle.adr.truncations` | Oracle ADR Truncations {log.file.path} | # | Cumulative count of truncations detected for a followed file |
@@ -179,8 +188,8 @@ The probe health turns red when the polling loop stops, when a followed file can
 
 ## Outputs
 
-- OTLP log records for alert, ASM, failed listener, TNS error and privileged audit activity
-- OTLP counters and gauges for records, errors, listener connections and file-following state
+- OTLP log records for alert, ASM, refused listener entries and privileged audit activity
+- OTLP counters and gauges for records, errors, listener entries and file-following state
 - A bookmark file used to resume reading after a restart
 - Probe health status
 
