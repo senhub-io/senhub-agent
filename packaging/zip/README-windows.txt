@@ -5,7 +5,7 @@ This archive holds senhub-agent.exe (the agent) and senhub-console.exe
 (the web console launcher). Run every command below from an elevated
 PowerShell (Run as Administrator), in the folder holding the two files.
 
-Full documentation: https://agent.senhub.io/docs/installation/
+Full documentation: https://agent.senhub.io/docs/latest/installation/
 
 
 Which package to use
