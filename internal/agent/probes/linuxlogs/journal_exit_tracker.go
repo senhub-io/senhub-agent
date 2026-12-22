@@ -71,6 +71,13 @@ func (t *exitTracker) markStopping() {
 	t.mu.Unlock()
 }
 
+// isStopping reports whether a reader-initiated stop has begun.
+func (t *exitTracker) isStopping() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.stopping
+}
+
 // recordExit registers the subprocess exit exactly once. An exit that was not
 // preceded by markStopping is flagged unexpected. Closing done unblocks stop().
 func (t *exitTracker) recordExit(err error) {
