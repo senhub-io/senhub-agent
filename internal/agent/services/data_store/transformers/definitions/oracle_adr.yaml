@@ -177,7 +177,7 @@ metrics:
     unit: "#"
     category: "status"
     multi_instance_labels: ["oracle.audit.dest", "oracle.audit.anomaly"]
-    description: "Cumulative count of audit files or records the probe could not read as declared: length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error"
+    description: "Cumulative count of audit files or records the probe could not read as declared: length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error, rewritten"
     otel:
       name: senhub.oracle.audit.anomalies
       unit: "{anomaly}"
@@ -185,3 +185,17 @@ metrics:
     tag_to_attribute:
       oracle.audit.dest: oracle.audit.dest
       oracle.audit.anomaly: oracle.audit.anomaly
+
+  - name: "senhub.oracle.audit.files_not_exported"
+    channel: "oracle_audit_files_not_exported_{oracle.audit.dest}"
+    display_name: "Oracle Audit Files Not Exported {oracle.audit.dest}"
+    unit: "#"
+    category: "status"
+    multi_instance_labels: ["oracle.audit.dest"]
+    description: "Cumulative count of audit files whose parsing stopped at a structure break: the rest of the file is not exported"
+    otel:
+      name: senhub.oracle.audit.files_not_exported
+      unit: "{file}"
+      type: counter
+    tag_to_attribute:
+      oracle.audit.dest: oracle.audit.dest

@@ -54,7 +54,7 @@ func GroupLabels() map[string]string {
 	return out
 }
 
-var targetParamPattern = regexp.MustCompile(`(?i)(^|_)(host|hosts|hostname|url|urls|uri|endpoint|endpoints|address|addresses|addr|server|servers|dsn|target|targets|domain|ip|port|connection|connection_string)$`)
+var targetParamPattern = regexp.MustCompile(`(?i)(^|_)(host|hosts|hostname|url|urls|uri|endpoint|endpoints|address|addresses|addr|server|servers|dsn|target|targets|domain|ip|port|connection|connection_string|broker|brokers)$`)
 
 // IsTargetParam reports whether a parameter key says where a probe
 // connects. An overlay that adopts a local probe may not change such a

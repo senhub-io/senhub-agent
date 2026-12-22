@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/ibmi.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro**: requires a Pro or Enterprise license.
+    **License: Enterprise**: requires an Enterprise license.
 
 # IBM i / AS400
 

@@ -69,6 +69,7 @@ func (t *overlayTarget) Probes() []extension.OverlayProbe {
 	}
 	envDefined := EnvProbeSources(names)
 	reported, secretBearing, _ := reportedProbes(t.configPath)
+	files := probeSourceFiles(t.configPath)
 	out := make([]extension.OverlayProbe, 0, len(t.cfg.Probes))
 	for _, p := range t.cfg.Probes {
 		seconds, _ := wholeSeconds(p.Params["interval"])
@@ -83,7 +84,7 @@ func (t *overlayTarget) Probes() []extension.OverlayProbe {
 		} else {
 			targetParams = nil
 		}
-		out = append(out, extension.OverlayProbe{
+		probe := extension.OverlayProbe{
 			Name:            p.Name,
 			Type:            p.Type,
 			DisabledLocally: p.Enabled != nil && !*p.Enabled,
@@ -92,6 +93,29 @@ func (t *overlayTarget) Probes() []extension.OverlayProbe {
 			Params:          reported[p.Name],
 			SecretParams:    secretBearing[p.Name],
 			TargetParams:    targetParams,
+		}
+		if len(envDefined[p.Name]) == 0 {
+			if f, ok := files[p.Name]; ok {
+				probe.File = f.File
+				probe.FileProbes = f.Count
+			}
+		}
+		out = append(out, probe)
+	}
+	return out
+}
+
+// Outputs lists the outputs of the loaded configuration with the
+// strategies.d file of each; an output written in the main file has none.
+func (t *overlayTarget) Outputs() []extension.OverlayOutput {
+	files := outputSourceFiles(t.configPath)
+	out := make([]extension.OverlayOutput, 0, len(t.cfg.Storage))
+	for _, s := range t.cfg.Storage {
+		out = append(out, extension.OverlayOutput{
+			Name:        s.Name,
+			Type:        s.Name,
+			File:        files[s.Name].File,
+			FileOutputs: files[s.Name].Count,
 		})
 	}
 	return out
@@ -287,45 +311,8 @@ func (t *overlayTarget) AdoptProbe(p extension.ManagedProbe) bool {
 		return false
 	}
 	local := t.cfg.Probes[i]
-	if local.Type != p.Type {
+	if AdoptionRefusal(local, p, t.configPath) != "" {
 		return false
-	}
-	if local.Enabled != nil && !*local.Enabled {
-		return false
-	}
-	if len(EnvProbeSources([]string{p.Name})[p.Name]) > 0 {
-		return false
-	}
-	if p.Interval != 0 && (p.Interval < minOverlayInterval || p.Interval > maxOverlayInterval) {
-		return false
-	}
-	if _, ok := p.Params["interval"]; ok {
-		return false
-	}
-	// A remote overlay must not retarget a local probe while a local
-	// secret-bearing parameter is left behind: the secret would be sent
-	// to the new target. When the file cannot be read the secret-bearing
-	// list is unknown, so a retarget cannot be proven safe and is refused.
-	_, secretBearing, ok := reportedProbes(t.configPath)
-	retargets := false
-	for k := range p.Params {
-		if extension.IsTargetParam(k) {
-			if _, exists := local.Params[k]; !exists || !sameParamValue(p.Params[k], local.Params[k]) {
-				retargets = true
-				break
-			}
-		}
-	}
-	// A probe the file report does not list has an unknown secret list too.
-	if _, listed := secretBearing[p.Name]; retargets && (!ok || !listed) {
-		return false
-	}
-	if retargets {
-		for _, name := range secretBearing[p.Name] {
-			if _, ok := p.Params[name]; !ok {
-				return false
-			}
-		}
 	}
 	// Same rule as AddProbe: only ${secret:fleet.<name>} is resolved, any
 	// other ${…} refuses the adoption.

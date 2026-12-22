@@ -6,14 +6,15 @@ import (
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type:            "errpt",
-		DisplayName:     "AIX error log",
-		Category:        "logs",
-		Summary:         "Reads new entries of the AIX error log (errpt) and emits them as logs, with counters by class and type (AIX only).",
-		DocsPath:        "docs/user-guide/docs/probes/errpt.md",
-		MultiInstance:   false,
-		Platforms:       []string{"aix"},
-		DefaultInterval: 60,
+		Type:               "errpt",
+		DisplayName:        "AIX error log",
+		Category:           "logs",
+		Summary:            "Reads new entries of the AIX error log (errpt) and emits them as logs, with counters by class and type (AIX only).",
+		DocsPath:           "docs/user-guide/docs/probes/errpt.md",
+		MultiInstance:      false,
+		Platforms:          []string{"aix"},
+		DefaultInterval:    60,
+		AmbientCredentials: probes.Ambient(false),
 		Params: []probes.ParamSpec{
 			{
 				Key:         "interval",

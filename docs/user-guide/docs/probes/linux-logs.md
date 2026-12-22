@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/linux-logs.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! info
-    **License: Free** — included in the free tier alongside CPU, memory,
+    **License: Core** — included in the Core offer alongside CPU, memory,
     network, and logical disk. Same posture as the other host probes:
     local-OS observability, no remote API call, no vendor SDK.
 

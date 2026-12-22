@@ -40,6 +40,10 @@ type (
 	OverlayTarget  = iextension.OverlayTarget
 	OverlayProbe   = iextension.OverlayProbe
 	EntitySwitches = iextension.EntitySwitches
+	// OverlayOutput is one local output; DetachedFile one file set aside
+	// as <file>.detached.
+	OverlayOutput = iextension.OverlayOutput
+	DetachedFile  = iextension.DetachedFile
 	// ManagedProbe is a whole probe an overlay adds; CatalogProbe and
 	// CatalogParam describe the probe types the agent can run.
 	ManagedProbe = iextension.ManagedProbe
@@ -57,7 +61,18 @@ type (
 	// LicenseRefusal is what Host.ApplyLicense and Host.ApplyRevocations
 	// return when the token itself is refused.
 	LicenseRefusal = iextension.LicenseRefusal
+	// Probe test aliases expose one on-demand collection to extensions.
+	ProbeTest       = iextension.ProbeTest
+	ProbeTestPoint  = iextension.ProbeTestPoint
+	ProbeTestResult = iextension.ProbeTestResult
+	ProbeTester     = iextension.ProbeTester
+
+	// DebugWindowHost is the optional Host side of a temporary debug log level.
+	DebugWindowHost = iextension.DebugWindowHost
 )
+
+// ProbeTestMaxSample bounds the point sample returned by a probe test.
+const ProbeTestMaxSample = iextension.ProbeTestMaxSample
 
 // Check line levels for `config check`.
 const (

@@ -49,11 +49,19 @@ type journalReader struct {
 	done   bool
 }
 
-// newJournalReader spawns `journalctl` with the configured flags and
-// starts a goroutine draining its stdout. Returns immediately — the
-// subprocess is asynchronous; failures arrive via the drain
+// newJournalReader performs any required catch-up and then spawns
+// `journalctl` with the configured flags and starts goroutines draining
+// its stdout and stderr. A stop requested before or during catch-up
+// returns errStopped without starting the --follow subprocess. Otherwise,
+// the subprocess is asynchronous; failures arrive via the drain
 // goroutine's logging.
-func newJournalReader(cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probeName string, logTargets []string, emitted *atomic.Uint64, cursors *cursorStore) (*journalReader, error) {
+func newJournalReader(quit <-chan struct{}, cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probeName string, logTargets []string, emitted *atomic.Uint64, cursors *cursorStore) (*journalReader, error) {
+	select {
+	case <-quit:
+		return nil, errStopped
+	default:
+	}
+
 	startCursor := cursors.current()
 
 	if startCursor != "" {
@@ -62,7 +70,16 @@ func newJournalReader(cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probeN
 		// tail of the previous boot would be silently lost. Read that tail
 		// first with a one-shot (no --follow) run, then follow from the
 		// last cursor it produced.
-		catchUpFromCursor(cfg, log, probeName, logTargets, emitted, cursors, startCursor)
+		if catchUpFromCursor(quit, cfg, log, probeName, logTargets, emitted, cursors, startCursor) {
+			return nil, errStopped
+		}
+	}
+
+	// Do not start following if the stop arrived as the catch-up finished.
+	select {
+	case <-quit:
+		return nil, errStopped
+	default:
 	}
 
 	// After a catch-up, the position of its last entry: nothing is read twice.
@@ -161,10 +178,19 @@ func buildCatchUpArgs(cfg LinuxLogsProbeConfig, cursor string) []string {
 // catchUpFromCursor runs a one-shot journalctl (no --follow) from the
 // saved cursor so the tail of the previous boot is shipped before the
 // follow process takes over. Failures are logged but never fatal: the
-// follow process is started regardless.
-func catchUpFromCursor(cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probeName string, logTargets []string, emitted *atomic.Uint64, cursors *cursorStore, cursor string) {
+// follow process is started regardless. Closing quit cancels the run and
+// reports stopped so the caller does not start the follow process.
+func catchUpFromCursor(quit <-chan struct{}, cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probeName string, logTargets []string, emitted *atomic.Uint64, cursors *cursorStore, cursor string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), catchUpTimeout)
 	defer cancel()
+
+	go func() {
+		select {
+		case <-quit:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 
 	args := buildCatchUpArgs(cfg, cursor)
 	cmd := exec.CommandContext(ctx, "journalctl", args...)
@@ -176,20 +202,20 @@ func catchUpFromCursor(cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probe
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		log.Warn().Err(err).Strs("argv", args).Msg("journal catch-up: stdout pipe failed; continuing with --follow")
-		return
+		return false
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		_ = stdout.Close()
 		log.Warn().Err(err).Strs("argv", args).Msg("journal catch-up: stderr pipe failed; continuing with --follow")
-		return
+		return false
 	}
 
 	if err := cmd.Start(); err != nil {
 		_ = stdout.Close()
 		_ = stderr.Close()
 		log.Warn().Err(err).Strs("argv", args).Msg("journal catch-up: could not start journalctl; continuing with --follow")
-		return
+		return false
 	}
 
 	var wg sync.WaitGroup
@@ -209,15 +235,24 @@ func catchUpFromCursor(cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probe
 	waitErr := cmd.Wait()
 	wg.Wait()
 	if waitErr != nil {
+		select {
+		case <-quit:
+			log.Info().
+				Uint64("entries", n).
+				Msg("Journal catch-up interrupted by a stop")
+			return true
+		default:
+		}
 		log.Warn().Err(waitErr).
 			Uint64("entries", n).
 			Msg("journal catch-up run failed; continuing with --follow")
-		return
+		return false
 	}
 	log.Info().
 		Uint64("entries", n).
 		Dur("took", time.Since(started)).
 		Msg("Journal caught up from the saved position")
+	return false
 }
 
 // drainStderr reads journalctl warnings/errors and surfaces them as

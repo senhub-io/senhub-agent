@@ -4,14 +4,15 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type:            "windows_eventlog",
-		DisplayName:     "Windows Event Log",
-		Category:        "logs",
-		Summary:         "Subscribes to Windows Event Log channels and emits events as logs (Windows only).",
-		DocsPath:        "docs/user-guide/docs/probes/windows-eventlog.md",
-		MultiInstance:   true,
-		Platforms:       []string{"windows"},
-		DefaultInterval: 30,
+		AmbientCredentials: probes.Ambient(false),
+		Type:               "windows_eventlog",
+		DisplayName:        "Windows Event Log",
+		Category:           "logs",
+		Summary:            "Subscribes to Windows Event Log channels and emits events as logs (Windows only).",
+		DocsPath:           "docs/user-guide/docs/probes/windows-eventlog.md",
+		MultiInstance:      true,
+		Platforms:          []string{"windows"},
+		DefaultInterval:    30,
 		Params: []probes.ParamSpec{
 			{Key: "channels", Kind: probes.KindStringList, Required: true, Group: "source", Description: "Channel names", Example: "System, Security"},
 			{Key: "levels", Kind: probes.KindStringList, Group: "filter", Enum: []string{"Critical", "Error", "Warning", "Information", "Verbose"}, Description: "Levels to keep; empty means all"},

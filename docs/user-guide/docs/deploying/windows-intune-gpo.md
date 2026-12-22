@@ -17,7 +17,7 @@ msiexec /i senhub-agent-0.6.1-amd64.msi /qn /norestart ^
   /l* %TEMP%\senhub-agent-install.log
 ```
 
-Every property is optional. With none, the agent installs in the free-tier
+Every property is optional. With none, the agent installs in the Core
 default: local endpoints, no push. `ZABBIX_SERVER` and
 `ZABBIX_HOST_METADATA` configure the Zabbix output the same way
 `OTLP_ENDPOINT` configures OTLP.
@@ -69,7 +69,7 @@ of the deployment tool and its history; see the warning under
   file server. Ship the file inside the package instead, see below.
 
 A licence is the same file for every agent of a customer. Without one the
-free tier runs, and the licence can be added later (a file placed next to
+Core offer runs, and the licence can be added later (a file placed next to
 `agent.yaml`, then a restart of the service).
 
 ## Secrets

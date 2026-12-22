@@ -568,3 +568,24 @@ func (h *host) LogTail(lines int, minLevel string) ([]string, error) {
 	}
 	return logger.TailFile(path, jsonFormat, lines, min)
 }
+
+func (h *host) DetachedFiles() []extension.DetachedFile {
+	if h.deps.Config == nil {
+		return nil
+	}
+	return configuration.ListDetachedFiles(h.deps.Config.GetConfigPath())
+}
+
+func (h *host) RenameElementFile(file string, detach bool) error {
+	if h.deps.Config == nil {
+		return errors.New("no configuration")
+	}
+	return configuration.RenameElementFile(h.deps.Config.GetConfigPath(), file, detach)
+}
+
+func (h *host) ElementDirWritable(dir string) error {
+	if h.deps.Config == nil {
+		return errors.New("no configuration")
+	}
+	return configuration.ElementDirWritable(h.deps.Config.GetConfigPath(), dir)
+}

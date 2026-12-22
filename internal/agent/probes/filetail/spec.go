@@ -4,12 +4,13 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type:          "filetail",
-		DisplayName:   "File Tail",
-		Category:      "logs",
-		Summary:       "Tails log files and emits each record as a log; one instance per file set.",
-		DocsPath:      "docs/user-guide/docs/probes/filetail.md",
-		MultiInstance: true,
+		AmbientCredentials: probes.Ambient(false),
+		Type:               "filetail",
+		DisplayName:        "File Tail",
+		Category:           "logs",
+		Summary:            "Tails log files and emits each record as a log; one instance per file set.",
+		DocsPath:           "docs/user-guide/docs/probes/filetail.md",
+		MultiInstance:      true,
 		Params: []probes.ParamSpec{
 			{Key: "paths", Kind: probes.KindStringList, Required: true, Group: "source", Description: "File paths or glob patterns, re-expanded every 15 seconds", Example: "/var/log/app/*.log"},
 			{Key: "bookmark_path", Kind: probes.KindString, Group: "source", Description: "File persisting read offsets across restarts; use a distinct one per instance", Example: "/var/lib/senhub-agent/filetail-app.json"},

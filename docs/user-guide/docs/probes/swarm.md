@@ -2,7 +2,7 @@
 
 # Docker Swarm
 
-**Tier: Free** · Probe type: `swarm`
+**Tier: Core** · Probe type: `swarm`
 
 Cluster-wide Docker Swarm state read from a manager node: nodes and quorum,
 service convergence, task failures, and the overlay segments that decide what
