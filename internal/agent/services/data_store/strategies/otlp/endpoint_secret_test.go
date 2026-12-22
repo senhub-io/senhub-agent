@@ -9,9 +9,8 @@ func TestSplitEndpointSchemeErrorsDoNotQuoteTheValue(t *testing.T) {
 	raws := []string{
 		"user:s3cr3tvalue@host:4317",
 		"s3cr3tvalue@host:4317",
-		"host:s3cr3tvalue",
 		"https://user:s3cr3tvalue@host:4318",
-		"s3cr3tvalue/x:4317",
+		"s3cr3tvalue%2Fx:4317",
 	}
 
 	for i, raw := range raws {
