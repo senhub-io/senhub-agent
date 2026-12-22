@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "varnish", DisplayName: "Varnish Cache", Category: "web",
+		AmbientCredentials: probes.Ambient(false),
+		Type:               "varnish", DisplayName: "Varnish Cache", Category: "web",
 		Summary:  "Cache hits, sessions, threads and backend failures of the local Varnish through varnishstat.",
 		DocsPath: "docs/user-guide/docs/probes/varnish.md", MultiInstance: false, DefaultInterval: 60,
 		Params: []probes.ParamSpec{
