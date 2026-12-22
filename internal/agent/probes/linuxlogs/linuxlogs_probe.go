@@ -248,6 +248,8 @@ func (p *LinuxLogsProbe) OnStart(quitChannel chan struct{}) error {
 
 	reader, err := newJournalReader(quitChannel, p.config, p.moduleLogger, p.GetName(), p.LogTargets(), &p.emitted, p.cursors)
 	if errors.Is(err, errStopped) {
+		// a stop may never reach OnShutdown when another probe is still starting.
+		p.flushCursors()
 		p.moduleLogger.Info().Msg("Stop requested while catching up the journal; not following")
 		return nil
 	}
@@ -327,6 +329,7 @@ func (p *LinuxLogsProbe) respawn(quitChannel chan struct{}, dead *journalReader,
 
 		reader, err := newJournalReader(quitChannel, p.config, p.moduleLogger, p.GetName(), p.LogTargets(), &p.emitted, p.cursors)
 		if errors.Is(err, errStopped) {
+			p.flushCursors()
 			return nil
 		}
 		if err != nil {
