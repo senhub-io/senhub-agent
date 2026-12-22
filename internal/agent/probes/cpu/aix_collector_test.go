@@ -40,7 +40,7 @@ func (f *fakeAIX) Run(_ context.Context, name string, args ...string) ([]byte, e
 
 func readAIXCPUFixture(t *testing.T, name string) string {
 	t.Helper()
-	out, err := os.ReadFile("../aixstat/testdata/" + name)
+	out, err := os.ReadFile("../aixstat/testdata/" + name) // #nosec G304 - fixture under testdata
 	if err != nil {
 		t.Fatalf("read fixture %s: %v", name, err)
 	}

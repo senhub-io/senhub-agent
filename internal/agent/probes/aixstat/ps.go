@@ -128,10 +128,10 @@ func ParseEtime(s string) (time.Duration, error) {
 		{minutes, time.Minute},
 		{seconds, time.Second},
 	} {
-		if value.n > uint64((maxDuration-total)/value.unit) {
+		if value.n > uint64((maxDuration-total)/value.unit) { // #nosec G115 - total never exceeds maxDuration, so the quotient is not negative
 			return 0, fmt.Errorf("parse etime %q: duration overflows time.Duration", original)
 		}
-		total += time.Duration(value.n) * value.unit
+		total += time.Duration(value.n) * value.unit // #nosec G115 - bounded by the check above
 	}
 	return total, nil
 }

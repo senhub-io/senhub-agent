@@ -31,7 +31,7 @@ func ExecRunner(timeout time.Duration) Runner {
 		cmdCtx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
 
-		cmd := exec.CommandContext(cmdCtx, name, args...)
+		cmd := exec.CommandContext(cmdCtx, name, args...) // #nosec G204 - callers pass fixed AIX command names and arguments built by the probes
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr

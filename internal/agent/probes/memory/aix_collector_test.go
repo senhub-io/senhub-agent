@@ -47,7 +47,7 @@ func (f *fakeAIXMemoryRunner) run(_ context.Context, name string, args ...string
 
 func readAIXMemoryFixture(t *testing.T, name string) string {
 	t.Helper()
-	out, err := os.ReadFile(filepath.Join("..", "aixstat", "testdata", name))
+	out, err := os.ReadFile(filepath.Join("..", "aixstat", "testdata", name)) // #nosec G304 - fixture under testdata
 	if err != nil {
 		t.Fatalf("read fixture %s: %v", name, err)
 	}

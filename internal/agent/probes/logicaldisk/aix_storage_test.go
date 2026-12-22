@@ -19,7 +19,7 @@ import (
 
 func readAIXFixture(t *testing.T, name string) []byte {
 	t.Helper()
-	out, err := os.ReadFile(filepath.Join("..", "aixstat", "testdata", name))
+	out, err := os.ReadFile(filepath.Join("..", "aixstat", "testdata", name)) // #nosec G304 - fixture under testdata
 	if err != nil {
 		t.Fatalf("reading %s: %v", name, err)
 	}

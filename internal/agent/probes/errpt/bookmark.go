@@ -15,7 +15,7 @@ type bookmark struct {
 }
 
 func loadBookmark(path string) (bookmark, bool, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 - the bookmark path is the operator's configuration or the state directory
 	if errors.Is(err, os.ErrNotExist) {
 		return bookmark{}, false, nil
 	}
@@ -37,7 +37,7 @@ func saveBookmark(path string, b bookmark) error {
 	}
 
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("create bookmark directory: %w", err)
 	}
 
@@ -49,16 +49,13 @@ func saveBookmark(path string, b bookmark) error {
 	defer os.Remove(tmpPath)
 
 	if err := file.Chmod(0o600); err != nil {
-		file.Close()
-		return fmt.Errorf("set bookmark permissions: %w", err)
+		return errors.Join(fmt.Errorf("set bookmark permissions: %w", err), file.Close())
 	}
 	if _, err := file.Write(data); err != nil {
-		file.Close()
-		return fmt.Errorf("write bookmark: %w", err)
+		return errors.Join(fmt.Errorf("write bookmark: %w", err), file.Close())
 	}
 	if err := file.Sync(); err != nil {
-		file.Close()
-		return fmt.Errorf("sync bookmark: %w", err)
+		return errors.Join(fmt.Errorf("sync bookmark: %w", err), file.Close())
 	}
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("close bookmark: %w", err)

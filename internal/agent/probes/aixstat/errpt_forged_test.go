@@ -107,7 +107,7 @@ ENTRY WITHOUT A SEQUENCE NUMBER
 
 func readErrptTestdata(t *testing.T, name string) []byte {
 	t.Helper()
-	out, err := os.ReadFile(filepath.Join("testdata", name))
+	out, err := os.ReadFile(filepath.Join("testdata", name)) // #nosec G304 - fixture under testdata
 	if err != nil {
 		t.Fatalf("read testdata %s: %v", name, err)
 	}
