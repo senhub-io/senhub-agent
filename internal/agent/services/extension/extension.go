@@ -62,8 +62,9 @@ type Host interface {
 	// other than a mapping gives a nil map and true. Only a block an
 	// extension declared as its ConfigBlock is kept by the loader.
 	ConfigBlock(name string) (map[string]any, bool)
-	// OnConfigChange registers fn, called after each configuration
-	// reload that changed something.
+	// OnConfigChange registers fn, called after each configuration reload that
+	// changed something and after each change of the licence in force, including
+	// one caused by time alone. Calls may overlap.
 	OnConfigChange(fn func())
 	// Identity returns what the agent is.
 	Identity() Identity
@@ -192,10 +193,15 @@ type DebugWindowHost interface {
 type DetachedOutputHost interface {
 	DetachedOutputRefusal(o ManagedOutput, file string, previous *ManagedOutput) string
 
-	// DetachedOutputSecretParams names the top-level parameters of file that
-	// hold a secret, never their values. An unreadable or missing file is an
-	// error; file is as in DetachedOutputRefusal.
+	// DetachedOutputSecretParams names each secret header by its path
+	// (headers.Authorization), other secrets by their top-level parameter, never
+	// their values. An unreadable or missing file is an error; file is as in
+	// DetachedOutputRefusal.
 	DetachedOutputSecretParams(file, outputType string) ([]string, error)
+	// AdoptedOutputRefusal returns the refusal code of an adoption compared with
+	// the local files, "" when accepted. A code with a colon already names what it
+	// is about.
+	AdoptedOutputRefusal(o ManagedOutput) string
 }
 
 // ErrUnavailable says the host has no such source, such as a log file.

@@ -775,7 +775,7 @@ func (h *HTTPSyncStrategy) GetStartTime() time.Time {
 // UpdateConfiguration allows updating the HTTP strategy configuration at runtime
 func (h *HTTPSyncStrategy) UpdateConfiguration(newParams map[string]interface{}) error {
 	h.logger.Info().
-		Any("new_params", configuration.SanitizeParamsForLog(newParams)).
+		Any("new_params", configuration.SanitizeOutputParamsForLog("http", newParams)).
 		Msg("Updating HTTP strategy configuration")
 
 	// Snapshot the endpoint set before the update: routes are registered

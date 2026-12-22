@@ -12,8 +12,8 @@ func SchemaProblems(params []ParamSpec) []string {
 	labels := GroupLabels()
 	var problems []string
 
-	var walk func(prefix string, ps []ParamSpec, top bool)
-	walk = func(prefix string, ps []ParamSpec, top bool) {
+	var walk func(prefix string, ps []ParamSpec, top bool, inList bool)
+	walk = func(prefix string, ps []ParamSpec, top bool, inList bool) {
 		siblings := make(map[string]struct{}, len(ps))
 		for _, p := range ps {
 			siblings[p.Key] = struct{}{}
@@ -29,6 +29,16 @@ func SchemaProblems(params []ParamSpec) []string {
 				if _, ok := labels[p.Group]; !ok {
 					problems = append(problems, fmt.Sprintf("%s: group %q has no label", path, p.Group))
 				}
+			}
+
+			if p.SecretValues && !p.Secret {
+				problems = append(problems, fmt.Sprintf("%s: secret_values requires secret", path))
+			}
+			if p.SecretValues && p.Kind != KindMap {
+				problems = append(problems, fmt.Sprintf("%s: secret_values is only valid for map, got %q", path, p.Kind))
+			}
+			if p.SecretValues && inList {
+				problems = append(problems, fmt.Sprintf("%s: secret_values is not valid below a block list", path))
 			}
 
 			if p.Min != nil || p.Max != nil {
@@ -60,10 +70,10 @@ func SchemaProblems(params []ParamSpec) []string {
 				}
 			}
 
-			walk(path, p.Fields, false)
+			walk(path, p.Fields, false, inList || p.Kind == KindBlockList)
 		}
 	}
 
-	walk("", params, true)
+	walk("", params, true, false)
 	return problems
 }

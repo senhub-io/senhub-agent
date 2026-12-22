@@ -226,6 +226,10 @@ func NewOTLPSyncStrategy(
 		moduleLogger.Warn().Err(err).Msg("OTLP config parse failed at construction; ValidateConfigParams will report it")
 	}
 
+	for _, path := range ignoredHeaders(params) {
+		moduleLogger.Warn().Str("param", path).Msg("OTLP header ignored: its value is not text; quote it")
+	}
+
 	// Default service.instance.id from the agent key if the operator
 	// didn't override it. The full key is used so distinct agents whose
 	// keys share an 8-char prefix (e.g. "recette-030-zabbix" vs

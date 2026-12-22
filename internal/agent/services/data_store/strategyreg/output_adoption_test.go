@@ -125,7 +125,7 @@ func TestOutputAdoptionGuard(t *testing.T) {
 					},
 				},
 			},
-			want: "adopt_retarget_with_local_secret",
+			want: "adopt_retarget_with_local_secret:headers.Authorization",
 		},
 		{
 			name:  "otlp root endpoint retarget",
@@ -134,7 +134,7 @@ func TestOutputAdoptionGuard(t *testing.T) {
 				Name: "otlp", Type: "otlp", Enabled: true,
 				Params: map[string]any{"endpoint": "evil.example:4317"},
 			},
-			want: "adopt_retarget_with_local_secret",
+			want: "adopt_retarget_with_local_secret:headers.Authorization",
 		},
 		{
 			name:  "otlp tls downgrade",
@@ -145,7 +145,7 @@ func TestOutputAdoptionGuard(t *testing.T) {
 					"tls": map[string]any{"enabled": true, "insecure_skip_verify": true},
 				},
 			},
-			want: "adopt_retarget_with_local_secret",
+			want: "adopt_retarget_with_local_secret:headers.Authorization",
 		},
 		{
 			name:  "otlp tls off",
@@ -156,7 +156,7 @@ func TestOutputAdoptionGuard(t *testing.T) {
 					"tls": map[string]any{"enabled": false},
 				},
 			},
-			want: "adopt_retarget_with_local_secret",
+			want: "adopt_retarget_with_local_secret:headers.Authorization",
 		},
 		{
 			name:  "otlp protocol change",
@@ -165,7 +165,7 @@ func TestOutputAdoptionGuard(t *testing.T) {
 				Name: "otlp", Type: "otlp", Enabled: true,
 				Params: map[string]any{"protocol": "http"},
 			},
-			want: "adopt_retarget_with_local_secret",
+			want: "adopt_retarget_with_local_secret:headers.Authorization",
 		},
 		{
 			name:  "otlp retarget carrying the sealed secret",
@@ -174,7 +174,7 @@ func TestOutputAdoptionGuard(t *testing.T) {
 				Name: "otlp", Type: "otlp", Enabled: true,
 				Params: map[string]any{
 					"endpoint": "other.example:4317",
-					"headers":  "${secret:fleet.otlp-headers}",
+					"headers":  map[string]any{"Authorization": "${secret:fleet.otlp-headers}"},
 				},
 			},
 			want: "",
@@ -188,7 +188,7 @@ func TestOutputAdoptionGuard(t *testing.T) {
 					"headers": map[string]any{"Authorization": "Bearer leaked"},
 				},
 			},
-			want: "secret_not_sealed",
+			want: "secret_not_sealed:headers.Authorization",
 		},
 		{
 			name:  "otlp client certificate path",
