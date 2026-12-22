@@ -165,7 +165,7 @@ The agent announces `io.senhub.adopt/v2` beside `adopt/v1`. Under it, a server m
 
 The agent reports its local outputs in the effective configuration under `senhub.local_outputs`: `status`, `truncated` and `outputs`. Each output has `name`, its key in the `strategies.d` file, which is its type for a local output, plus `type`, `enabled`, `env_defined`, `hash`, masked `params`, `target_params`, `local_secret_params`, `file` and `file_probes`. The hash is its own fingerprint, separate from the probes'. `file_probes` is the number of outputs the file defines. The report is capped at 200 outputs.
 
-The overlay merges key by key. A list is replaced whole. The overlay merges keys one by one at the first level. It also replaces blocks, but keeps local secrets and headers that the revision leaves out. A revision cannot remove a header from the local file. Detach the output to do that. Empty parameters keep the local values.
+The revision merges into the local file. Objects merge key by key at every level, including `signals`, `tls`, and `headers`. Lists and simple values are replaced whole. Omitted values keep their local values, including secrets. An empty object changes nothing. A revision cannot remove a local value. Detach the output to remove one.
 
 What an overlay may change is declared in each output's catalogue entry. Anything else is refused by default:
 
@@ -242,7 +242,7 @@ A managed probe often needs a password or a token. The server never sends it in 
 1. On first start with OpAMP enabled, the agent generates its own key pair: an X25519 key to open sealed values and an Ed25519 key to sign its rotations. The private keys never leave the host. Only the public keys and a proof of possession are sent to the server.
 2. The server seals each secret value for the agent's public key and ships it in the signed overlay. A sealed value opens only on this agent, for this tenant, in this revision, and only for the probe and parameter it was sealed for.
 3. The agent opens the value and stores it in its secret store under a name reserved for the fleet, `fleet.<name>`. A name has 1 to 64 characters: lowercase letters, digits, `.`, `_` and `-`, starting with a letter or a digit.
-4. The managed probe refers to the value as `${secret:fleet.<name>}`. This is the reference the agent resolves when it starts the probe, and the one you see in the applied overlay and in `config show`. The server writes it as `{"secret": "<name>"}` in the overlay; the agent turns it into the reference above. Only a parameter that the catalogue marks as a secret may carry a reference, and only a `fleet.` name is resolved: a managed probe can never read your own secrets, files or environment variables. A sealed reference is possible only for a first-level parameter of a probe. A sealed reference inside a block or a list of a managed probe is refused with `param_invalid:<path>`. This applies to a new or changed probe and to a probe test.
+4. The managed probe refers to the value as `${secret:fleet.<name>}`. This is the reference the agent resolves when it starts the probe, and the one you see in the applied overlay and in `config show`. The server writes it as `{"secret": "<name>"}` in the overlay; the agent turns it into the reference above. Only a parameter that the catalogue marks as a secret may carry a reference, and only a `fleet.` name is resolved: a managed probe can never read your own secrets, files or environment variables. A sealed reference is possible only for a first-level parameter of a probe. A sealed reference inside a block or a list of a managed probe is refused with `param_invalid:<path>`. This applies to a new or changed probe. A probe test that includes one is refused with the reason `bad_request`.
 
 The value never appears in clear in the agent logs, in `config show --redact`, or in the effective configuration reported to the server. A refused overlay leaves the secret store as it was.
 
@@ -273,7 +273,7 @@ Each header of an output travels on its own. In a map the catalogue marks `secre
 
 Every other header has its own sealed reference. A clear value is refused with `secret_not_sealed:headers.<Name>`. The same rule applies to signal headers under `signals.<signal>.headers`. One reference for the whole map is refused with `param_invalid:headers`.
 
-The value is sealed for the full path of the header, for example `signals.metrics.headers.Authorization`. The name is written as in the revision. Two names that differ only by case, an empty value, or a value with a control character are refused with `param_invalid:<path>`. Nothing changes on the host. Masking in the report uses the same list.
+The value is sealed for the full path of the header, for example `signals.metrics.headers.Authorization`. The name is written as in the revision. A null value, an empty value, or a value with a control character is rejected with `param_invalid:<path>`. Two names that differ only by case in one revision are rejected with `param_invalid:headers`. Nothing changes on the host. Masking in the report uses the same list.
 
 If an output that carries sealed values cannot start with them, the revision is put back. It is refused with `start_failed:<output>`.
 
