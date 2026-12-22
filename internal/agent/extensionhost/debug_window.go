@@ -21,6 +21,9 @@ func (h *host) OpenDebugWindow(probeTypes []string) error {
 		if !debugWindowProbeTypePattern.MatchString(probeType) {
 			return fmt.Errorf("invalid probe type %q", probeType)
 		}
+		if logger.DebugWindowExcluded("probe." + probeType) {
+			return fmt.Errorf("probe type %q is never raised by a debug window: its debug lines carry raw content", probeType)
+		}
 		prefixes = append(prefixes, "probe."+probeType)
 	}
 	logger.SetDebugWindow(prefixes)
