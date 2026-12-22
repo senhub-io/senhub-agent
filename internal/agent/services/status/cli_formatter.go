@@ -66,6 +66,11 @@ func (f *CLIFormatter) FormatSystemStatus(status SystemStatus) string {
 		output.WriteString(block)
 	}
 
+	if block := f.formatRemovedOutputs(status.RemovedOutputs); block != "" {
+		output.WriteString("\n")
+		output.WriteString(block)
+	}
+
 	// The auto-update setting in force, which a server directive may have
 	// overridden entirely; the operator would otherwise reason from the
 	// local file alone.
@@ -183,6 +188,30 @@ func (f *CLIFormatter) formatConfigWatch(watch *ConfigWatch) string {
 		output.WriteString(fmt.Sprintf("             %s\n", watch.Detail))
 	}
 	output.WriteString("\nCollection and export are unaffected. A configuration change will not be\npicked up on its own: restart the agent to apply one.\n")
+	return output.String()
+}
+
+func (f *CLIFormatter) formatRemovedOutputs(removed []RemovedOutput) string {
+	if len(removed) == 0 {
+		return ""
+	}
+
+	var output strings.Builder
+	if runtime.GOOS == "windows" {
+		output.WriteString("Removed outputs still configured\n")
+	} else {
+		output.WriteString("⚠️  Removed outputs still configured\n")
+	}
+	output.WriteString(strings.Repeat("-", 30) + "\n")
+	for _, entry := range removed {
+		if entry.File != "" {
+			output.WriteString(fmt.Sprintf("%-8s %s (removed in %s)\n", entry.Output, entry.File, entry.RemovedIn))
+		} else {
+			output.WriteString(fmt.Sprintf("%-8s log_strategies of probe %q (removed in %s)\n", entry.Output, entry.Probe, entry.RemovedIn))
+		}
+		output.WriteString(fmt.Sprintf("         use %s\n", entry.Replacement))
+	}
+	output.WriteString("\nThese entries are ignored; every other output runs. Delete them from the configuration.\n")
 	return output.String()
 }
 

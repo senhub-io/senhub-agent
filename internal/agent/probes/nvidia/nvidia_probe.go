@@ -116,7 +116,7 @@ func parseConfig(raw map[string]interface{}) probeConfig {
 }
 
 func (p *NvidiaProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *NvidiaProbe) ShouldStart() bool          { return true }

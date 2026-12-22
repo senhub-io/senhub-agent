@@ -143,11 +143,6 @@ func parseEventProbeConfig(config map[string]interface{}) (EventProbeConfig, err
 	}, nil
 }
 
-// GetTargetStrategies returns the target strategies for the EventProbe.
-func (p *EventProbe) GetTargetStrategies() []string {
-	return []string{"event"}
-}
-
 // Note: GetName() is now inherited from BaseProbe and will return the unique
 // probe name from configuration (e.g., "event", "event2") instead of the
 // hardcoded type. This enables proper discriminant tagging for multiple instances.
@@ -227,9 +222,7 @@ func (p *EventProbe) handleEvent(w http.ResponseWriter, r *http.Request) {
 
 	// The event is a log payload — publish it once on the agent log bus
 	// (#294 step 1b). Its structured fields ride LogRecord.Fields so the
-	// event strategy rebuilds /event/insert byte-identically and the OTLP
-	// strategy can ship it. The former metric DataPoint → data_store →
-	// event strategy path was a duplicate of the same event and was removed.
+	// OTLP strategy can ship them.
 	p.publishLog(event, parseEventTimestamp(event))
 
 	w.WriteHeader(http.StatusOK)

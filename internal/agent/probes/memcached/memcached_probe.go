@@ -83,7 +83,7 @@ func NewMemcachedProbe(config map[string]interface{}, baseLogger *logger.Logger)
 }
 
 func (p *MemcachedProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *MemcachedProbe) ShouldStart() bool          { return true }

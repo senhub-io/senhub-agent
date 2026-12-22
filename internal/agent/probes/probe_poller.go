@@ -89,7 +89,7 @@ type defaultStrategyRouter struct{}
 
 // GetTargetStrategies returns the default target strategies
 func (d *defaultStrategyRouter) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 // GenerateProbeId creates a unique identifier for a probe configuration

@@ -201,7 +201,7 @@ func TestExecProbe_LifecycleHooksAndStrategies(t *testing.T) {
 	script := writeScript(t, "exit 0\n", "@exit /b 0\r\n")
 	p := newTestProbe(t, map[string]interface{}{"command": script, "interval": 30})
 
-	wantStrategies := []string{"senhub", "prtg", "http", "otlp"}
+	wantStrategies := []string{"prtg", "http", "otlp"}
 	if got := p.GetTargetStrategies(); !reflect.DeepEqual(got, wantStrategies) {
 		t.Errorf("GetTargetStrategies() = %v, want %v", got, wantStrategies)
 	}

@@ -323,14 +323,10 @@ func (p *SyslogProbe) processLogMessage(logParts map[string]interface{}) {
 		Str("message", content).
 		Msg("Received syslog message")
 
-	// Publish the message as a log record on the agent log bus. This is
-	// now the SINGLE emission path (#294 step 1a): the event strategy
-	// consumes syslog records from the log bus and posts /event/insert,
-	// and the OTLP strategy ships them as OTel logs. The former metric
-	// DataPoint → data_store → event strategy path was dropped — it was a
-	// duplicate of the same message ("a log, not a metric").
-	// The level the message states in a structured field wins over the
-	// header severity; the event rail keeps reading syslog.severity_code.
+	// Publish the message as a log record on the agent log bus, the
+	// single emission path (#294 step 1a): the OTLP strategy ships it as
+	// an OTel log. The level the message states in a structured field
+	// wins over the header severity.
 	sev, sevText := agentstate.SyslogPriorityToSeverity(severity), agentstate.SyslogPriorityToText(severity)
 	if msgSev, msgText, ok := logparse.MessageLevel(content); ok {
 		sev, sevText = msgSev, msgText

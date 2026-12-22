@@ -196,6 +196,7 @@ func loadMerged(configPath string, log *logger.ModuleLogger) (LocalConfiguration
 	secret.SetConfigDir(baseDir)
 
 	if legacy {
+		data.Storage, _ = dropRemovedOutputs(data.Storage, configPath, log)
 		data = normalizeYAMLTypes(data)
 		if err := applyEnvProbes(&data, os.Environ(), log); err != nil {
 			return LocalConfigurationData{}, fmt.Errorf("probes from the environment: %w", err)
@@ -206,7 +207,7 @@ func loadMerged(configPath string, log *logger.ModuleLogger) (LocalConfiguration
 	if err != nil {
 		return LocalConfigurationData{}, err
 	}
-	strategies, err := loadStrategiesD(filepath.Join(baseDir, "strategies.d"), log)
+	strategies, _, err := loadStrategiesD(filepath.Join(baseDir, "strategies.d"), log)
 	if err != nil {
 		return LocalConfigurationData{}, err
 	}

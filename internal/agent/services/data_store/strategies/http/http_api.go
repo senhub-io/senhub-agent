@@ -352,6 +352,7 @@ func (a *APIManager) HandleInfoSystem(w http.ResponseWriter, r *http.Request) {
 		OutputsFailing:   outputsFailing(),
 		ConfigPath:       filepath.Dir(a.strategy.agentConfig.GetConfigPath()),
 		ConfigWatch:      configWatchInfo(),
+		RemovedOutputs:   removedOutputsInfo(),
 		Cache: CacheInfoResponse{
 			TotalMetrics: totalMetrics,
 			TTL:          a.strategy.cache.ttl.String(),
@@ -920,6 +921,20 @@ func configWatchInfo() *ConfigWatchInfo {
 		return nil
 	}
 	return &ConfigWatchInfo{Reason: state.Reason, Detail: state.Detail}
+}
+
+func removedOutputsInfo() []RemovedOutputInfo {
+	var infos []RemovedOutputInfo
+	for _, removed := range agentstate.GetRemovedOutputs() {
+		infos = append(infos, RemovedOutputInfo{
+			Output:      removed.Output,
+			File:        removed.File,
+			Probe:       removed.Probe,
+			RemovedIn:   removed.RemovedIn,
+			Replacement: removed.Replacement,
+		})
+	}
+	return infos
 }
 
 // strategyFailureList snapshots the configured outputs that are not

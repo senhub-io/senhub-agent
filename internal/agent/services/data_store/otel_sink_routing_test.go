@@ -28,7 +28,7 @@ func TestGetCallback_AnOtelMetricSinkReceivesWhatOTLPReceives(t *testing.T) {
 	callback := ds.GetCallback()
 	data := []datapoint.DataPoint{{Name: "test", Value: 1.0, Timestamp: time.Now()}}
 
-	if err := callback(data, &MockStrategyRouter{targets: []string{"senhub", "prtg", "http", "otlp"}}); err != nil {
+	if err := callback(data, &MockStrategyRouter{targets: []string{"prtg", "http", "otlp"}}); err != nil {
 		t.Fatal(err)
 	}
 	if len(sink.dataPoints) != 1 {

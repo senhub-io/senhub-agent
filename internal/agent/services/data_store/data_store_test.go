@@ -130,7 +130,7 @@ func TestGenerateStrategyId(t *testing.T) {
 	}{
 		{
 			name:         "Identical configs produce same ID",
-			strategyName: "senhub",
+			strategyName: "otlp",
 			params1:      map[string]interface{}{"url": "https://example.com"},
 			params2:      map[string]interface{}{"url": "https://example.com"},
 			shouldMatch:  true,
@@ -138,7 +138,7 @@ func TestGenerateStrategyId(t *testing.T) {
 		},
 		{
 			name:         "Different params produce different IDs",
-			strategyName: "senhub",
+			strategyName: "otlp",
 			params1:      map[string]interface{}{"url": "https://example.com"},
 			params2:      map[string]interface{}{"url": "https://different.com"},
 			shouldMatch:  false,
@@ -555,7 +555,7 @@ func TestGenerateStrategyId_UniqueForDifferentConfigs(t *testing.T) {
 	}{
 		{"http", map[string]interface{}{"port": 8080}},
 		{"http", map[string]interface{}{"port": 9090}},
-		{"senhub", map[string]interface{}{"url": "https://example.com"}},
+		{"otlp", map[string]interface{}{"url": "https://example.com"}},
 		{"prtg", map[string]interface{}{}},
 	}
 

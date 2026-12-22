@@ -179,7 +179,7 @@ func (p *ClickHouseProbe) buildBaseTags() []tags.Tag {
 }
 
 func (p *ClickHouseProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *ClickHouseProbe) ShouldStart() bool          { return true }

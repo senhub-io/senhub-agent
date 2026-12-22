@@ -3,7 +3,7 @@ package agentstate
 import "sync"
 
 // pushBufferDropped counts datapoints dropped by the bounded push
-// buffers (senhub cloud, PRTG push), labelled by strategy. Before the
+// buffers (PRTG push), labelled by strategy. Before the
 // cap, an intake outage grew these buffers until OOM (#267).
 var pushBufferDropped = struct {
 	mu sync.Mutex

@@ -144,7 +144,7 @@ func parseStringSlice(config map[string]interface{}, key string) []string {
 }
 
 func (p *KubeletStatsProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *KubeletStatsProbe) ShouldStart() bool          { return true }

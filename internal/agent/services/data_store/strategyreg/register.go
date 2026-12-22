@@ -13,25 +13,15 @@ import (
 	"senhub-agent.go/internal/agent/services/configuration"
 	"senhub-agent.go/internal/agent/services/data_store"
 	"senhub-agent.go/internal/agent/services/data_store/otelmapper"
-	"senhub-agent.go/internal/agent/services/data_store/strategies/event"
 	"senhub-agent.go/internal/agent/services/data_store/strategies/http"
 	"senhub-agent.go/internal/agent/services/data_store/strategies/otlp"
 	"senhub-agent.go/internal/agent/services/data_store/strategies/prtg"
-	"senhub-agent.go/internal/agent/services/data_store/strategies/senhub"
 	"senhub-agent.go/internal/agent/services/data_store/strategies/zabbix"
 )
 
 func init() {
-	data_store.RegisterStrategy("senhub", func(params configuration.StorageConfigParams, deps data_store.StrategyDeps) (data_store.SyncStrategy, error) {
-		return senhub.NewSyncStrategySenhub(deps.AgentConfig, params, deps.Logger).(data_store.SyncStrategy), nil
-	})
-
 	data_store.RegisterStrategy("prtg", func(params configuration.StorageConfigParams, deps data_store.StrategyDeps) (data_store.SyncStrategy, error) {
 		return prtg.NewSyncStrategyPrtg(deps.AgentConfig, params, deps.Logger, deps.Registry), nil
-	})
-
-	data_store.RegisterStrategy("event", func(params configuration.StorageConfigParams, deps data_store.StrategyDeps) (data_store.SyncStrategy, error) {
-		return event.NewEventSyncStrategy(deps.AgentConfig, params, deps.Logger)
 	})
 
 	data_store.RegisterStrategy("http", func(params configuration.StorageConfigParams, deps data_store.StrategyDeps) (data_store.SyncStrategy, error) {
@@ -78,10 +68,6 @@ func init() {
 		"insecure": "tls: { enabled: false }",
 	})
 
-	data_store.RegisterKnownParams("senhub", []string{
-		"interval",
-	}, nil)
-
 	data_store.RegisterKnownParams("http", []string{
 		"active_probe_count", "admin_key", "allow_exec", "agentkey", "bind_address", "cert_file", "check",
 		"check_result_channel",
@@ -106,11 +92,6 @@ func init() {
 	data_store.RegisterKnownParams("prtg", []string{
 		"data_retention_period", "interval", "probe_name", "probe_type",
 		"server_url",
-	}, nil)
-
-	data_store.RegisterKnownParams("event", []string{
-		"backlog_max_age", "backlog_max_bytes", "backlog_path", "queue_size",
-		"server_url", "sync_interval",
 	}, nil)
 
 	data_store.RegisterKnownParams("zabbix", []string{
@@ -207,11 +188,6 @@ func init() {
 		return otlp.ValidateEntitiesRedactAttributes(params)
 	})
 
-	data_store.RegisterParamValidator("senhub", func(params configuration.StorageConfigParams) error {
-		_, err := senhub.ParseSyncStrategySenhubParams(params)
-		return err
-	})
-
 	data_store.RegisterParamValidator("prtg", func(params configuration.StorageConfigParams) error {
 		_, err := prtg.ParseSyncStrategyPrtgParams(params)
 		return err
@@ -219,11 +195,6 @@ func init() {
 
 	data_store.RegisterParamValidator("http", func(params configuration.StorageConfigParams) error {
 		return http.ValidateParams(params)
-	})
-
-	data_store.RegisterParamValidator("event", func(params configuration.StorageConfigParams) error {
-		_, err := event.ValidateParams(params)
-		return err
 	})
 
 	data_store.RegisterParamValidator("zabbix", func(params configuration.StorageConfigParams) error {

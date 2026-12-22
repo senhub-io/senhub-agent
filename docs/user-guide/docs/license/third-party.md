@@ -15,14 +15,14 @@ This page corresponds to Annex 1 of the [SenHub Agent license agreement](agreeme
 | Licence | Components |
 |---|---|
 | Apache-2.0 | 69 |
-| MIT | 38 |
+| MIT | 37 |
 | BSD-3-Clause | 28 |
 | BSD-2-Clause | 7 |
 | MPL-2.0 | 3 |
 | ISC | 1 |
 | Zlib | 1 |
 
-Total: 147 components.
+Total: 146 components.
 
 ## Detail
 
@@ -37,7 +37,6 @@ Total: 147 components.
 | `github.com/alecthomas/participle` | v0.4.1 | MIT |
 | `github.com/alexflint/go-arg` | v1.6.1 | BSD-2-Clause |
 | `github.com/alexflint/go-scalar` | v1.2.0 | BSD-2-Clause |
-| `github.com/avast/retry-go/v4` | v4.7.0 | MIT |
 | `github.com/billgraziano/dpapi` | v0.5.0 | MIT |
 | `github.com/cenkalti/backoff/v5` | v5.0.3 | MIT |
 | `github.com/cespare/xxhash/v2` | v2.3.0 | MIT |

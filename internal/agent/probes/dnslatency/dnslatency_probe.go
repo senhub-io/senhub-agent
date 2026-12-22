@@ -141,7 +141,7 @@ func parseConfig(config map[string]interface{}) (checkConfig, error) {
 }
 
 func (p *DNSLatencyProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *DNSLatencyProbe) ShouldStart() bool          { return true }

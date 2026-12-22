@@ -307,9 +307,8 @@ func (p *OTLPReceiverProbe) publishMetricBatch(resourceMetrics []*metricpb.Resou
 //     that keeps an app's service.name attributable downstream; re-emitting
 //     through the agent's SDK pipeline would stamp the agent's Resource over
 //     it and make applications indistinguishable.
-//   - FLATTENED (agentstate.LogRecord) for the non-OTLP log consumers — the
-//     event strategy's /event/insert converter — which have no notion of an
-//     OTLP Resource and read the flat model. The OTLP logs pump skips records
+//   - FLATTENED (agentstate.LogRecord) for the log consumers that have no
+//     notion of an OTLP Resource and read the flat model. The OTLP logs pump skips records
 //     produced by this probe so an ingested record is never relayed twice.
 //
 // The pull sinks are metrics-only, so with neither rail subscribed the

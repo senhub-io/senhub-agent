@@ -110,7 +110,7 @@ func NewSolrProbe(config map[string]interface{}, baseLogger *logger.Logger) (typ
 }
 
 func (p *SolrProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *SolrProbe) ShouldStart() bool          { return true }

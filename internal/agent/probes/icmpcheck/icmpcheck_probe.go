@@ -176,7 +176,7 @@ func parseConfig(config map[string]interface{}) (checkConfig, error) {
 }
 
 func (p *ICMPCheckProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *ICMPCheckProbe) ShouldStart() bool          { return true }

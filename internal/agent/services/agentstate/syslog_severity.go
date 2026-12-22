@@ -8,8 +8,8 @@ import "strconv"
 // three vocabularies: the OTel SeverityNumber the log rail carries, the
 // RFC 5424 keyword that is both its SeverityText and the name the legacy
 // /event/insert payload uses, and the event probe's uppercase spelling. Those three used to live in three separate
-// hand-maintained tables — one here, one in formats/event, one in the
-// event probe — and they had already drifted: an unparseable severity
+// hand-maintained tables — one here, one in the legacy event formatter,
+// one in the event probe — and they had already drifted: an unparseable severity
 // became "notice" on the legacy rail and Unspecified on the OTel rail,
 // so the same record arrived with two different severities depending on
 // which sink read it (#294).

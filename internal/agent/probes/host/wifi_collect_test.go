@@ -678,7 +678,7 @@ func TestWifiProbeIntervalAndTargetStrategies(t *testing.T) {
 	}
 
 	got := probe.GetTargetStrategies()
-	want := []string{"senhub", "prtg", "http", "otlp"}
+	want := []string{"prtg", "http", "otlp"}
 	if len(got) != len(want) {
 		t.Fatalf("GetTargetStrategies() = %v, want %v", got, want)
 	}

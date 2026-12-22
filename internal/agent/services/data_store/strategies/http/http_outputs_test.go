@@ -17,7 +17,6 @@ import (
 	"senhub-agent.go/internal/agent/services/agentstate"
 	"senhub-agent.go/internal/agent/services/configuration"
 	"senhub-agent.go/internal/agent/services/configuration/secret"
-	_ "senhub-agent.go/internal/agent/services/data_store/strategies/event"
 	"senhub-agent.go/internal/agent/services/data_store/strategies/otlp"
 	_ "senhub-agent.go/internal/agent/services/data_store/strategies/prtg"
 	"senhub-agent.go/internal/agent/services/logger"
@@ -225,15 +224,15 @@ func TestOutputTest_EveryPushOutputIsReallyTested(t *testing.T) {
 	router, _ := newOutputsTestRouter(t)
 	base := "/api/" + testAdminKey
 
-	var path string
+	var method string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path = r.URL.Path
+		method = r.Method
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
-	code, resp := doJSON(t, router, "POST", base+"/config/outputs/test", map[string]interface{}{"type": "event", "params": map[string]interface{}{"server_url": srv.URL + "/"}, "timeout": 3})
-	if code != 200 || resp["valid"] != true || path != "/event/insert" {
-		t.Errorf("the event test must reach the path the strategy posts to, got %d %v path %q", code, resp, path)
+	code, resp := doJSON(t, router, "POST", base+"/config/outputs/test", map[string]interface{}{"type": "prtg", "params": map[string]interface{}{"server_url": srv.URL + "/"}, "timeout": 3})
+	if code != 200 || resp["valid"] != true || method != http.MethodHead {
+		t.Errorf("the prtg test must reach its server_url, got %d %v method %q", code, resp, method)
 	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

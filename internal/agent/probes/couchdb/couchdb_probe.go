@@ -192,7 +192,7 @@ func (p *CouchDBProbe) baseTags(metricType string) []tags.Tag {
 }
 
 func (p *CouchDBProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *CouchDBProbe) ShouldStart() bool          { return true }

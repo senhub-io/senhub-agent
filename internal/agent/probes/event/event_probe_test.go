@@ -145,9 +145,10 @@ func TestNewEventProbeRejectsInvalidPort(t *testing.T) {
 func TestEventProbeStrategiesIntervalAndCollect(t *testing.T) {
 	p := newEventProbeForTest(t, map[string]interface{}{})
 
-	targets := p.GetTargetStrategies()
-	if len(targets) != 1 || targets[0] != "event" {
-		t.Errorf("GetTargetStrategies() = %v, want [event]", targets)
+	for _, target := range p.GetTargetStrategies() {
+		if target == "event" {
+			t.Errorf("GetTargetStrategies() = %v, still names the removed event output", p.GetTargetStrategies())
+		}
 	}
 	if !p.ShouldStart() {
 		t.Error("ShouldStart() = false, want true")

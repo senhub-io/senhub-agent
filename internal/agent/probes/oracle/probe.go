@@ -75,7 +75,7 @@ func NewOracleProbe(rawConfig map[string]interface{}, baseLogger *logger.Logger)
 }
 
 func (p *oracleProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *oracleProbe) ShouldStart() bool          { return true }

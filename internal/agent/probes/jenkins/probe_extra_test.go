@@ -115,7 +115,7 @@ func TestNewJenkinsProbe_InvalidEndpoint(t *testing.T) {
 func TestJenkinsProbe_GetTargetStrategies(t *testing.T) {
 	p := mustBuildJenkinsProbe(t, map[string]interface{}{"endpoint": "http://127.0.0.1:8080"})
 	got := p.GetTargetStrategies()
-	want := []string{"senhub", "prtg", "http", "otlp"}
+	want := []string{"prtg", "http", "otlp"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("GetTargetStrategies() = %v, want %v", got, want)
 	}

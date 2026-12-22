@@ -44,6 +44,8 @@ type SystemStatus struct {
 	// configuration watch, in which case an edit needs a restart to
 	// apply. Same reason as above: the daemon knows, the CLI does not.
 	ConfigWatch *ConfigWatch `json:"config_watch,omitempty"`
+	// RemovedOutputs are ignored by the daemon but remain in the configuration the CLI reads.
+	RemovedOutputs []RemovedOutput `json:"removed_outputs,omitempty"`
 	// Extensions is what each running extension published, keyed by
 	// extension name; doctor hands it back to the extension.
 	Extensions map[string]map[string]any `json:"extensions,omitempty"`
@@ -67,6 +69,14 @@ type UpdateInfo struct {
 type ConfigWatch struct {
 	Reason string `json:"reason"`
 	Detail string `json:"detail,omitempty"`
+}
+
+type RemovedOutput struct {
+	Output      string `json:"output"`
+	File        string `json:"file,omitempty"`
+	Probe       string `json:"probe,omitempty"`
+	RemovedIn   string `json:"removed_in"`
+	Replacement string `json:"replacement"`
 }
 
 // StrategyFailure is one configured output that failed to start, as

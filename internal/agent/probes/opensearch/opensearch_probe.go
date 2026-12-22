@@ -111,7 +111,7 @@ func NewOpenSearchProbe(config map[string]interface{}, baseLogger *logger.Logger
 }
 
 func (p *opensearchProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *opensearchProbe) ShouldStart() bool          { return true }

@@ -18,6 +18,8 @@ type (
 	ProbeConfig = iconfig.ProbeConfig
 	// LocalConfigurationData is the merged, on-disk configuration.
 	LocalConfigurationData = iconfig.LocalConfigurationData
+	// RemovedOutputInfo describes an output this agent version no longer has.
+	RemovedOutputInfo = iconfig.RemovedOutputInfo
 )
 
 const (
@@ -30,4 +32,10 @@ const (
 // read-only inspection, applying reference rendering per mode.
 func LoadForShow(configPath string, mode ShowMode, log *ilogger.ModuleLogger) (LocalConfigurationData, error) {
 	return iconfig.LoadForShow(configPath, mode, log)
+}
+
+// LookupRemovedOutput reports whether name is an output type removed from
+// the agent, with the version that removed it and what replaces it.
+func LookupRemovedOutput(name string) (RemovedOutputInfo, bool) {
+	return iconfig.LookupRemovedOutput(name)
 }

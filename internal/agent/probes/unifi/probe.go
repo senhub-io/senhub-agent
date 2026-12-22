@@ -155,7 +155,7 @@ func parseConfig(raw map[string]interface{}) (unifiConfig, error) {
 }
 
 func (p *unifiProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *unifiProbe) ShouldStart() bool          { return true }

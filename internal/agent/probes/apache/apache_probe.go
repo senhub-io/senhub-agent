@@ -133,7 +133,7 @@ func hostPortFromEndpoint(endpoint string) (string, int) {
 }
 
 func (p *apacheProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *apacheProbe) ShouldStart() bool          { return true }

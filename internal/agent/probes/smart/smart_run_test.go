@@ -126,7 +126,7 @@ func TestNewSmartProbe_UsesConfiguredValuesAndLifecycleMethods(t *testing.T) {
 	if !sp.ShouldStart() {
 		t.Error("ShouldStart() = false, want true")
 	}
-	if got := sp.GetTargetStrategies(); !slices.Equal(got, []string{"senhub", "prtg", "http", "otlp"}) {
+	if got := sp.GetTargetStrategies(); !slices.Equal(got, []string{"prtg", "http", "otlp"}) {
 		t.Errorf("GetTargetStrategies() = %v, want [senhub prtg http otlp]", got)
 	}
 	if err := sp.OnStart(make(chan struct{})); err != nil {

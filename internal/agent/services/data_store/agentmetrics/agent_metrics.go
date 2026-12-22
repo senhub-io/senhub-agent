@@ -613,7 +613,7 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 		})
 	}
 
-	// Push-buffer drop counters (senhub cloud / PRTG push, #267) —
+	// Push-buffer drop counters (PRTG push, #267) —
 	// same emitted-only-when-touched shape as the cache counter above.
 	for strategy, n := range agentstate.GetPushBufferDropped() {
 		records = append(records, otelmapper.OtelRecord{

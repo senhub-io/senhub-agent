@@ -41,7 +41,7 @@ func (p *BaseProbe) LogTargets() []string { return p.logTargets }
 // that are not configured are silently skipped by the data_store
 // router, so listing them here is harmless when they're absent.
 func (p *BaseProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 // SetName sets the unique name for this probe instance

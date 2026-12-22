@@ -137,7 +137,7 @@ func parseConfig(raw map[string]interface{}) (probeConfig, error) {
 func (p *CephProbe) ShouldStart() bool          { return true }
 func (p *CephProbe) GetInterval() time.Duration { return p.cfg.Interval }
 func (p *CephProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *CephProbe) OnStart(_ chan struct{}) error {

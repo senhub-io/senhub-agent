@@ -179,7 +179,7 @@ func parseConfig(config map[string]interface{}) (ipmiConfig, error) {
 
 // GetTargetStrategies advertises the standard set of sinks.
 func (p *ipmiProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *ipmiProbe) ShouldStart() bool          { return true }

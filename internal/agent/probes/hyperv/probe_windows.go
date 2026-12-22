@@ -132,7 +132,7 @@ func NewHypervProbe(config map[string]interface{}, baseLogger *logger.Logger) (t
 }
 
 func (p *HypervProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *HypervProbe) ShouldStart() bool          { return true }

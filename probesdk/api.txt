@@ -49,6 +49,7 @@ alias LocalConfigurationData = senhub-agent.go/internal/agent/services/configura
   field Logs *senhub-agent.go/internal/agent/services/configuration.LogsConfig `yaml:"logs,omitempty"`
   field Probes []senhub-agent.go/internal/agent/services/configuration.ProbeConfig `yaml:"probes"`
   field Storage []senhub-agent.go/internal/agent/services/configuration.StorageConfig `yaml:"storage"`
+func LookupRemovedOutput(name string) (senhub-agent.go/probesdk/config.RemovedOutputInfo, bool)
 alias ProbeConfig = senhub-agent.go/internal/agent/services/configuration.ProbeConfig
   field CollectTimeout interface{} `json:"collect_timeout,omitempty" yaml:"collect_timeout,omitempty"`
   field CustomTags map[string]string `json:"custom_tags,omitempty" yaml:"custom_tags,omitempty"`
@@ -62,6 +63,10 @@ alias ProbeConfig = senhub-agent.go/internal/agent/services/configuration.ProbeC
   method ID() string
   method IsEnabled() bool
   method ParseGovernance() (senhub-agent.go/internal/agent/services/governance.Governance, error)
+alias RemovedOutputInfo = senhub-agent.go/internal/agent/services/configuration.RemovedOutputInfo
+  field Name string
+  field RemovedIn string
+  field Replacement string
 alias ShowMode = senhub-agent.go/internal/agent/services/configuration.ShowMode
   underlying int
 const ShowRaw senhub-agent.go/internal/agent/services/configuration.ShowMode = 1
@@ -764,6 +769,10 @@ type senhub-agent.go/internal/agent/services/configuration.ProbeConfig struct
   method ID() string
   method IsEnabled() bool
   method ParseGovernance() (senhub-agent.go/internal/agent/services/governance.Governance, error)
+type senhub-agent.go/internal/agent/services/configuration.RemovedOutputInfo struct
+  field Name string
+  field RemovedIn string
+  field Replacement string
 type senhub-agent.go/internal/agent/services/configuration.ShowMode int
   underlying int
 type senhub-agent.go/internal/agent/services/configuration.StorageConfig struct

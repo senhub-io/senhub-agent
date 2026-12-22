@@ -95,7 +95,7 @@ func NewElasticsearchProbe(config map[string]interface{}, baseLogger *logger.Log
 }
 
 func (p *elasticsearchProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *elasticsearchProbe) ShouldStart() bool          { return true }

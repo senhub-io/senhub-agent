@@ -146,7 +146,7 @@ func parseConfig(config map[string]interface{}) (probeConfig, error) {
 }
 
 func (p *WildflyProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *WildflyProbe) ShouldStart() bool          { return true }

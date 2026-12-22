@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"sort"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/gorilla/mux"
 
-	"senhub-agent.go/internal/agent/cliArgs"
 	"senhub-agent.go/internal/agent/probes/spec"
 	"senhub-agent.go/internal/agent/services/agentstate"
 	"senhub-agent.go/internal/agent/services/configuration"
@@ -458,16 +456,15 @@ func (h *HTTPSyncStrategy) handleOutputTest(w http.ResponseWriter, r *http.Reque
 // RunOutputConnectionTest reaches one output the way the console's test
 // does, saving and sending nothing, and returns the steps with the one
 // that failed. params must already be resolved (substitutions and
-// secrets); agentKey feeds the senhub intake check and consolePort the
-// answer for the http output. It needs no running agent.
-func RunOutputConnectionTest(ctx context.Context, outputType string, params map[string]interface{}, timeout time.Duration, agentKey string, consolePort int) []otlp.ConnectionStep {
+// secrets); consolePort is the answer for the http output. It needs no
+// running agent. The unnamed string is the agent key, which no remaining
+// output test needs.
+func RunOutputConnectionTest(ctx context.Context, outputType string, params map[string]interface{}, timeout time.Duration, _ string, consolePort int) []otlp.ConnectionStep {
 	switch outputType {
 	case "otlp":
 		return otlp.ProbeConnection(ctx, params, guardedDialer(timeout).DialContext)
-	case "prtg", "event":
+	case "prtg":
 		return probeHTTPTarget(ctx, outputType, params, timeout)
-	case "senhub":
-		return probeSenhubIntake(ctx, cliArgs.ProductionURL, agentKey, timeout)
 	case "zabbix":
 		return dialZabbixServers(ctx, params, timeout)
 	case "http":
@@ -501,29 +498,14 @@ func probeHTTPTarget(ctx context.Context, outputType string, params map[string]i
 			return "", fmt.Errorf("output %q declares no address to reach", outputType)
 		}
 		target, _ = params[spec.TestURLKey].(string)
-		// The event strategy posts to server_url + /event/insert: reach
-		// that path, not the bare base the operator typed.
-		if outputType == "event" && target != "" {
-			target = strings.TrimRight(target, "/") + "/event/insert"
-		}
 		return target, nil
 	}) {
 		return steps
 	}
 	run("reach", func() (string, error) {
-		method, body := http.MethodHead, io.Reader(nil)
-		if outputType == "event" {
-			// POST, not HEAD: the event intake answers 404 to HEAD and GET
-			// on a route that exists. The empty batch carries no credential
-			// and no event.
-			method, body = http.MethodPost, strings.NewReader("[]")
-		}
-		req, err := http.NewRequestWithContext(ctx, method, target, body)
+		req, err := http.NewRequestWithContext(ctx, http.MethodHead, target, nil)
 		if err != nil {
 			return "", err
-		}
-		if body != nil {
-			req.Header.Set("Content-Type", "application/json")
 		}
 		resp, err := newConnectivityClient(timeout).Do(req)
 		if err != nil {
@@ -538,81 +520,6 @@ func probeHTTPTarget(ctx context.Context, outputType string, params map[string]i
 			return detail, fmt.Errorf("%s answered %s", target, detail)
 		}
 		return detail, nil
-	})
-	return steps
-}
-
-// probeSenhubIntake tests the SenHub cloud output: the intake address is
-// fixed at build time and the credential is the agent key. Any HTTP
-// answer used to pass, so a 404 from the intake root read as a working
-// output. The intake serves GET /status without authentication and GET
-// /configs behind the same X-AGENT-KEY check as POST /metrics; reading
-// /configs proves the key is accepted without pushing a data point.
-func probeSenhubIntake(ctx context.Context, base, agentKey string, timeout time.Duration) []otlp.ConnectionStep {
-	var steps []otlp.ConnectionStep
-	run := func(name string, fn func() (string, error)) bool {
-		t := time.Now()
-		detail, err := fn()
-		s := otlp.ConnectionStep{Name: name, Passed: err == nil, Detail: detail, Duration: time.Since(t).Milliseconds()}
-		if err != nil {
-			s.Error = err.Error()
-		}
-		steps = append(steps, s)
-		return err == nil
-	}
-	base = strings.TrimRight(base, "/")
-	if !run("config", func() (string, error) {
-		if base == "" {
-			return "", errors.New("this build has no intake address")
-		}
-		if agentKey == "" {
-			return "", errors.New("the SenHub cloud output authenticates with the agent key, and none is configured")
-		}
-		return base, nil
-	}) {
-		return steps
-	}
-	client := newConnectivityClient(timeout)
-	get := func(path string, withKey bool) (int, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
-		if err != nil {
-			return 0, err
-		}
-		if withKey {
-			req.Header.Set("X-AGENT-KEY", agentKey)
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			return 0, err
-		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		_ = resp.Body.Close()
-		return resp.StatusCode, nil
-	}
-	if !run("reach", func() (string, error) {
-		code, err := get("/status", false)
-		if err != nil {
-			return "", err
-		}
-		if code < 200 || code > 299 {
-			return "", fmt.Errorf("%s/status answered HTTP %d: this address does not serve the SenHub intake", base, code)
-		}
-		return fmt.Sprintf("%s: HTTP %d", base, code), nil
-	}) {
-		return steps
-	}
-	run("authenticate", func() (string, error) {
-		code, err := get("/configs", true)
-		if err != nil {
-			return "", err
-		}
-		switch {
-		case code == http.StatusUnauthorized || code == http.StatusForbidden:
-			return "", fmt.Errorf("the intake refused the agent key (HTTP %d): this agent is not registered with SenHub cloud", code)
-		case code < 200 || code > 299:
-			return "", fmt.Errorf("the intake answered HTTP %d to an authenticated request", code)
-		}
-		return "agent key accepted", nil
 	})
 	return steps
 }

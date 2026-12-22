@@ -195,7 +195,7 @@ func parseConfig(config map[string]interface{}) (smartConfig, error) {
 }
 
 func (p *smartProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *smartProbe) ShouldStart() bool          { return true }

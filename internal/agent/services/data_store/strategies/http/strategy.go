@@ -391,7 +391,8 @@ type SystemInfoResponse struct {
 	// ConfigWatch is set only when the agent is running WITHOUT a
 	// configuration watch: an edit then needs a restart to apply. Same
 	// reasoning as above — the daemon holds the truth, the CLI does not.
-	ConfigWatch *ConfigWatchInfo `json:"config_watch,omitempty"`
+	ConfigWatch    *ConfigWatchInfo    `json:"config_watch,omitempty"`
+	RemovedOutputs []RemovedOutputInfo `json:"removed_outputs,omitempty"`
 }
 
 // ConsoleInfo is the effective console policy as the page reads it.
@@ -416,6 +417,14 @@ type StrategyFailureInfo struct {
 type ConfigWatchInfo struct {
 	Reason string `json:"reason"`
 	Detail string `json:"detail,omitempty"`
+}
+
+type RemovedOutputInfo struct {
+	Output      string `json:"output"`
+	File        string `json:"file,omitempty"`
+	Probe       string `json:"probe,omitempty"`
+	RemovedIn   string `json:"removed_in"`
+	Replacement string `json:"replacement"`
 }
 
 type OTLPInfoResponse struct {

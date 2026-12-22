@@ -65,7 +65,7 @@ func NewSystemdProbe(config map[string]interface{}, baseLogger *logger.Logger) (
 }
 
 func (p *SystemdProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *SystemdProbe) ShouldStart() bool          { return true }

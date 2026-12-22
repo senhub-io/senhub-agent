@@ -64,7 +64,7 @@ func NewModbusProbe(rawConfig map[string]interface{}, baseLogger *logger.Logger)
 func (p *ModbusProbe) ShouldStart() bool          { return true }
 func (p *ModbusProbe) GetInterval() time.Duration { return p.cfg.Interval }
 func (p *ModbusProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *ModbusProbe) OnStart(_ chan struct{}) error {

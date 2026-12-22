@@ -247,7 +247,7 @@ func unwrapURLErr(err error) error {
 }
 
 func (p *PromScrapeProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *PromScrapeProbe) ShouldStart() bool          { return true }

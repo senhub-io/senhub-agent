@@ -45,7 +45,7 @@ type Buffer interface {
 	Len() int
 }
 
-// defaultMaxBufferPoints mirrors the senhub cloud buffer cap (#267):
+// defaultMaxBufferPoints bounds the push buffer (#267):
 // a PRTG endpoint outage must not grow this buffer until OOM. Oldest
 // points are dropped first.
 const defaultMaxBufferPoints = pushqueue.DefaultMaxItems

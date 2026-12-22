@@ -63,11 +63,9 @@ type ProbeConfig struct {
 	// the way the metric router already routes its datapoints.
 	//
 	// It is a separate field, and deliberately not the probe's metric
-	// target list, because the two answer different questions. The
-	// syslog probe sends its METRICS to the legacy event output; reusing
-	// that list for its logs would cut them off the OTLP rail entirely
-	// (#836). Only outputs that can consume logs are accepted — naming
-	// one that cannot would silently mute the probe.
+	// target list, because the two answer different questions (#836).
+	// Only outputs that can consume logs are accepted — naming one that
+	// cannot would silently mute the probe.
 	//
 	// Absent (the default) means every log output receives the records,
 	// which is what every existing configuration does today.
@@ -83,13 +81,13 @@ type ProbeConfig struct {
 }
 
 // LogCapableStrategies is the set of outputs that can consume a log
-// record. The metric sinks (senhub, prtg, http) are absent because they
+// record. The metric sinks (prtg, http, zabbix) are absent because they
 // take datapoints, not logs — routing a probe's logs to one of them
 // would deliver them nowhere.
 //
 // Kept here rather than in the data store so `agent config check` can
 // reject an unroutable value without importing the strategies.
-var LogCapableStrategies = []string{"otlp", "event"}
+var LogCapableStrategies = []string{"otlp"}
 
 // IsLogCapableStrategy reports whether name is an output that can
 // receive log records.

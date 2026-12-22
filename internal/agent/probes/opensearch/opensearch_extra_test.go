@@ -410,7 +410,7 @@ func TestOpensearchProbe_GetTargetStrategies(t *testing.T) {
 	}
 
 	got := p.(*opensearchProbe).GetTargetStrategies()
-	want := []string{"senhub", "prtg", "http", "otlp"}
+	want := []string{"prtg", "http", "otlp"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("GetTargetStrategies() = %v, want %v", got, want)
 	}

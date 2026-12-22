@@ -85,7 +85,7 @@ func TestPromScrapeProbe_LifecycleAccessors(t *testing.T) {
 	if !p.ShouldStart() {
 		t.Error("ShouldStart() = false, want true")
 	}
-	if got, want := p.GetTargetStrategies(), []string{"senhub", "prtg", "http", "otlp"}; !reflect.DeepEqual(got, want) {
+	if got, want := p.GetTargetStrategies(), []string{"prtg", "http", "otlp"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("GetTargetStrategies() = %v, want %v", got, want)
 	}
 	if err := p.OnStart(nil); err != nil {

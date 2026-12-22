@@ -107,7 +107,7 @@ func NewOSUpdatesProbe(config map[string]interface{}, baseLogger *logger.Logger)
 }
 
 func (p *OSUpdatesProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *OSUpdatesProbe) ShouldStart() bool          { return true }

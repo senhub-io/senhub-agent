@@ -169,7 +169,7 @@ func buildDSN(cfg config) string {
 }
 
 func (p *MSSQLProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *MSSQLProbe) ShouldStart() bool          { return true }

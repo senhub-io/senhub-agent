@@ -40,6 +40,8 @@ func TestConfigCheckSeverityMatchesLoader(t *testing.T) {
 		{"empty storage list", parityConfig("storage: []\n", parityProbes), true},
 		{"storage strategy without a name", parityConfig("storage:\n  - params:\n      port: 1\n", parityProbes), true},
 		{"unknown storage strategy", parityConfig("storage:\n  - name: nonesuch\n  - name: http\n", parityProbes), false},
+		{"removed output beside a live one", parityConfig("storage:\n  - name: senhub\n  - name: event\n    params:\n      server_url: https://events.example.com\n  - name: http\n", parityProbes), false},
+		{"removed output alone", parityConfig("storage:\n  - name: senhub\n", parityProbes), true},
 		{"no probes", parityConfig(parityStorage, ""), false},
 		{"probe without a name", parityConfig(parityStorage, "probes:\n  - type: cpu\n"), true},
 		{"probe without a type", parityConfig(parityStorage, "probes:\n  - name: cpu\n"), true},

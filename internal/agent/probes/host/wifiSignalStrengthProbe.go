@@ -95,7 +95,7 @@ func NewWifiSignalStrengthProbe(config map[string]interface{}, baseLogger *logge
 }
 
 func (p *wifiSignalStrengthProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 // Note: GetName() is now inherited from BaseProbe and will return the unique

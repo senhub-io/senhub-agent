@@ -20,7 +20,18 @@ func TestConfigCheckEventProbeLogStrategies(t *testing.T) {
 		wantOutput      string
 	}{
 		{
-			name: "event and otlp accepted",
+			name: "otlp accepted",
+			probes: `probes:
+  - name: event
+    type: event
+    log_strategies: [otlp]
+`,
+			wantZeroErrors:  true,
+			wantLoadSuccess: true,
+			wantOutput:      "logs routed to otlp",
+		},
+		{
+			name: "removed event output warned, not refused",
 			probes: `probes:
   - name: event
     type: event
@@ -28,7 +39,7 @@ func TestConfigCheckEventProbeLogStrategies(t *testing.T) {
 `,
 			wantZeroErrors:  true,
 			wantLoadSuccess: true,
-			wantOutput:      "logs routed to event, otlp",
+			wantOutput:      `log_strategies names "event", removed in 0.7.5`,
 		},
 		{
 			name: "prometheus refused",

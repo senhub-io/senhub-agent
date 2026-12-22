@@ -615,7 +615,7 @@ func TestMSSQLProbeLifecycleAccessors(t *testing.T) {
 		t.Error("ShouldStart = false, want true")
 	}
 
-	wantStrategies := []string{"senhub", "prtg", "http", "otlp"}
+	wantStrategies := []string{"prtg", "http", "otlp"}
 	if got := p.GetTargetStrategies(); !reflect.DeepEqual(got, wantStrategies) {
 		t.Errorf("GetTargetStrategies = %v, want %v", got, wantStrategies)
 	}

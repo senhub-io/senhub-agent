@@ -139,7 +139,7 @@ func parseConfig(raw map[string]interface{}) (probeConfig, error) {
 }
 
 func (p *NATSProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *NATSProbe) ShouldStart() bool          { return true }

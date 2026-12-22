@@ -56,9 +56,20 @@ import (
 // by trimming the monolithic file down to just the global keys and
 // distributing the rest across the *.d/ directories.
 func LoadFromDisk(configPath string, log *logger.ModuleLogger) (LocalConfigurationData, error) {
+	data, _, err := loadFromDisk(configPath, log)
+	return data, err
+}
+
+// LoadFromDiskWithRemoved is LoadFromDisk plus the entries it ignored
+// because they name an output this version no longer has.
+func LoadFromDiskWithRemoved(configPath string, log *logger.ModuleLogger) (LocalConfigurationData, []RemovedOutputNotice, error) {
+	return loadFromDisk(configPath, log)
+}
+
+func loadFromDisk(configPath string, log *logger.ModuleLogger) (LocalConfigurationData, []RemovedOutputNotice, error) {
 	raw, err := os.ReadFile(configPath) // #nosec G304 - configPath comes from --config-path; opening it is the whole point
 	if err != nil {
-		return LocalConfigurationData{}, fmt.Errorf("reading %s: %w", configPath, err)
+		return LocalConfigurationData{}, nil, fmt.Errorf("reading %s: %w", configPath, err)
 	}
 
 	legacy, err := isLegacyMonolithic(raw)
@@ -67,13 +78,15 @@ func LoadFromDisk(configPath string, log *logger.ModuleLogger) (LocalConfigurati
 		// syntax error surfaces here first, so it has to carry the
 		// same ParseError shape or `config check` would lose the
 		// line-context branch for the most common failure of all.
-		return LocalConfigurationData{}, newParseError(configPath, err)
+		return LocalConfigurationData{}, nil, newParseError(configPath, err)
 	}
 
 	var data LocalConfigurationData
+	var notices []RemovedOutputNotice
 	if err := yaml.Unmarshal(raw, &data); err != nil {
-		return LocalConfigurationData{}, newParseError(configPath, err)
+		return LocalConfigurationData{}, nil, newParseError(configPath, err)
 	}
+	data.Storage, notices = dropRemovedOutputs(data.Storage, configPath, log)
 
 	baseDir := filepath.Dir(configPath)
 	probesDir := filepath.Join(baseDir, "probes.d")
@@ -104,43 +117,46 @@ func LoadFromDisk(configPath string, log *logger.ModuleLogger) (LocalConfigurati
 		}
 		data = normalizeYAMLTypes(data)
 		if err := applyEnvProbes(&data, os.Environ(), log); err != nil {
-			return LocalConfigurationData{}, fmt.Errorf("probes from the environment: %w", err)
+			return LocalConfigurationData{}, nil, fmt.Errorf("probes from the environment: %w", err)
 		}
 		if err := substituteLoaded(&data); err != nil {
-			return LocalConfigurationData{}, fmt.Errorf("substituting variables in %s: %w", configPath, err)
+			return LocalConfigurationData{}, nil, fmt.Errorf("substituting variables in %s: %w", configPath, err)
 		}
+		notices = append(notices, dropRemovedLogStrategies(data.Probes, log)...)
 		if err := applyLicenseSidecar(&data, configPath); err != nil {
-			return LocalConfigurationData{}, err
+			return LocalConfigurationData{}, nil, err
 		}
 		resolveRelativePaths(&data, configPath)
 		warnSNMPPollOverlaps(log, data.Probes)
-		return data, nil
+		return data, notices, nil
 	}
 
 	// Multi-file mode — pull probes and strategies from siblings.
 	reportIgnoredFragments(log, probesDir, strategiesDir)
 	extraProbes, err := loadProbesD(probesDir)
 	if err != nil {
-		return LocalConfigurationData{}, err
+		return LocalConfigurationData{}, nil, err
 	}
-	extraStrategies, err := loadStrategiesD(strategiesDir, log)
+	extraStrategies, strategyNotices, err := loadStrategiesD(strategiesDir, log)
 	if err != nil {
-		return LocalConfigurationData{}, err
+		return LocalConfigurationData{}, nil, err
 	}
+	notices = append(notices, strategyNotices...)
 
 	merged := normalizeYAMLTypes(mergeConfigs(data, extraProbes, extraStrategies))
 	if err := applyEnvProbes(&merged, os.Environ(), log); err != nil {
-		return LocalConfigurationData{}, fmt.Errorf("probes from the environment: %w", err)
+		return LocalConfigurationData{}, nil, fmt.Errorf("probes from the environment: %w", err)
 	}
 	if err := substituteLoaded(&merged); err != nil {
-		return LocalConfigurationData{}, fmt.Errorf("substituting variables: %w", err)
+		return LocalConfigurationData{}, nil, fmt.Errorf("substituting variables: %w", err)
 	}
+	notices = append(notices, dropRemovedLogStrategies(merged.Probes, log)...)
 	if err := applyLicenseSidecar(&merged, configPath); err != nil {
-		return LocalConfigurationData{}, err
+		return LocalConfigurationData{}, nil, err
 	}
 	resolveRelativePaths(&merged, configPath)
 	warnSNMPPollOverlaps(log, merged.Probes)
-	return merged, nil
+	return merged, notices, nil
 }
 
 // isLegacyMonolithic reports whether raw contains a top-level
@@ -202,13 +218,13 @@ func loadProbesD(dir string) ([]ProbeConfig, error) {
 // later filename) and a WARN log surfaces the override so operators
 // can spot accidental shadowing during their `agent config show`
 // review.
-func loadStrategiesD(dir string, log *logger.ModuleLogger) ([]StorageConfig, error) {
+func loadStrategiesD(dir string, log *logger.ModuleLogger) ([]StorageConfig, []RemovedOutputNotice, error) {
 	files, err := listYAMLFiles(dir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(files) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// Preserve insertion order while detecting duplicates: name → last
@@ -216,17 +232,18 @@ func loadStrategiesD(dir string, log *logger.ModuleLogger) ([]StorageConfig, err
 	// appending, so the final slice has at most one entry per name.
 	byName := map[string]int{}
 	var out []StorageConfig
+	var notices []RemovedOutputNotice
 
 	for _, path := range files {
 		raw, err := os.ReadFile(path) // #nosec G304 - path is under the configured strategies.d/ directory
 		if err != nil {
-			return nil, fmt.Errorf("reading %s: %w", path, err)
+			return nil, nil, fmt.Errorf("reading %s: %w", path, err)
 		}
 		// A single-strategy file is a one-entry YAML map:
 		// `prometheus:\n  bind_address: …`
 		var single map[string]StorageConfigParams
 		if err := yaml.Unmarshal(raw, &single); err != nil {
-			return nil, newParseError(path, err)
+			return nil, nil, newParseError(path, err)
 		}
 		if len(single) == 0 {
 			// Empty file or all-comments — silent skip is fine,
@@ -235,9 +252,14 @@ func loadStrategiesD(dir string, log *logger.ModuleLogger) ([]StorageConfig, err
 			continue
 		}
 		if len(single) > 1 {
-			return nil, newParseError(path, fmt.Errorf("expected exactly one top-level strategy key, got %d (use one file per strategy)", len(single)))
+			return nil, nil, newParseError(path, fmt.Errorf("expected exactly one top-level strategy key, got %d (use one file per strategy)", len(single)))
 		}
 		for name, params := range single {
+			if _, removed := LookupRemovedOutput(name); removed {
+				_, removedNotices := dropRemovedOutputs([]StorageConfig{{Name: name, Params: params}}, path, log)
+				notices = append(notices, removedNotices...)
+				continue
+			}
 			cfg := StorageConfig{Name: name, Params: params}
 			if existingIdx, dup := byName[name]; dup {
 				if log != nil {
@@ -253,7 +275,7 @@ func loadStrategiesD(dir string, log *logger.ModuleLogger) ([]StorageConfig, err
 			}
 		}
 	}
-	return out, nil
+	return out, notices, nil
 }
 
 // listYAMLFiles returns the absolute paths of every *.yaml / *.yml

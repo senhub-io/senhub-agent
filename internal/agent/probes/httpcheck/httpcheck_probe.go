@@ -186,7 +186,7 @@ func parseConfig(config map[string]interface{}) (checkConfig, error) {
 }
 
 func (p *HTTPCheckProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *HTTPCheckProbe) ShouldStart() bool          { return true }

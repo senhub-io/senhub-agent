@@ -357,6 +357,9 @@ func applyProbeLevel(p *ProbeConfig, governance *map[string]interface{}, s envSe
 			return fmt.Errorf("%s: %w", s.variable, err)
 		}
 		for _, it := range list {
+			if _, removed := LookupRemovedOutput(it.(string)); removed {
+				continue
+			}
 			if !IsLogCapableStrategy(it.(string)) {
 				return fmt.Errorf("%s: %q cannot receive logs; accepted: %s", s.variable, it, strings.Join(LogCapableStrategies, ", "))
 			}

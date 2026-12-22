@@ -182,7 +182,7 @@
                 list.innerHTML = '<div class="empty-note">No output file under strategies.d. The agent keeps its data in memory until one exists.</div>';
                 return;
             }
-            const order = { http: 0, otlp: 1, prtg: 2, senhub: 3, event: 4 };
+            const order = { http: 0, otlp: 1, prtg: 2, zabbix: 3 };
             const sorted = outputs.slice().sort((a, b) => (order[a.type] ?? 9) - (order[b.type] ?? 9) || a.name.localeCompare(b.name));
             list.innerHTML = sorted.map(o => row(o) + (o.type === 'http' ? PULL.map(ep => pullRow(o, ep)).join('') : '')).join('');
         }

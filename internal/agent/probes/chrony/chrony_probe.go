@@ -97,7 +97,7 @@ func NewChronyProbe(config map[string]interface{}, baseLogger *logger.Logger) (t
 }
 
 func (p *ChronyProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *ChronyProbe) ShouldStart() bool          { return true }

@@ -225,7 +225,7 @@ func parseConfig(config map[string]interface{}) (probeConfig, error) {
 }
 
 func (p *KubernetesProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *KubernetesProbe) ShouldStart() bool          { return true }

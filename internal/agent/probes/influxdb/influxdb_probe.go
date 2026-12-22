@@ -107,7 +107,7 @@ func parseConfig(config map[string]interface{}) (probeConfig, error) {
 }
 
 func (p *InfluxDBProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *InfluxDBProbe) ShouldStart() bool          { return true }

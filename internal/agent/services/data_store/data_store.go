@@ -264,18 +264,6 @@ func (d *dataStore) GetCallback() AddCallback {
 				}
 			}
 
-			// Log the first few events for debugging
-			if strategy.GetStrategyName() == "event" && len(correctedData) > 0 {
-				for i := 0; i < min(3, len(correctedData)); i++ {
-					d.logger.Debug().
-						Int("event_index", i).
-						Str("event_source", getTagValue(correctedData[i].Tags, "event_source")).
-						Str("event_id", getTagValue(correctedData[i].Tags, "event_id")).
-						Str("message", truncateString(getTagValue(correctedData[i].Tags, "message"), 100)).
-						Msg("EVENT DETAIL - About to send to strategy")
-				}
-			}
-
 			if err := strategy.AddDataPoints(correctedData); err != nil {
 				d.logger.Error().
 					Err(err).
@@ -324,6 +312,15 @@ func (d *dataStore) Start(ctx context.Context) error {
 // console that would have said so.
 func (d *dataStore) refuseToRunBlind() error {
 	configured := d.configProvider.GetConfiguration().StorageConfig
+	// Zero capacity makes append allocate instead of rewriting the provider's configuration.
+	filteredConfigured := configured[:0:0]
+	for _, sc := range configured {
+		if _, removed := configuration.LookupRemovedOutput(sc.Name); removed {
+			continue
+		}
+		filteredConfigured = append(filteredConfigured, sc)
+	}
+	configured = filteredConfigured
 	if len(configured) == 0 {
 		return nil
 	}
@@ -450,10 +447,18 @@ func (d *dataStore) OnConfigRefreshed(reason string) {
 	d.replacedThisRefresh = make(map[SyncStrategy]bool)
 
 	storageConfigs := d.configProvider.GetConfiguration().StorageConfig
+	// Zero capacity makes append allocate instead of rewriting the provider's configuration.
+	filteredStorageConfigs := storageConfigs[:0:0]
 	configuredNames := make([]string, 0, len(storageConfigs))
 	for _, sc := range storageConfigs {
+		if _, removed := configuration.LookupRemovedOutput(sc.Name); removed {
+			d.logger.Debug().Str("strategy", sc.Name).Msg("Removed output ignored")
+			continue
+		}
+		filteredStorageConfigs = append(filteredStorageConfigs, sc)
 		configuredNames = append(configuredNames, sc.Name)
 	}
+	storageConfigs = filteredStorageConfigs
 	// A strategy the operator deleted outright must stop being reported
 	// as failing; only the ones still in the configuration can fail.
 	agentstate.PruneStrategyFailures(configuredNames)

@@ -169,6 +169,7 @@ type HTTPSystemInfoResponse struct {
 	} `json:"cache"`
 	StrategyFailures []StrategyFailure `json:"strategy_failures"`
 	ConfigWatch      *ConfigWatch      `json:"config_watch"`
+	RemovedOutputs   []RemovedOutput   `json:"removed_outputs"`
 	Resources        struct {
 		MemoryUsageMB float64 `json:"memory_usage_mb"`
 		HeapMB        float64 `json:"heap_mb"`
@@ -191,6 +192,7 @@ func (h *StatusHelper) convertHTTPResponseToSystemStatus(httpResp HTTPSystemInfo
 		},
 		StrategyFailures: httpResp.StrategyFailures,
 		ConfigWatch:      httpResp.ConfigWatch,
+		RemovedOutputs:   httpResp.RemovedOutputs,
 		Probes:           nil, // Will be populated by caller via GetDetailedProbeStatusFromHTTP
 		Performance: PerformanceInfo{
 			Uptime:        httpResp.Uptime,

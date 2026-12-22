@@ -157,7 +157,7 @@ func parseConfig(config map[string]interface{}) (consulConfig, error) {
 }
 
 func (p *ConsulProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *ConsulProbe) ShouldStart() bool          { return true }

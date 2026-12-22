@@ -127,7 +127,7 @@ func endpointHostPort(endpoint string) (host, port string) {
 }
 
 func (p *EnvoyProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *EnvoyProbe) ShouldStart() bool          { return true }

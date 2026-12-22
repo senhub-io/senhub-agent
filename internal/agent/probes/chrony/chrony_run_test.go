@@ -52,7 +52,7 @@ func TestChronyProbeGetTargetStrategies_ReturnsKnownSinks(t *testing.T) {
 	p := raw.(*ChronyProbe)
 
 	got := p.GetTargetStrategies()
-	want := []string{"senhub", "prtg", "http", "otlp"}
+	want := []string{"prtg", "http", "otlp"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("GetTargetStrategies = %v, want %v", got, want)
 	}

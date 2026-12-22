@@ -13,7 +13,7 @@ func TestICMPCheckProbe_GetTargetStrategies_ReturnsFixedStrategyList(t *testing.
 	p := newTestProbe(t, map[string]interface{}{"targets": []interface{}{"host.example"}})
 
 	got := p.GetTargetStrategies()
-	want := []string{"senhub", "prtg", "http", "otlp"}
+	want := []string{"prtg", "http", "otlp"}
 
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("GetTargetStrategies() = %v, want %v", got, want)

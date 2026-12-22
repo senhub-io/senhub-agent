@@ -384,7 +384,7 @@ func checkConfig(configPath string) checkOutcome {
 	base := (*agentLogger.Logger)(&zlog)
 	loaderLog := agentLogger.NewModuleLogger(base, "configuration.check")
 
-	config, err := configuration.LoadFromDisk(configPath, loaderLog)
+	config, removed, err := configuration.LoadFromDiskWithRemoved(configPath, loaderLog)
 	if err != nil {
 		// LoadFromDisk returns wrapped errors for: open failures,
 		// YAML parse failures, substitution failures. We've already
@@ -631,6 +631,17 @@ func checkConfig(configPath string) checkOutcome {
 				o.Target, strings.Join(quoted, " and "))
 			warnings++
 		}
+	}
+
+	for _, notice := range removed {
+		if notice.File != "" {
+			fmt.Printf("  [WARN] Output %q in %s was removed in %s and is ignored; the other outputs run. Replace it with %s, then delete the entry\n",
+				notice.Output, notice.File, notice.RemovedIn, notice.Replacement)
+		} else {
+			fmt.Printf("  [WARN] Probe %q: log_strategies names %q, removed in %s; the name is ignored and the probe's logs go to every log output left. Remove it from log_strategies\n",
+				notice.Probe, notice.Output, notice.RemovedIn)
+		}
+		warnings++
 	}
 
 	// Storage

@@ -149,7 +149,7 @@ func endpointPort(endpoint string) int64 {
 }
 
 func (p *rabbitProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *rabbitProbe) ShouldStart() bool          { return true }

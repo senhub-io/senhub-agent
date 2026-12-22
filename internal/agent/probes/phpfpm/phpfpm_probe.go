@@ -139,7 +139,7 @@ func (p *phpFPMProbe) baseTags() []tags.Tag {
 }
 
 func (p *phpFPMProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *phpFPMProbe) ShouldStart() bool          { return true }

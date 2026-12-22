@@ -171,7 +171,7 @@ func hostID() string {
 }
 
 func (p *ZookeeperProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *ZookeeperProbe) ShouldStart() bool          { return true }

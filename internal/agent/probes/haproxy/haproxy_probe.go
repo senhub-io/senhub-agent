@@ -148,7 +148,7 @@ func NewHAProxyProbe(config map[string]interface{}, baseLogger *logger.Logger) (
 }
 
 func (p *haproxyProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *haproxyProbe) ShouldStart() bool          { return true }

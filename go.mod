@@ -5,7 +5,6 @@ go 1.27.5
 require (
 	filippo.io/age v1.3.1
 	github.com/alexflint/go-arg v1.6.1
-	github.com/avast/retry-go/v4 v4.7.0
 	github.com/cilium/ebpf v0.22.0
 	github.com/digitalocean/go-smbios v0.0.0-20180907143718-390a4f403a8e
 	github.com/fsnotify/fsnotify v1.10.1

@@ -112,7 +112,7 @@ func NewNginxProbe(config map[string]interface{}, baseLogger *logger.Logger) (ty
 }
 
 func (p *NginxProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *NginxProbe) ShouldStart() bool          { return true }

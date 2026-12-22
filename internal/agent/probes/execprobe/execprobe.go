@@ -167,7 +167,7 @@ func parseConfig(config map[string]interface{}) (execConfig, error) {
 }
 
 func (p *ExecProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *ExecProbe) ShouldStart() bool          { return true }

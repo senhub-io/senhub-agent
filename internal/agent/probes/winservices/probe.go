@@ -190,7 +190,7 @@ func parseConfig(config map[string]interface{}) (WinServicesProbeConfig, error) 
 }
 
 func (p *WinServicesProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *WinServicesProbe) ShouldStart() bool          { return true }

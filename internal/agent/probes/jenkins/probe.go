@@ -176,7 +176,7 @@ func hostPort(endpoint string) (string, string, error) {
 }
 
 func (p *jenkinsProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *jenkinsProbe) ShouldStart() bool          { return true }

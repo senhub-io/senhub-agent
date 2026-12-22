@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"senhub-agent.go/internal/agent/cliArgs"
+	"senhub-agent.go/internal/agent/services/agentstate"
 	"senhub-agent.go/internal/agent/services/datadir"
 )
 
@@ -52,7 +53,7 @@ func (lc *LocalConfiguration) loadConfiguration() error {
 	// The call is a no-op for a legacy monolithic configuration.
 	EnsureDefaultProbeFragments(lc.configPath, lc.logger, DefaultFragmentOptions{})
 
-	config, err := LoadFromDisk(lc.configPath, lc.logger)
+	config, removed, err := LoadFromDiskWithRemoved(lc.configPath, lc.logger)
 	if err != nil {
 		return err // already wrapped with the offending path
 	}
@@ -91,9 +92,21 @@ func (lc *LocalConfiguration) loadConfiguration() error {
 
 	// Validate configuration
 	if err := ValidateConfiguration(&config); err != nil {
+		if len(config.Storage) == 0 {
+			var removedFiles []string
+			for _, notice := range removed {
+				if notice.File != "" {
+					removedFiles = append(removedFiles, fmt.Sprintf("%s in %s", notice.Output, notice.File))
+				}
+			}
+			if len(removedFiles) > 0 {
+				return fmt.Errorf("invalid configuration: no output left once the removed ones are ignored (%s); add an output, for example an otlp output: %w", strings.Join(removedFiles, ", "), err)
+			}
+		}
 		return fmt.Errorf("invalid configuration: %w", err)
 	}
 
+	agentstate.SetRemovedOutputs(ToAgentState(removed))
 	lc.storeData(config)
 	lc.logger.Info().Msg("Configuration loaded successfully")
 	return nil

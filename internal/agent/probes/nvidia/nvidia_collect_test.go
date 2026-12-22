@@ -86,7 +86,7 @@ func TestNewNvidiaProbe_ConfigAndIdentity(t *testing.T) {
 func TestNvidiaProbe_TargetStrategies_ReturnsSupportedSinks(t *testing.T) {
 	p := &NvidiaProbe{}
 	got := p.GetTargetStrategies()
-	want := []string{"senhub", "prtg", "http", "otlp"}
+	want := []string{"prtg", "http", "otlp"}
 
 	if len(got) != len(want) {
 		t.Fatalf("GetTargetStrategies returned %d sinks, want %d", len(got), len(want))

@@ -122,7 +122,7 @@ func parseJolokiaHostPort(rawURL string) (host, port string) {
 }
 
 func (p *cassandraProbe) GetTargetStrategies() []string {
-	return []string{"senhub", "prtg", "http", "otlp"}
+	return []string{"prtg", "http", "otlp"}
 }
 
 func (p *cassandraProbe) ShouldStart() bool          { return true }

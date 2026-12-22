@@ -215,6 +215,15 @@ func Snapshot(svc *status.StatusService) status.SystemStatus {
 	if w := agentstate.GetConfigWatchDisabled(); w != nil {
 		st.ConfigWatch = &status.ConfigWatch{Reason: w.Reason, Detail: w.Detail}
 	}
+	for _, removed := range agentstate.GetRemovedOutputs() {
+		st.RemovedOutputs = append(st.RemovedOutputs, status.RemovedOutput{
+			Output:      removed.Output,
+			File:        removed.File,
+			Probe:       removed.Probe,
+			RemovedIn:   removed.RemovedIn,
+			Replacement: removed.Replacement,
+		})
+	}
 	if s, ok := agentstate.GetUpdateSetting(); ok {
 		st.Update = updateInfoFrom(s)
 	}
