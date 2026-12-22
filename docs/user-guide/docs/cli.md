@@ -23,7 +23,7 @@ Which commands use which codes:
 
 | Command | `1` Warning | `2` Failure | `3` Unchanged |
 |---------|-------------|-------------|---------------|
-| `config check` | warnings only (no licence is not one: the free tier is reported as information) | an error (anything the agent itself refuses to load, such as no storage strategy, is an error), or a configuration that cannot be read | |
+| `config check` | warnings only (no licence is not one: the Core offer is reported as information) | an error (anything the agent itself refuses to load, such as no storage strategy, is an error), or a configuration that cannot be read | |
 | `status` | service stopped, agent not answering, agent unhealthy, with a dead output or a probe in error | the service manager could not be queried | |
 | `doctor` | at least one check is a warning | at least one check failed | |
 | `config init` | | invalid value, port in use, nothing written | configuration already present |
@@ -151,7 +151,7 @@ Levels: `OK`, `WARN`, `FAIL` and `SKIP`. The exit code is `2` when a check faile
 | install | `install.skew` | The service copy of the binary is on the same version as this command |
 | install | `install.log_group` | Linux: the service user is in the `adm` group when a `filetail` probe reads system logs under `/var/log` |
 | install | `install.log_dir` | The log directory exists and the service user can write it |
-| configuration | `config.check` | One line per error or warning of `config check`; the free tier is not a warning |
+| configuration | `config.check` | One line per error or warning of `config check`; the Core offer is not a warning |
 | configuration | `config.secrets` | The secret store, when there is one, can be read (`secret status`) |
 | configuration | `config.license` | The licence expiry: a warning under 30 days, a failure once expired. Validity and binding come from `config.check` |
 | configuration | `config.http_port` | The HTTP port is served by this agent, or is free |
@@ -277,7 +277,7 @@ Before writing anything, `config init` binds the HTTP port it is about to config
 | `--http-bind ADDRESS` | Address the HTTP endpoints listen on (default `127.0.0.1`; the container image passes `0.0.0.0`) |
 | `--license JWT` | License token to seed (unlocks paid probe tiers) |
 | `--license-file PATH` | Read the licence token from this file; it takes precedence over `--license` unless the file is empty |
-| `--license-dir DIR` | Look for a single `*.jwt` file in this directory and use it as `--license-file`. No file installs on the Free tier; more than one is refused |
+| `--license-dir DIR` | Look for a single `*.jwt` file in this directory and use it as `--license-file`. No file installs on the Core offer; more than one is refused |
 | `--tags k=v,k2=v2` | Host-level global tags applied to the generated config |
 | `--otlp-endpoint HOST:PORT` | Provision an OTLP push endpoint as a strategy fragment (metrics + logs) |
 | `--otlp-protocol grpc\|http` | OTLP transport (default `grpc`; use `http` for a native VictoriaMetrics / Grafana Alloy OTLP/HTTP endpoint) |
@@ -592,7 +592,7 @@ sudo /usr/local/bin/senhub-agent license remove
 sudo /usr/local/bin/senhub-agent license remove --force
 ```
 
-Reverts to the free tier: deletes `license.jwt` and clears any inline license. Refused when `opamp.license_from_server` is `true`. The command prompts for confirmation before writing; pass `--force` (`-f`) to skip the prompt for unattended runs. Without a terminal and without `--force`, the command removes nothing, prints `confirmation required: nothing was removed; rerun with --force` and exits `2`. A running agent returns to the free tier within a few seconds.
+Reverts to the Core offer: deletes `license.jwt` and clears any inline license. Refused when `opamp.license_from_server` is `true`. The command prompts for confirmation before writing; pass `--force` (`-f`) to skip the prompt for unattended runs. Without a terminal and without `--force`, the command removes nothing, prints `confirmation required: nothing was removed; rerun with --force` and exits `2`. A running agent returns to the Core offer within a few seconds.
 
 ### Import a revocation list (offline)
 
@@ -605,7 +605,7 @@ flow. The list is checked as the fleet server's would be: its signature, its typ
 and a version newer than the list already held. Importing the same list again
 succeeds and changes nothing; an older version is refused with exit code `2`. The
 list is written to `license.revocations.jwt` next to `agent.yaml`. When it lists the
-licence in force, the command says so: the agent then drops to the Free tier,
+licence in force, the command says so: the agent then drops to the Core offer,
 without grace, within a few seconds. Refused when
 `opamp.license_from_server` is `true`.
 

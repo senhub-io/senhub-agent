@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/windows-eventlog.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! info
-    **License: Free** — part of the universal collection tier.
+    **License: Core** — part of the universal collection.
 
 !!! warning
     **Windows only.** The probe subscribes to channels through the
