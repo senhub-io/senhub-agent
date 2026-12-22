@@ -974,7 +974,7 @@
       $('type-summary').textContent = spec.summary || '';
       $('doc-summary').textContent = spec.summary || '';
       const slug = (spec.docs_path || '').split('/').pop().replace(/\.md$/, '');
-      $('doc-links').innerHTML = (slug ? '<a href="https://agent.senhub.io/docs/probes/' + esc(slug) + '/" target="_blank" rel="noopener">Documentation</a> &middot; ' : '') + '<a href="' + WEB + '/outputs/http#urls">Metrics it emits</a>';
+      $('doc-links').innerHTML = (slug ? '<a href="https://agent.senhub.io/docs/latest/probes/' + esc(slug) + '/" target="_blank" rel="noopener">Documentation</a> &middot; ' : '') + '<a href="' + WEB + '/outputs/http#urls">Metrics it emits</a>';
       if (!Ed.editing) $('in-name').placeholder = 'e.g. ' + spec.type + '-prod';
       if (!spec.authorized) setBanner($('banner-slot'), 'warn', spec.tier === 'pro' ? 'This type needs a license.' : 'This type does not run on this platform.', spec.reason || '');
       Ed.form = new SchemaForm({

@@ -296,7 +296,7 @@ keep_agent_key() {
 refuse_removed_variables() {
   if [ -n "${SENHUB_AZURE_APP:-}" ]; then
     log "SENHUB_AZURE_APP is no longer read: declare the probe with SENHUB_PROBE_<NAME>_TYPE=azure_container_apps and SENHUB_PROBE_<NAME>_APP, _TENANT_ID, _CLIENT_ID, _CLIENT_SECRET (or _CLIENT_SECRET_FILE), _SUBSCRIPTION_ID, _RESOURCE_GROUP"
-    log "see https://agent.senhub.io/docs/probes/azure_container_apps/#from-environment-variables"
+    log "see https://agent.senhub.io/docs/latest/probes/azure_container_apps/#from-environment-variables"
     exit 1
   fi
 }
