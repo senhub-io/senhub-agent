@@ -99,7 +99,7 @@ func (h *testHarness) setResult(command string, out []byte, err error) {
 
 func readTestdata(t *testing.T, name string) []byte {
 	t.Helper()
-	out, err := os.ReadFile(filepath.Join("..", "aixstat", "testdata", name))
+	out, err := os.ReadFile(filepath.Join("..", "aixstat", "testdata", name)) // #nosec G304 - fixture under testdata
 	if err != nil {
 		t.Fatalf("ReadFile() error = %v", err)
 	}
@@ -108,7 +108,7 @@ func readTestdata(t *testing.T, name string) []byte {
 
 func readErrptFixture(t *testing.T) []byte {
 	t.Helper()
-	out, err := os.ReadFile(filepath.Join("..", "aixstat", "testdata", "errpt_a.txt"))
+	out, err := os.ReadFile(filepath.Join("..", "aixstat", "testdata", "errpt_a.txt")) // #nosec G304 - fixture under testdata
 	if err != nil {
 		t.Fatalf("ReadFile() error = %v", err)
 	}
@@ -330,6 +330,7 @@ func TestCollectHandlesRecreatedErrorLog(t *testing.T) {
 		t.Fatalf("saveBookmark() error = %v", err)
 	}
 	h.setResult("errpt -a -s 1130235926", out, nil)
+	h.setResult("errpt -a -l 5000", nil, nil)
 	h.start(t)
 
 	if _, err := h.probe.Collect(); err != nil {

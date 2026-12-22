@@ -74,10 +74,12 @@ The second read is a safeguard: the `Detail Data` of an entry is free text
 chosen by whatever logged it (an application, or `errlogger`), and could
 imitate a whole entry in the listing. Only an entry that `errpt -l` returns under its own sequence
 number is published, so an imitation is neither published nor able to move
-the position. The probe also refuses a sequence number more than 100,000
-above the saved one (logged as a warning), never saves a time more than five
-minutes ahead of the host clock, and discards a saved position dated in the
-future.
+the position, and a sequence number `errpt -l` rejects is skipped without
+holding up the others. The probe never saves a time more than five minutes
+ahead of the host clock, discards a saved position dated in the future, and
+logs a warning when the sequence number jumps by more than 100,000. When the
+first start finds no entry it can confirm, it records the current time and
+publishes the entries logged after it.
 
 If the error log was cleared and recreated (`errclear`, a new `errlog` file),
 its sequence numbers start again below the saved one: the probe logs a warning
