@@ -197,12 +197,10 @@ func handleServiceCommand(command string, args *cliArgs.ParsedArgs) {
 				os.Exit(run.unchanged())
 			}
 		}
-		if searchesDefaultHTTPPort() {
-			portErr := chooseInstallHTTPPort(args, configPath, checkHTTPPortFree)
-			if portErr != nil {
-				fmt.Fprintf(os.Stderr, "Error: %v; nothing was installed.\n", portErr)
-				os.Exit(run.finish(cliexit.Failure, portErr))
-			}
+		portErr := chooseInstallHTTPPort(args, configPath, checkDefaultHTTPPortFree)
+		if portErr != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v; nothing was installed.\n", portErr)
+			os.Exit(run.finish(cliexit.Failure, portErr))
 		}
 	}
 	if runtime.GOOS == "linux" {
