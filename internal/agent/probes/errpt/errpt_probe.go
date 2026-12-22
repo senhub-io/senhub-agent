@@ -1,0 +1,533 @@
+// Package errpt reads new entries of the AIX error log through the errpt
+// command and publishes them on the log rail, with counters by class and type.
+package errpt
+
+import (
+	"context"
+	"encoding/hex"
+	"fmt"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"senhub-agent.go/internal/agent/probes/aixstat"
+	"senhub-agent.go/internal/agent/probes/types"
+	"senhub-agent.go/internal/agent/services/agentstate"
+	"senhub-agent.go/internal/agent/services/data_store"
+	"senhub-agent.go/internal/agent/services/logger"
+	"senhub-agent.go/internal/agent/tags"
+	"senhub-agent.go/probesdk/state"
+)
+
+// ProbeType is the registry, licence and definition name of the probe.
+const ProbeType = "errpt"
+
+const defaultIntervalSeconds = 60
+
+type classTypePair struct {
+	class string
+	typ   string
+}
+
+// Probe polls the AIX error log and resumes after the last sequence read.
+type Probe struct {
+	*types.BaseProbe
+
+	log      *logger.ModuleLogger
+	interval time.Duration
+
+	bookmarkPath       string
+	startAt            string
+	classes            []string
+	entryTypes         []string
+	excludeIdentifiers []string
+
+	run     aixstat.Runner
+	goos    string
+	loc     *time.Location
+	now     func() time.Time
+	publish func(agentstate.LogRecord)
+
+	collectMu   sync.Mutex
+	mu          sync.Mutex
+	bookmark    bookmark
+	hasBookmark bool
+	firstPoll   bool
+	failed      bool
+
+	totalPublished uint64
+	pairCounts     map[classTypePair]uint64
+}
+
+// NewErrptProbe builds the probe from its params block.
+func NewErrptProbe(config map[string]interface{}, baseLogger *logger.Logger) (types.Probe, error) {
+	intervalSeconds := defaultIntervalSeconds
+	if _, exists := config["interval"]; exists {
+		value, ok := types.IntParam(config, "interval")
+		if !ok {
+			return nil, fmt.Errorf("errpt: interval must be an integer")
+		}
+		intervalSeconds = value
+	}
+	if intervalSeconds <= 0 {
+		return nil, fmt.Errorf("errpt: interval must be greater than zero")
+	}
+
+	bookmarkPath := ""
+	if _, exists := config["bookmark_path"]; exists {
+		value, ok := types.StringParam(config, "bookmark_path")
+		if !ok {
+			return nil, fmt.Errorf("errpt: bookmark_path must be a string")
+		}
+		bookmarkPath = value
+	}
+
+	startAt := "end"
+	if _, exists := config["start_at"]; exists {
+		value, ok := types.StringParam(config, "start_at")
+		if !ok {
+			return nil, fmt.Errorf("errpt: start_at must be a string")
+		}
+		startAt = value
+	}
+	if startAt != "end" && startAt != "beginning" {
+		return nil, fmt.Errorf("errpt: invalid start_at value %q", startAt)
+	}
+
+	classes, err := normalizedList(config, "classes", normalizeClass)
+	if err != nil {
+		return nil, err
+	}
+	entryTypes, err := normalizedList(config, "types", normalizeEntryType)
+	if err != nil {
+		return nil, err
+	}
+	excludes, err := normalizedList(config, "exclude_identifiers", normalizeIdentifier)
+	if err != nil {
+		return nil, err
+	}
+
+	p := &Probe{
+		BaseProbe:          &types.BaseProbe{},
+		log:                logger.NewModuleLogger(baseLogger, "probe.errpt"),
+		interval:           time.Duration(intervalSeconds) * time.Second,
+		bookmarkPath:       bookmarkPath,
+		startAt:            startAt,
+		classes:            classes,
+		entryTypes:         entryTypes,
+		excludeIdentifiers: excludes,
+		run:                aixstat.ExecRunner(aixstat.DefaultTimeout),
+		goos:               runtime.GOOS,
+		loc:                time.Local,
+		now:                time.Now,
+		publish:            agentstate.PublishLog,
+		firstPoll:          true,
+		pairCounts:         make(map[classTypePair]uint64),
+	}
+	p.SetProbeType(ProbeType)
+	return p, nil
+}
+
+func normalizedList(
+	config map[string]interface{},
+	key string,
+	normalize func(string) (string, error),
+) ([]string, error) {
+	if _, exists := config[key]; !exists {
+		return nil, nil
+	}
+	values, ok := types.StringSliceParam(config, key)
+	if !ok {
+		return nil, fmt.Errorf("errpt: %s must be a string list", key)
+	}
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		normalized, err := normalize(value)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, normalized)
+	}
+	return result, nil
+}
+
+func normalizeClass(value string) (string, error) {
+	normalized := strings.ToUpper(strings.TrimSpace(value))
+	switch normalized {
+	case "H", "S", "O", "U":
+		return normalized, nil
+	default:
+		return "", fmt.Errorf("errpt: invalid classes value %q", value)
+	}
+}
+
+func normalizeEntryType(value string) (string, error) {
+	normalized := strings.ToUpper(strings.TrimSpace(value))
+	switch normalized {
+	case "PERM", "TEMP", "PERF", "PEND", "INFO", "UNKN":
+		return normalized, nil
+	default:
+		return "", fmt.Errorf("errpt: invalid types value %q", value)
+	}
+}
+
+func normalizeIdentifier(value string) (string, error) {
+	normalized := strings.ToUpper(strings.TrimSpace(value))
+	if len(normalized) != 8 {
+		return "", fmt.Errorf("errpt: invalid exclude_identifiers value %q: must contain 8 hex digits", value)
+	}
+	if _, err := hex.DecodeString(normalized); err != nil {
+		return "", fmt.Errorf("errpt: invalid exclude_identifiers value %q: %w", value, err)
+	}
+	return normalized, nil
+}
+
+func (p *Probe) ShouldStart() bool {
+	return true
+}
+
+func (p *Probe) GetInterval() time.Duration {
+	return p.interval
+}
+
+func (p *Probe) OnStart(_ chan struct{}) error {
+	if p.goos != "aix" {
+		return fmt.Errorf("errpt: the AIX error log is only available on AIX (this host runs %s)", p.goos)
+	}
+
+	if p.bookmarkPath == "" {
+		p.bookmarkPath = state.Path(p.GetName() + ".bookmark.json")
+	}
+
+	loaded, ok, err := loadBookmark(p.bookmarkPath)
+	if err != nil {
+		p.log.Warn().
+			Err(err).
+			Str("path", p.bookmarkPath).
+			Msg("errpt: ignoring unreadable or corrupt bookmark")
+		loaded = bookmark{}
+		ok = false
+	}
+
+	p.mu.Lock()
+	p.bookmark = loaded
+	p.hasBookmark = ok
+	p.firstPoll = true
+	p.failed = false
+	p.mu.Unlock()
+
+	p.log.Info().
+		Str("bookmark_path", p.bookmarkPath).
+		Str("start_at", p.startAt).
+		Str("classes", strings.Join(p.classes, ",")).
+		Str("types", strings.Join(p.entryTypes, ",")).
+		Str("exclude_identifiers", strings.Join(p.excludeIdentifiers, ",")).
+		Int("interval_seconds", int(p.interval/time.Second)).
+		Bool("bookmark_loaded", ok).
+		Msg("errpt: started")
+	return nil
+}
+
+func (p *Probe) OnShutdown(_ context.Context) error {
+	return nil
+}
+
+func (p *Probe) String() string {
+	name := p.GetName()
+	if name == "" {
+		return ProbeType
+	}
+	return ProbeType + "(" + name + ")"
+}
+
+func (p *Probe) Collect() ([]data_store.DataPoint, error) {
+	p.collectMu.Lock()
+	defer p.collectMu.Unlock()
+
+	p.mu.Lock()
+	currentBookmark := p.bookmark
+	hasBookmark := p.hasBookmark
+	firstPoll := p.firstPoll
+	p.mu.Unlock()
+
+	args := []string{"-a"}
+	if hasBookmark && !currentBookmark.LastTime.IsZero() {
+		start := aixstat.ErrptStartArg(currentBookmark.LastTime.Add(-time.Minute), p.loc)
+		args = append(args, "-s", start)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), aixstat.DefaultTimeout)
+	out, err := p.run(ctx, "errpt", args...)
+	cancel()
+	if err != nil {
+		wrapped := fmt.Errorf("errpt: run errpt: %w", err)
+		p.mu.Lock()
+		alreadyFailing := p.failed
+		p.failed = true
+		p.mu.Unlock()
+		if alreadyFailing {
+			p.log.Debug().Err(wrapped).Msg("errpt: poll still failing")
+		} else {
+			p.log.Warn().Err(wrapped).Msg("errpt: poll failed")
+		}
+		return nil, wrapped
+	}
+
+	p.mu.Lock()
+	recovered := p.failed
+	p.failed = false
+	p.firstPoll = false
+	p.mu.Unlock()
+	if recovered {
+		p.log.Info().Msg("errpt: collection recovered")
+	}
+
+	entries := aixstat.ParseErrpt(out, p.loc)
+	sort.SliceStable(entries, func(i, j int) bool {
+		return entries[i].Sequence < entries[j].Sequence
+	})
+	now := p.now()
+
+	if firstPoll && !hasBookmark && p.startAt == "end" {
+		if len(entries) > 0 {
+			newest := entries[len(entries)-1]
+			p.advanceBookmark(bookmark{
+				LastSequence: newest.Sequence,
+				LastTime:     newest.Time,
+			})
+			p.log.Info().
+				Uint64("sequence", newest.Sequence).
+				Msg("errpt: starting after sequence")
+		}
+		p.log.Debug().
+			Int("new_entries", 0).
+			Int("records_published", 0).
+			Msg("errpt: poll complete")
+		return p.dataPoints(now), nil
+	}
+
+	recreated := hasBookmark && len(entries) > 0 &&
+		entries[len(entries)-1].Sequence < currentBookmark.LastSequence
+	if recreated {
+		p.log.Warn().
+			Uint64("last_sequence", currentBookmark.LastSequence).
+			Uint64("highest_sequence", entries[len(entries)-1].Sequence).
+			Msg("errpt: error log was recreated")
+	}
+
+	newEntries := make([]aixstat.ErrptEntry, 0, len(entries))
+	for _, entry := range entries {
+		isNew := entry.Sequence > currentBookmark.LastSequence
+		if recreated {
+			isNew = currentBookmark.LastTime.IsZero() || entry.Time.After(currentBookmark.LastTime)
+		}
+		if isNew {
+			newEntries = append(newEntries, entry)
+		}
+	}
+
+	published := 0
+	for _, entry := range newEntries {
+		if !p.passesFilters(entry) {
+			continue
+		}
+		record := toLogRecord(entry, now, p.GetName(), p.LogTargets())
+		p.publish(record)
+
+		pair := classTypePair{class: entry.Class, typ: entry.Type}
+		p.mu.Lock()
+		p.totalPublished++
+		if p.pairCounts == nil {
+			p.pairCounts = make(map[classTypePair]uint64)
+		}
+		p.pairCounts[pair]++
+		p.mu.Unlock()
+		published++
+	}
+
+	if len(entries) > 0 {
+		newest := entries[len(entries)-1]
+		p.advanceBookmark(bookmark{
+			LastSequence: newest.Sequence,
+			LastTime:     newest.Time,
+		})
+	}
+
+	p.log.Debug().
+		Int("new_entries", len(newEntries)).
+		Int("records_published", published).
+		Msg("errpt: poll complete")
+	return p.dataPoints(now), nil
+}
+
+func (p *Probe) passesFilters(entry aixstat.ErrptEntry) bool {
+	if !filterAllows(p.classes, entry.Class) {
+		return false
+	}
+	if !filterAllows(p.entryTypes, entry.Type) {
+		return false
+	}
+	identifier := strings.ToUpper(strings.TrimSpace(entry.Identifier))
+	for _, excluded := range p.excludeIdentifiers {
+		if identifier == excluded {
+			return false
+		}
+	}
+	return true
+}
+
+func filterAllows(filter []string, value string) bool {
+	if len(filter) == 0 {
+		return true
+	}
+	value = strings.ToUpper(strings.TrimSpace(value))
+	for _, allowed := range filter {
+		if value == allowed {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Probe) advanceBookmark(next bookmark) {
+	p.mu.Lock()
+	changed := !p.hasBookmark ||
+		p.bookmark.LastSequence != next.LastSequence ||
+		!p.bookmark.LastTime.Equal(next.LastTime)
+	p.bookmark = next
+	p.hasBookmark = true
+	path := p.bookmarkPath
+	p.mu.Unlock()
+
+	if !changed {
+		return
+	}
+	if err := saveBookmark(path, next); err != nil {
+		p.log.Warn().
+			Err(err).
+			Str("path", path).
+			Msg("errpt: could not persist bookmark")
+	}
+}
+
+func (p *Probe) dataPoints(now time.Time) []data_store.DataPoint {
+	p.mu.Lock()
+	total := p.totalPublished
+	counts := make(map[classTypePair]uint64, len(p.pairCounts))
+	for pair, count := range p.pairCounts {
+		counts[pair] = count
+	}
+	currentBookmark := p.bookmark
+	hasBookmark := p.hasBookmark
+	p.mu.Unlock()
+
+	pairs := make([]classTypePair, 0, len(counts))
+	for pair := range counts {
+		pairs = append(pairs, pair)
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		if pairs[i].class == pairs[j].class {
+			return pairs[i].typ < pairs[j].typ
+		}
+		return pairs[i].class < pairs[j].class
+	})
+
+	points := make([]data_store.DataPoint, 0, len(pairs)+2)
+	points = append(points, data_store.DataPoint{
+		Name:      "senhub.errpt.records_emitted",
+		Timestamp: now,
+		Value:     float64(total),
+	})
+	for _, pair := range pairs {
+		points = append(points, data_store.DataPoint{
+			Name:      "senhub.errpt.entries",
+			Timestamp: now,
+			Value:     float64(counts[pair]),
+			Tags: []tags.Tag{
+				{Key: "errpt_class", Value: pair.class},
+				{Key: "errpt_type", Value: pair.typ},
+			},
+		})
+	}
+	if hasBookmark {
+		points = append(points, data_store.DataPoint{
+			Name:      "senhub.errpt.last_sequence",
+			Timestamp: now,
+			Value:     float64(currentBookmark.LastSequence),
+		})
+	}
+
+	return p.EnrichDataPointsWithProbeName(points, p.GetName())
+}
+
+func severityFor(typ string) (agentstate.LogSeverity, string) {
+	switch typ {
+	case "PERM", "PEND":
+		return agentstate.LogSeverityError, typ
+	case "TEMP", "PERF", "UNKN":
+		return agentstate.LogSeverityWarn, typ
+	case "INFO":
+		return agentstate.LogSeverityInfo, typ
+	default:
+		return agentstate.LogSeverityInfo, typ
+	}
+}
+
+func toLogRecord(
+	e aixstat.ErrptEntry,
+	now time.Time,
+	name string,
+	targets []string,
+) agentstate.LogRecord {
+	severity, severityText := severityFor(e.Type)
+	timestamp := e.Time
+	if timestamp.IsZero() {
+		timestamp = now
+	}
+	body := e.Description
+	if body == "" {
+		body = e.Label
+	}
+
+	attributes := make(map[string]string)
+	setAttribute(attributes, "aix.errpt.label", e.Label)
+	setAttribute(attributes, "aix.errpt.identifier", e.Identifier)
+	sequence := strconv.FormatUint(e.Sequence, 10)
+	setAttribute(attributes, "aix.errpt.sequence", sequence)
+	setAttribute(attributes, "aix.errpt.class", e.Class)
+	setAttribute(attributes, "aix.errpt.type", e.Type)
+	setAttribute(attributes, "aix.errpt.resource.name", e.ResourceName)
+	setAttribute(attributes, "aix.errpt.resource.class", e.ResourceClass)
+	setAttribute(attributes, "aix.errpt.resource.type", e.ResourceType)
+	setAttribute(attributes, "aix.errpt.location", e.Location)
+	setAttribute(attributes, "aix.errpt.wpar", e.WPAR)
+	setAttribute(attributes, "aix.errpt.probable_causes", strings.Join(e.ProbableCauses, "; "))
+	setAttribute(attributes, "aix.errpt.user_causes", strings.Join(e.UserCauses, "; "))
+	setAttribute(attributes, "aix.errpt.install_causes", strings.Join(e.InstallCauses, "; "))
+	setAttribute(attributes, "aix.errpt.failure_causes", strings.Join(e.FailureCauses, "; "))
+	setAttribute(attributes, "aix.errpt.recommended_actions", strings.Join(e.RecommendedActions, "; "))
+
+	return agentstate.LogRecord{
+		Timestamp:         timestamp,
+		Severity:          severity,
+		SeverityText:      severityText,
+		Body:              body,
+		Attributes:        attributes,
+		ObservedTimestamp: now,
+		TypedAttributes: map[string]any{
+			"aix.errpt.sequence": int64(e.Sequence),
+		},
+		ProducerProbeName: name,
+		ProducerProbeType: ProbeType,
+		TargetStrategies:  targets,
+	}
+}
+
+func setAttribute(attributes map[string]string, key, value string) {
+	if value != "" {
+		attributes[key] = value
+	}
+}
