@@ -454,3 +454,38 @@ func TestEmptyObjectNeverReplacesALocalValue(t *testing.T) {
 		})
 	}
 }
+
+func TestScalarOverALocalObjectIsRefused(t *testing.T) {
+	local := map[string]any{"tls": map[string]any{"enabled": true}}
+	for _, managed := range []map[string]any{{"tls": "on"}, {"tls": []any{"on"}}} {
+		merged, invalid := mergeOutputParams(deepfixOutputParams, local, managed)
+		if !reflect.DeepEqual(merged, local) || invalid != "tls" {
+			t.Fatalf("mergeOutputParams() = %#v, %q; want local, tls", merged, invalid)
+		}
+	}
+}
+
+func TestSecretObjectCountsEveryValueBelowIt(t *testing.T) {
+	params := []spec.ParamSpec{{Key: "login", Kind: spec.KindBlock, Secret: true, Fields: []spec.ParamSpec{
+		{Key: "user", Kind: spec.KindString}, {Key: "region", Kind: spec.KindString},
+	}}}
+	got := map[string]bool{}
+	for _, path := range outputSecretLeaves(params, map[string]any{"login": map[string]any{"user": "u", "region": "r"}}) {
+		got[strings.Join(path, ".")] = true
+	}
+	want := map[string]bool{"login": true, "login.region": true, "login.user": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("outputSecretLeaves() = %v; want %v", got, want)
+	}
+}
+
+func TestAdoptionWithoutAReadableFileKeepsEverySecret(t *testing.T) {
+	registerDeepfixHeadersOutput()
+	config := &StorageConfig{Name: "deepfix", Params: StorageConfigParams{"endpoint": "a"}}
+	if got := OutputAdoptionRefusal(config, deepfixManagedOutput(map[string]any{"endpoint": "b"}), ""); got != AdoptRefusedRetargetSecret+":deepfix" {
+		t.Fatalf("OutputAdoptionRefusal() = %q", got)
+	}
+	if got := OutputAdoptionRefusal(config, deepfixManagedOutput(map[string]any{"compression": "gzip"}), ""); got != "" {
+		t.Fatalf("OutputAdoptionRefusal() = %q; want empty", got)
+	}
+}
