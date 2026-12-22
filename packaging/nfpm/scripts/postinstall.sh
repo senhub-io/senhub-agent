@@ -9,9 +9,13 @@ case "$1" in
     1) fresh=1 ;;
 esac
 
+http_restored=0
 for f in agent.yaml probes.d/00-host.yaml strategies.d/00-http.yaml; do
     if [ -f "/etc/senhub-agent/$f.pre-package" ]; then
         mv -f "/etc/senhub-agent/$f.pre-package" "/etc/senhub-agent/$f"
+        if [ "$f" = "strategies.d/00-http.yaml" ]; then
+            http_restored=1
+        fi
     fi
 done
 
@@ -150,6 +154,39 @@ else
     systemctl try-restart senhub-agent-update-reset.timer || true
 fi
 
+http_notice=
+# Always run for a fresh, non-migrated installation. Only the file the
+# package has just written is changed; an operator's file or a file from
+# an earlier installation is only checked.
+if [ "$fresh" -eq 1 ] && [ "$migrated" -eq 0 ]; then
+    choose_mode="--check"
+    if [ "$http_restored" -eq 0 ] &&
+        ! grep -Eqs '^(probes|storage):' /etc/senhub-agent/agent.yaml 2>/dev/null; then
+        other_http=0
+        for f in /etc/senhub-agent/strategies.d/*.yaml /etc/senhub-agent/strategies.d/*.yml; do
+            if [ -f "$f" ] && [ "$f" != "/etc/senhub-agent/strategies.d/00-http.yaml" ] &&
+                grep -Eqs '^http:' "$f"; then
+                other_http=1
+                break
+            fi
+        done
+        if [ "$other_http" -eq 0 ]; then
+            choose_mode=
+        fi
+    fi
+    # A failure here does not fail the installation: an unconfigured
+    # package would block the host's package manager.
+    if http_output=$(/usr/bin/senhub-agent config choose-http-port ${choose_mode:+"$choose_mode"} 2>&1); then
+        http_status=0
+    else
+        http_status=$?
+    fi
+    case $http_status in
+        0|2) http_notice=$(printf '%s\n' "$http_output" | sed '/^Restart the service/d') ;;
+        *) http_notice= ;;
+    esac
+fi
+
 if [ "${fresh}" = 1 ] || [ "${migrated}" = 1 ]; then
     systemctl enable senhub-agent.service || true
     # restart, not start: an edition switch on rpm leaves the replaced
@@ -165,5 +202,9 @@ fi
 # `systemctl enable --now senhub-ebpf`. One that is already running only
 # picks up its new binary.
 systemctl try-restart senhub-ebpf.service || true
+
+if [ -n "${http_notice:-}" ]; then
+    printf 'senhub-agent: %s\n' "$http_notice"
+fi
 
 exit 0
