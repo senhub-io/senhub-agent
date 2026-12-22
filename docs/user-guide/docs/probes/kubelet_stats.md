@@ -1,7 +1,7 @@
 # Kubelet Stats
 
 !!! info
-    **License: Free** — part of the universal collection tier.
+    **License: Core** — part of the universal collection.
 
 The `kubelet_stats` probe reads the kubelet Summary API of the node the
 agent runs on. It reports CPU, memory, filesystem and network usage for

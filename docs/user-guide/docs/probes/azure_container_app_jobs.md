@@ -1,13 +1,13 @@
 <img src="../../assets/probe-logos/azure_container_apps.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Enterprise**: requires an Enterprise license.
 
     Shipped in the `senhub-agent` edition only (package or MSI); the `senhub-agent-oss` edition does not contain this probe, nor `senhub-agent check azure`, which answers `unknown command or flag "check"` there.
 
 # Azure Container App Jobs
 
-**Type:** `azure_container_app_jobs` · **Tier:** Pro · **Platforms:** any
+**Type:** `azure_container_app_jobs` · **Tier:** Enterprise · **Platforms:** any
 
 The Azure Container App Jobs probe watches one job: whether its executions ran, whether they worked, how long they took, and what they wrote. One instance per job.
 

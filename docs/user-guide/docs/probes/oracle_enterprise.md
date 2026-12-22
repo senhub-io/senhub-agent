@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/oracle_enterprise.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro**: requires a Pro or Enterprise license.
+    **License: Enterprise**: requires an Enterprise license.
 
 # Oracle Database (Enterprise)
 
@@ -12,7 +12,7 @@ One probe instance monitors one Oracle service (SID / PDB); add more instances f
 !!! note "Diagnostics Pack licensing"
     `v$sysmetric` and `v$active_session_history` are part of the Oracle
     **Diagnostics Pack**, a separately licensed option of Enterprise Edition.
-    For a Standard Edition or unlicensed instance, use the Free
+    For a Standard Edition or unlicensed instance, use the Core
     [Oracle Database](oracle.md) probe instead, which reads only the always-free
     dynamic performance views.
 

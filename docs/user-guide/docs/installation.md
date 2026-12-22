@@ -192,11 +192,11 @@ On first install the MSI runs `senhub-agent config init`, which writes the defau
 
 #### Interactive install
 
-Double-click `senhub-agent-<version>-amd64.msi` and follow the guided wizard (Welcome → licence agreement → install directory → agent options → ready → progress → finish). With nothing provided, the agent installs in the Free-tier default (local scrape endpoints only, no push).
+Double-click `senhub-agent-<version>-amd64.msi` and follow the guided wizard (Welcome → licence agreement → install directory → agent options → ready → progress → finish). With nothing provided, the agent installs in the Core default (local scrape endpoints only, no push).
 
 #### Silent / unattended install
 
-Public MSI properties drive an unattended install from the `msiexec` command line (or an MST for GPO). All are optional; with none set the agent installs in the Free-tier default (local endpoints only, no push).
+Public MSI properties drive an unattended install from the `msiexec` command line (or an MST for GPO). All are optional; with none set the agent installs in the Core default (local endpoints only, no push).
 
 | Property | Purpose |
 |---|---|
@@ -224,7 +224,7 @@ msiexec /i senhub-agent-<version>-amd64.msi /qn ^
   /l* %TEMP%\senhub-agent-install.log
 ```
 
-Free tier, no provisioning:
+Core offer, no provisioning:
 
 ```bat
 msiexec /i senhub-agent-<version>-amd64.msi /qn
@@ -432,7 +432,7 @@ The agent is also available as a `.deb` (Debian, Ubuntu) and an `.rpm` (RHEL, Ro
 
 | Edition | Package name | Choose it when |
 |---------|--------------|----------------|
-| Open source | `senhub-agent-oss` | You use the free probes (OS and host, logs, network checks, applications, databases and brokers). Licensed under Apache-2.0. |
+| Open source | `senhub-agent-oss` | You use the Core probes (OS and host, logs, network checks, applications, databases and brokers). Licensed under Apache-2.0. |
 | Full | `senhub-agent` | You use the paid probes (Citrix, NetScaler, Veeam, Redfish and the other deep vendor probes), with a license token. |
 
 Both editions install the same files and the same service, so only one can be installed at a time.

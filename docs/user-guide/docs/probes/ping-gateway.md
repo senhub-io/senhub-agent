@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/ping-gateway.svg" alt="" class="probe-page-logo probe-page-logo-mdi">
 
 !!! warning
-    **License: Pro**: requires a Pro or Enterprise license.
+    **License: Enterprise**: requires an Enterprise license.
 
 # Ping Gateway
 

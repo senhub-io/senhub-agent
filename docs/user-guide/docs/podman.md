@@ -95,7 +95,7 @@ the `Secret=senhub-otlp-token` line instead):
 printf '%s' "$TOKEN" | sudo podman secret create senhub-otlp-token -
 ```
 
-No licence is needed: the free tier collects everything but the Pro
+No licence is needed: the Core offer collects everything but the Enterprise
 probes. Add one later, as shown under [Secrets](#secrets).
 
 Host scope is a **rootful** setup. Rootful, the files go in `/etc/containers/systemd/`:
@@ -216,7 +216,7 @@ printf '%s' "$LICENSE" | podman secret create senhub-license -
 ```
 
 The token's lines are active in the unit; the licence, which only the
-Pro probes need, ships commented. Uncomment its two lines once the
+Enterprise probes need, ships commented. Uncomment its two lines once the
 secret exists:
 
 ```ini
