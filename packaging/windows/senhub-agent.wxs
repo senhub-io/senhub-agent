@@ -256,6 +256,14 @@
                   Impersonate="no"
                   HideTarget="yes"
                   Return="check" />
+    <!-- A failure here must not fail an install that works. -->
+    <SetProperty Id="RecordHttpPort" Value="&quot;[INSTALLFOLDER]senhub-agent.exe&quot; config record-http-port --config-path &quot;[CommonAppDataFolder]SenHub\agent.yaml&quot;" Before="RecordHttpPort" Sequence="execute" Condition="NOT Installed" />
+    <CustomAction Id="RecordHttpPort"
+                  BinaryRef="Wix4UtilCA_X64"
+                  DllEntry="WixQuietExec64"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
 
     <!--
       ADOPT migration: stop and delete the foreign service before our
@@ -360,6 +368,7 @@
               Condition="ADOPT AND EXISTING_SERVICE AND NOT MSI_MARKER AND NOT Installed" />
       <!-- After files are laid down, before the service starts. -->
       <Custom Action="SeedConfig" After="InstallFiles" Condition="NOT Installed" />
+      <Custom Action="RecordHttpPort" After="WriteRegistryValues" Condition="NOT Installed" />
     </InstallExecuteSequence>
 
     <Feature Id="Main" Title="SenHub Agent" Level="1">
@@ -446,7 +455,7 @@
       <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="SenHubOptionsDlg" Order="5" Condition="WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID=&quot;1&quot;" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="SenHubOptionsDlg" Order="3" Condition="NOT Installed" />
 
-      <!-- Finish page: standard, untouched. The "open the console" choice
+      <!-- Finish page: standard, with its optional text used for the port (see ShowHttpPort). The "open the console" choice
            lives on the options page: the built-in optional checkbox of
            ExitDialog paints an opaque grey band over the dialog image,
            and the address itself is not shown anywhere in the wizard,
@@ -473,6 +482,11 @@
                   VBScriptCall="BrowseLicenseFile"
                   Execute="immediate"
                   Return="ignore" />
+    <!-- The text is set first without any script, so it stays when scripts are blocked; 64-bit because the key is in the 64-bit registry. -->
+    <SetProperty Id="WIXUI_EXITDIALOGOPTIONALTEXT" Action="SetPortLocationText" Value="The port of the web console could not be read here. It is in 00-http.yaml, in [CommonAppDataFolder]SenHub\strategies.d (as administrator), and in the installation log if you asked for one." After="ExecuteAction" Sequence="ui" Condition="NOT Installed" />
+    <Binary Id="HttpPortScript" SourceFile="packaging/windows/http-port.vbs" />
+    <CustomAction Id="ShowHttpPort" BinaryRef="HttpPortScript" VBScriptCall="ShowHttpPort" Bitness="always64" Execute="immediate" Return="ignore" />
+    <InstallUISequence><Custom Action="ShowHttpPort" After="SetPortLocationText" Condition="NOT Installed" /></InstallUISequence>
 
     <CustomAction Id="LaunchConsole"
                   BinaryRef="Wix4UtilCA_X64"
@@ -651,6 +665,12 @@
                        Name="Version"
                        Type="string"
                        Value="$(Version)" />
+        <!-- Written before RecordHttpPort replaces it, so a failed step never leaves the port of an earlier install; removed with the product. -->
+        <RegistryValue Root="HKLM"
+                       Key="SOFTWARE\Sensor Factory\SenHub Agent"
+                       Name="HttpPort"
+                       Type="string"
+                       Value="unknown" />
         <!--
           Lock the data folder to SYSTEM and Administrators (protected, so
           the stock %ProgramData% ACL granting BUILTIN\Users read access is
