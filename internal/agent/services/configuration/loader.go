@@ -36,6 +36,10 @@ import (
 	"senhub-agent.go/internal/agent/services/logger"
 )
 
+// detachedSuffix marks a probes.d or strategies.d file set aside when
+// its element is detached; the loader skips it like any non-YAML file.
+const detachedSuffix = ".detached"
+
 // LoadFromDisk reads agent.yaml (path configPath) plus the optional
 // `probes.d/` and `strategies.d/` directories that sit next to it,
 // merges them, applies env/file substitution, and returns the final
@@ -303,7 +307,7 @@ func ignoredFragments(dir string) []string {
 	var out []string
 	for _, e := range entries {
 		name := e.Name()
-		if e.IsDir() || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".disabled") || strings.HasSuffix(name, installDefaultSuffix) {
+		if e.IsDir() || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".disabled") || strings.HasSuffix(name, detachedSuffix) || strings.HasSuffix(name, installDefaultSuffix) {
 			continue
 		}
 		if ext := strings.ToLower(filepath.Ext(name)); ext != ".yaml" && ext != ".yml" {

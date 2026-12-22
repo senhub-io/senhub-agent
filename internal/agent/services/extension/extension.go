@@ -141,6 +141,20 @@ type Host interface {
 	// (debug, info, warn or error) or above, in file order, as written:
 	// already masked. ErrUnavailable means the agent writes no log file.
 	LogTail(lines int, minLevel string) ([]string, error)
+	// DetachedFiles lists the <file>.detached files of probes.d and
+	// strategies.d, in name order. Nil for a monolithic configuration.
+	DetachedFiles() []DetachedFile
+	// RenameElementFile sets a probes.d or strategies.d file aside as
+	// <file>.detached (detach true), or puts it back (detach false). file
+	// is relative to the configuration directory, without the .detached
+	// suffix, directly under probes.d or strategies.d. It never
+	// overwrites: it fails when the destination exists or the source
+	// does not.
+	RenameElementFile(file string, detach bool) error
+	// ElementDirWritable returns nil when the agent can create and rename
+	// files in dir ("probes.d" or "strategies.d") of the configuration
+	// directory.
+	ElementDirWritable(dir string) error
 }
 
 // DebugWindowHost is implemented by a Host that can raise the log level for a

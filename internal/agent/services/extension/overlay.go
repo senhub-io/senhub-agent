@@ -10,6 +10,8 @@ import "senhub-agent.go/internal/agent/probes/spec"
 type OverlayTarget interface {
 	// Probes lists the probes of the local configuration, in file order.
 	Probes() []OverlayProbe
+	// Outputs lists the outputs of the local configuration, in file order.
+	Outputs() []OverlayOutput
 	// SetProbeEnabled turns the named probe on or off. It returns false
 	// when no probe has that name, or when it would enable a probe the
 	// local file disables: the local file wins.
@@ -72,6 +74,43 @@ type OverlayProbe struct {
 	// TargetParams are the sorted names of the reported parameters that say
 	// where the probe connects (IsTargetParam).
 	TargetParams []string
+	// File is the file that defines the probe, relative to the
+	// configuration directory with forward slashes ("probes.d/20-redis.yaml").
+	// Empty when the probe comes from the main file (a monolithic
+	// configuration, or a probe written inline in agent.yaml).
+	File string
+	// FileProbes is how many probes File defines; 0 when File is empty.
+	FileProbes int
+}
+
+// OverlayOutput is one output of the local configuration.
+type OverlayOutput struct {
+	// Name is the output's key in its file; it is also its type.
+	Name string
+	Type string
+	// File is the strategies.d file that defines the output, relative to
+	// the configuration directory ("strategies.d/20-otlp.yaml"); empty
+	// when the output is written in the main file.
+	File string
+	// FileOutputs is how many outputs File defines; 0 when File is empty.
+	// The loader refuses more than one, but a server must not set aside a
+	// file whose other outputs it would take down with it.
+	FileOutputs int
+}
+
+// DetachedFile is a configuration file the agent set aside as
+// <file>.detached: it is no longer loaded, and can be put back.
+type DetachedFile struct {
+	// Kind is "probe" for probes.d, "output" for strategies.d.
+	Kind string
+	// Name and Type are empty when the file cannot be read as the
+	// definition of its kind (Unreadable).
+	Name string
+	Type string
+	// File is the .detached file, relative to the configuration
+	// directory ("probes.d/20-redis.yaml.detached").
+	File       string
+	Unreadable bool
 }
 
 // EntitySwitches are the entity detection switches an overlay may set.

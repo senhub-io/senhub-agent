@@ -157,6 +157,40 @@ An adopting probe sets its interval with the `interval` field, not as a paramete
 
 On restart, the stored overlay is verified again like any other overlay, and the agent checks again that the local probe still allows the adoption. If it no longer does (for example the probe was disabled, renamed or changed type in the file), the adoption is not applied, the agent logs `OpAMP adoption not applied: the local probe no longer allows it`, and the local probe runs as written.
 
+## Detaching an adopted element (v2)
+
+Adoption keeps the local file as the base. Detaching goes one step further: the server becomes the only owner of a probe or an output. It sends, in a signed overlay revision, a managed element with the same name and `detach: true`, without `adopts`.
+
+When it applies that revision, the agent renames the local file to `<file>.detached` in the same directory, `probes.d` or `strategies.d`. It never deletes the file, then runs the element from the managed definition alone. The revision is put in force, the file is renamed, and the configuration is reloaded once. If the reload fails or the managed probe does not start, the file is renamed back and the revision is refused.
+
+The rename is written to the state file `element-detach.json` in the agent's state directory before it is done. If the agent stops between the two, it puts the file back at the next start unless the revision went through. A repeated detach of an element already detached changes nothing.
+
+The agent announces the capability `io.senhub.element-detach/v1` only when `opamp.remote_actions` lists `detach`. Detach is not in the default list. Without it, a revision carrying `detach: true` is refused with `schema`.
+
+The agent checks these refusals when it applies the revision, even if the server checked first:
+
+- `detach_not_possible:<name>`: the configuration is monolithic, the element is written in `agent.yaml`, it is defined by environment variables, or no local element has that name.
+- `detach_shared_file:<file>`: the file defines several elements, such as several probes in `probes.d` or several outputs in `strategies.d`. A file set aside always holds exactly one element. Split it first, one element per file, as `agent config migrate` writes them.
+- `detach_incomplete:<param>`: a local parameter that holds a secret is not replaced by a fleet secret, `{"secret":"<name>"}`, in the managed element.
+- `detach_not_writable:<dir>`: the agent cannot create and rename a file in `probes.d` or `strategies.d`, for example on a read-only mount or in a container image. On a host installed from the Debian or RPM package, the service may rename in `/etc/senhub-agent/probes.d`.
+
+An output read by a poller, the HTTP output that PRTG, Nagios or Prometheus read, `mode: pull` in the catalogue, is only detached when the operator confirms on the server that the poller loses it. A managed output with `enabled: false` is not started at all: it opens no connection and is exempt from `allowed_destinations`, detached or not. An OTLP output's disk queue is kept until its maximum age. It is never replayed while the output is disabled and never wiped by the detach.
+
+If the overlay is withdrawn, the element leaves it, or the licence no longer covers its type, the agent does not put the file back by itself. The element stops, and its health component, `probe:<name>` or `output:<name>`, reports `detached_orphan`.
+
+To reattach, the server sends a `reattach` message of the capability, with `kind` set to probe or output and the name. The agent renames `<file>.detached` back and reloads. The local definition runs again. It answers with a report whose `status` is `done` or `refused`, with a `reason`. Refusals are:
+
+- `reattach_not_detached:<name>`: nothing is detached under that name.
+- `reattach_conflict:<name>`: the overlay in force still detaches that element, so the server must drop it first. The error also occurs when the set-aside file does not hold exactly that one element, because it is unreadable, has another name or kind, or holds several elements. Nothing is renamed then.
+- `reattach_name_taken:<name>`: a local or managed element of that name already runs.
+- `not_permitted`: detach is not in `opamp.remote_actions`.
+
+A bare `detach` message is refused. A detach always comes with a signed revision.
+
+In the local report, each entry of `senhub.local_probes` now gives `file`, the file that defines the probe relative to the configuration directory, and `file_probes`, how many probes that file defines. The report has a `detached` list, and `senhub.local_outputs` carries the `detached` list of outputs. Each entry is `{name, type, file, at}`. `file` is the `.detached` file relative to the configuration directory. `at` is the time of the rename by the agent in UTC, RFC 3339, and is left out when unknown, for example for a file renamed by hand. A `.detached` file that cannot be read gives an entry containing only `file` and `reason: "unreadable"`.
+
+No parameter is reported. These fields stay outside the fingerprints of the local probes, so detaching does not change the fingerprint of the others. A file renamed by hand to `.detached` is listed the same way and can be put back with a reattach. The loader does not read `*.detached` files.
+
 ## Sealed secrets (v2)
 
 A managed probe often needs a password or a token. The server never sends it in clear: it seals it for your agent.
@@ -254,6 +288,7 @@ The agent reports one health component per probe, `probe:<name>`, and one per ou
 | `disabled` | yes | The probe is disabled in the configuration. |
 | `failed` | no | The probe runs but its last collection failed; `last_error` gives the error. |
 | `retrying` | no | The probe could not start and the agent retries it; `last_error` gives the reason. |
+| `detached_orphan` | no | The element stopped because the overlay was withdrawn, the element left it, or the licence no longer covers its type. The local file is not restored automatically. |
 
 Each component also carries the time of its last success, as a child entry:
 
