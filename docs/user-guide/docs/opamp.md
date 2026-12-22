@@ -289,6 +289,18 @@ A server can ask for a diagnostics report through the custom capability `io.senh
 
 The agent announces the capability when `opamp.remote_actions` permits `diagnostics`, which it does by default. Without `diagnostics` in the list, the capability is not announced, and a request that arrives anyway is answered with an error report, code `not_permitted`, without any section.
 
+### Sample of what the agent sends (v2)
+
+The agent also announces `io.senhub.diagnostics/v2`, adding `sample`: the last points each probe handed to the outputs, letting the fleet server show what the agent sends without a time-series database.
+
+- A `sample` request requires v2; v1 refuses it as an unknown section (`bad_request`). The report uses the request's capability.
+- Memory only: the last 50 points per probe, at most 10 per metric name, after unit corrections and configured tags, just before output. Nothing reaches disk; restart starts empty and stopped probes' points are dropped. Answering starts no collection.
+- `sample_probe` selects one probe, or all if omitted; `sample_points` selects 1 to 50 points per probe, default 20. Either field without `sample` is refused.
+- Each point contains `metric` (the agent's name), `otel_name` (its OpenTelemetry name when defined), `attributes`, `value`, `unit`, `ts`, and `outputs` (routing destinations). Routing is not delivery proof; `health` keeps each output's last delivery as `last_sent`.
+- Private tags are omitted; secret-like attribute names become `***`, and credentials in URL user info, query tokens, and `password=` pairs are masked. Values are cut at 1 KiB; report masking also applies.
+- Over 256 KiB, halve points per probe until the report fits, then remove probes. The section and report are marked `truncated`. Omission order places `sample` after `doctor` and before `status` and `health`.
+- `sample` requires `diagnostics` in `opamp.remote_actions`; without it, neither capability is announced and sample requests get `not_permitted`.
+
 ## State and persistence
 
 The applied overlay and its replay floor are stored in the agent's state directory: `/var/lib/senhub-agent` on Linux, `%ProgramData%\SenHub` on Windows, or `$SENHUB_STATE_DIR`. An agent run outside its service as a non-root user must set `SENHUB_STATE_DIR` to a writable directory, or the overlay is not persisted.
