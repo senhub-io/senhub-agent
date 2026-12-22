@@ -70,16 +70,7 @@ command returns, read up to the entry's `Detail Data` section. The position
 restart neither repeats nor loses entries. Entries removed by the filters
 still move the position forward.
 
-The second read is a safeguard: the `Detail Data` of an entry is free text
-chosen by whatever logged it (an application, or `errlogger`), and could
-imitate a whole entry in the listing. Only an entry that `errpt -l` returns under its own sequence
-number is published, so an imitation is neither published nor able to move
-the position, and a sequence number `errpt -l` rejects is skipped without
-holding up the others. The probe never saves a time more than five minutes
-ahead of the host clock, discards a saved position dated in the future, and
-logs a warning when the sequence number jumps by more than 100,000. When the
-first start finds no entry it can confirm, it records the current time and
-publishes the entries logged after it.
+The second read is a safeguard: the `Detail Data` of an entry is free text chosen by whatever logged it (an application, or `errlogger`), and could imitate a whole entry in the listing. Candidates are checked in increasing sequence order, and only an entry that `errpt -l` returns under its own sequence number is published, so an imitation is neither published nor able to move the position. Since errpt numbers entries consecutively, real entries are always confirmed before any imitation with a higher number. An answer without that entry rejects only that candidate and the scan continues. If the command exits non-zero, times out, or cannot run, the poll stops at that candidate: entries confirmed below it are published, the position does not move past it, and it is retried at the next poll. On a first start, however, a non-zero exit only skips that candidate, while a command that cannot run leaves the probe without a position and retries at the next poll. With a sequence number saved, only sequence numbers decide what is new. A first start that confirms nothing saves a time-only position; for that position and for a recreated log, an entry is new when dated after the saved time minus five minutes of clock tolerance. A recreated log is detected only when the saved entry itself is confirmed absent, then the lower entries are checked a few hundred per poll, resuming where the previous poll stopped. The probe never saves a time more than five minutes ahead of the host clock, discards a saved position dated in the future, and logs a warning when the sequence number jumps by more than 100,000.
 
 If the error log was cleared and recreated (`errclear`, a new `errlog` file),
 its sequence numbers start again below the saved one: the probe logs a warning

@@ -311,7 +311,7 @@ func TestErrptProbeConsecutiveVerificationFailuresAbortPoll(t *testing.T) {
 	for _, call := range h.runner.calls {
 		calls[call] = true
 	}
-	for _, call := range []string{"errpt -a -l 1874", "errpt -a -l 1875", "errpt -a -l 999999"} {
+	for _, call := range []string{"errpt -a -l 1874"} { // a failed real sequence stops the scan; it is retried next poll
 		if !calls[call] {
 			t.Fatalf("expected verification call %q\", calls", call)
 		}

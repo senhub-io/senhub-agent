@@ -22,6 +22,7 @@ import (
 	"senhub-agent.go/internal/agent/services/data_store"
 	"senhub-agent.go/internal/agent/services/logger"
 	"senhub-agent.go/internal/agent/tags"
+
 	"senhub-agent.go/probesdk/state"
 )
 
@@ -40,11 +41,12 @@ type classTypePair struct {
 }
 
 type verificationResult struct {
-	entries             []aixstat.ErrptEntry
-	rejected            int
-	complete            bool
-	attempted           int
-	consecutiveFailures int
+	entries       []aixstat.ErrptEntry
+	rejected      int
+	capped        bool
+	failed        bool
+	unrunnable    bool
+	lastAttempted uint64
 }
 
 // Probe polls the AIX error log and resumes after the last sequence read.
@@ -66,12 +68,13 @@ type Probe struct {
 	now     func() time.Time
 	publish func(agentstate.LogRecord)
 
-	collectMu   sync.Mutex
-	mu          sync.Mutex
-	bookmark    bookmark
-	hasBookmark bool
-	firstPoll   bool
-	failed      bool
+	collectMu       sync.Mutex
+	mu              sync.Mutex
+	bookmark        bookmark
+	hasBookmark     bool
+	firstPoll       bool
+	failed          bool
+	lowerScanCursor uint64
 
 	totalPublished uint64
 	pairCounts     map[classTypePair]uint64
@@ -241,6 +244,7 @@ func (p *Probe) OnStart(_ chan struct{}) error {
 	p.hasBookmark = ok
 	p.firstPoll = true
 	p.failed = false
+	p.lowerScanCursor = 0
 	p.mu.Unlock()
 
 	p.log.Info().
@@ -315,6 +319,11 @@ func (p *Probe) Collect() ([]data_store.DataPoint, error) {
 	if firstPoll && !hasBookmark && p.startAt == "end" {
 		result := p.verifyCandidates(allCandidates, true, true)
 		p.logRejectedCandidates(result.rejected)
+		if result.unrunnable {
+			p.log.Debug().
+				Msg("errpt: first poll will be retried after verification failure")
+			return p.dataPoints(now), nil
+		}
 		if len(result.entries) == 0 {
 			p.advanceBookmark(bookmark{LastTime: now})
 			p.log.Info().
@@ -336,36 +345,43 @@ func (p *Probe) Collect() ([]data_store.DataPoint, error) {
 	}
 
 	candidates, recreationAllowed := candidatesForBookmark(allCandidates, currentBookmark, hasBookmark)
-	result := p.verifyCandidates(candidates, false, false)
+	result := p.verifyCandidatesWithLimit(candidates, false, false, false, maxVerifyPerPoll)
 	p.logRejectedCandidates(result.rejected)
 
 	verified := result.entries
 	recreated := false
-	if hasBookmark && len(verified) == 0 {
-		// Real sequences are consecutive, so when none of the lowest newer
-		// candidates verified, no real newer entry exists even if forged
-		// ones exhausted the budget; the recreation check gets its own.
-		if !recreationAllowed {
+	if hasBookmark && len(verified) == 0 && !result.failed && recreationAllowed {
+		// Real sequences are consecutive, so an incomplete newer scan cannot
+		// hide a real entry behind forged candidates.
+		older := candidatesAtOrBelow(allCandidates, currentBookmark.LastSequence)
+		if len(older) == 0 || older[0] != currentBookmark.LastSequence {
 			return p.completeEmptyPoll(now)
 		}
 
-		older := candidatesAtOrBelow(allCandidates, currentBookmark.LastSequence)
-		// The bookmark's own entry, first in older, settles the common case
-		// of an idle log with one command.
-		lowerResult := p.verifyCandidatesWithLimit(older, false, true, 1, 0)
-		if len(lowerResult.entries) == 0 && len(older) > 1 {
-			lowerResult = p.verifyCandidatesWithLimit(older[1:], false, false, maxVerifyPerPoll, 0)
+		// The bookmark's own entry settles the common idle-log case with one
+		// command; an inconclusive answer must not be interpreted as removal.
+		ownResult := p.verifyCandidatesWithLimit(older[:1], false, true, false, 1)
+		p.logRejectedCandidates(ownResult.rejected)
+		if ownResult.failed || len(ownResult.entries) > 0 {
+			return p.completeEmptyPoll(now)
 		}
+
+		lowerCandidates := p.rotateLowerCandidates(older[1:])
+		lowerResult := p.verifyCandidatesWithLimit(
+			lowerCandidates,
+			false,
+			false,
+			false,
+			maxVerifyPerPoll,
+		)
 		p.logRejectedCandidates(lowerResult.rejected)
 		if len(lowerResult.entries) == 0 {
+			// A candidate whose check failed is retried from the same place next poll, never counted as absent.
+			if !lowerResult.failed {
+				p.setLowerScanCursor(lowerResult.lastAttempted)
+			}
 			return p.completeEmptyPoll(now)
 		}
-		for _, entry := range lowerResult.entries {
-			if entry.Sequence == currentBookmark.LastSequence {
-				return p.completeEmptyPoll(now)
-			}
-		}
-
 		verified = lowerResult.entries
 		recreated = true
 	}
@@ -381,7 +397,8 @@ func (p *Probe) Collect() ([]data_store.DataPoint, error) {
 	newEntries := make([]aixstat.ErrptEntry, 0, len(verified))
 	for _, entry := range verified {
 		if recreated {
-			if currentBookmark.LastTime.IsZero() || entry.Time.After(currentBookmark.LastTime) {
+			if currentBookmark.LastTime.IsZero() ||
+				entry.Time.After(currentBookmark.LastTime.Add(-maxClockSkew)) {
 				newEntries = append(newEntries, entry)
 			}
 			continue
@@ -510,32 +527,33 @@ func highestVerifiedEntry(entries []aixstat.ErrptEntry) (aixstat.ErrptEntry, boo
 }
 
 func isNewForBookmark(entry aixstat.ErrptEntry, current bookmark) bool {
-	return entry.Sequence > current.LastSequence &&
-		(current.LastSequence > 0 || entry.Time.After(current.LastTime))
+	if current.LastSequence > 0 {
+		return entry.Sequence > current.LastSequence
+	}
+	return entry.Time.After(current.LastTime.Add(-maxClockSkew))
 }
 
 func (p *Probe) verifyCandidates(candidates []uint64, highestFirst, stopAtFirst bool) verificationResult {
-	return p.verifyCandidatesWithLimit(candidates, highestFirst, stopAtFirst, maxVerifyPerPoll, 0)
+	return p.verifyCandidatesWithLimit(candidates, highestFirst, stopAtFirst, true, maxVerifyPerPoll)
 }
 
 func (p *Probe) verifyCandidatesWithLimit(
 	candidates []uint64,
 	highestFirst bool,
 	stopAtFirst bool,
+	skipExitErrors bool,
 	limit int,
-	consecutiveFailures int,
 ) verificationResult {
 	if limit < 0 {
 		limit = 0
 	}
 	result := verificationResult{
-		complete:            true,
-		entries:             make([]aixstat.ErrptEntry, 0, len(candidates)),
-		consecutiveFailures: consecutiveFailures,
+		entries: make([]aixstat.ErrptEntry, 0, len(candidates)),
 	}
+	attempted := 0
 	for i := 0; i < len(candidates); i++ {
-		if result.attempted == limit {
-			result.complete = false
+		if attempted == limit {
+			result.capped = true
 			break
 		}
 
@@ -544,45 +562,40 @@ func (p *Probe) verifyCandidatesWithLimit(
 			index = len(candidates) - 1 - i
 		}
 		sequence := candidates[index]
-		result.attempted++
+		attempted++
+		result.lastAttempted = sequence
 
 		ctx, cancel := context.WithTimeout(context.Background(), aixstat.DefaultTimeout)
 		out, err := p.run(ctx, "errpt", "-a", "-l", strconv.FormatUint(sequence, 10))
 		timedOut := ctx.Err() != nil
 		cancel()
 		if err != nil {
-			result.consecutiveFailures++
 			wrapped := fmt.Errorf("errpt: run errpt -a -l %d: %w", sequence, err)
 			var exitErr *exec.ExitError
-			// A command killed at its deadline also ends in an exit error; it
-			// says nothing about the candidate, so it stops the poll instead.
-			exitFailure := errors.As(err, &exitErr) && !timedOut
-			if exitFailure {
+			exitFailure := errors.As(err, &exitErr)
+			unrunnable := !exitFailure || timedOut
+			if exitFailure && !timedOut && skipExitErrors {
 				result.rejected++
-			}
-			// A non-zero exit concerns that candidate alone (a forged
-			// sequence errpt does not know); only a command that cannot run
-			// stops the poll, so forged candidates can never block it.
-			if !exitFailure {
-				result.complete = false
-				p.log.Warn().
+				p.log.Debug().
 					Err(wrapped).
 					Uint64("sequence", sequence).
-					Int("consecutive_failures", result.consecutiveFailures).
-					Bool("exit_error", exitFailure).
-					Msg("errpt: single-entry verification failed; stopping verification")
-				return result
+					Msg("errpt: rejecting candidate after single-entry command exit failure")
+				continue
 			}
 
-			p.log.Debug().
+			// An exit error can be a transient lock on a real entry, so only
+			// the explicit first-poll policy may skip it.
+			result.failed = true
+			result.unrunnable = unrunnable
+			p.log.Warn().
 				Err(wrapped).
 				Uint64("sequence", sequence).
-				Int("consecutive_failures", result.consecutiveFailures).
-				Msg("errpt: rejecting candidate after single-entry command failure")
-			continue
+				Bool("unrunnable", unrunnable).
+				Bool("exit_error", exitFailure).
+				Msg("errpt: single-entry verification failed; stopping verification")
+			return result
 		}
 
-		result.consecutiveFailures = 0
 		entry, ok := aixstat.ParseErrptFirst(out, p.loc)
 		if !ok || entry.Sequence != sequence {
 			result.rejected++
@@ -595,11 +608,48 @@ func (p *Probe) verifyCandidatesWithLimit(
 		}
 
 		result.entries = append(result.entries, entry)
+		p.resetLowerScanCursor()
 		if stopAtFirst {
 			return result
 		}
 	}
 	return result
+}
+
+func (p *Probe) rotateLowerCandidates(candidates []uint64) []uint64 {
+	p.mu.Lock()
+	cursor := p.lowerScanCursor
+	p.mu.Unlock()
+	if cursor == 0 {
+		return candidates
+	}
+
+	// Rotating the ascending list lets successive capped polls get past a
+	// large run of forged candidates without persisting additional state.
+	rotated := make([]uint64, 0, len(candidates))
+	for _, sequence := range candidates {
+		if sequence > cursor {
+			rotated = append(rotated, sequence)
+		}
+	}
+	for _, sequence := range candidates {
+		if sequence <= cursor {
+			rotated = append(rotated, sequence)
+		}
+	}
+	return rotated
+}
+
+func (p *Probe) setLowerScanCursor(cursor uint64) {
+	p.mu.Lock()
+	p.lowerScanCursor = cursor
+	p.mu.Unlock()
+}
+
+func (p *Probe) resetLowerScanCursor() {
+	p.mu.Lock()
+	p.lowerScanCursor = 0
+	p.mu.Unlock()
 }
 
 func (p *Probe) logRejectedCandidates(rejected int) {
@@ -668,6 +718,9 @@ func (p *Probe) advanceBookmark(next bookmark) {
 		!p.bookmark.LastTime.Equal(next.LastTime)
 	p.bookmark = next
 	p.hasBookmark = true
+	if changed {
+		p.lowerScanCursor = 0
+	}
 	path := p.bookmarkPath
 	p.mu.Unlock()
 
