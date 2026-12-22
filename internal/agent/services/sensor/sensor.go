@@ -225,12 +225,12 @@ func (s *sensor) refreshLicenseLocked(cfg configuration.ConfigurationData) bool 
 	s.license = f.License
 	s.armLicenceTimerLocked(f.NextChange())
 	publishLicense(s.licenseValidator, f.License)
-	license.Publish(f)
 
 	agentstate.ClearLicenseInvalid()
 	if f.Reason != "" {
 		agentstate.SetLicenseInvalid(f.Reason)
 	}
+	license.Publish(f)
 
 	switch f.State {
 	case license.StateValid:

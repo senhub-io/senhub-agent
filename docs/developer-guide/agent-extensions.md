@@ -61,7 +61,7 @@ block invalid logs it and stays idle.
 |---|---|
 | `Logger()` | The agent's logger; derive a module logger from it. |
 | `ConfigBlock(name)` | A copy of the claimed block as a map, `${env:}`, `${file:}` and `${secret:}` references resolved. A key no extension claims is not loaded. |
-| `OnConfigChange(fn)` | Calls `fn` after a reload that changed something, a change confined to an extension block included. |
+| `OnConfigChange(fn)` | Calls `fn` after a reload that changed something, including a change confined to an extension block, and after each change of the licence in force, including expiry. Calls may overlap. A reload that changes the licence can call `fn` twice, and the last call sees the new licence. |
 | `Identity()` | `service.instance.id`, version, edition (`enterprise` when the build carries a paid probe, `oss` otherwise), licence tier (`free` without a valid licence), and the `jti` and expiry of the licence in force. |
 | `HostAttributes()` | The host resource attributes the OTLP output attaches to its resource: same function, same `host.id`. |
 | `Authorized(feature)` | Whether the licence grants the feature: true when its `authorized_probes` lists the name or the wildcard `*`. The check is live, so a licence change applies without a restart. |
