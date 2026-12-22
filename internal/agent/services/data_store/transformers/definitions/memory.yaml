@@ -121,7 +121,7 @@ metrics:
 
   # --- Linux bytes ---
   - name: "memory_used"
-    platforms: ["linux", "darwin"]
+    platforms: ["linux", "darwin", "aix"]
     channel: "memory_used"
     display_name: "Memory Used"
     unit: "bytes"
@@ -135,7 +135,7 @@ metrics:
         system.memory.state: used
 
   - name: "memory_free"
-    platforms: ["linux", "darwin"]
+    platforms: ["linux", "darwin", "aix"]
     channel: "memory_free"
     display_name: "Memory Free"
     unit: "bytes"
@@ -149,7 +149,7 @@ metrics:
         system.memory.state: free
 
   - name: "memory_cached"
-    platforms: ["linux", "darwin"]
+    platforms: ["linux", "darwin", "aix"]
     channel: "memory_cached"
     display_name: "Memory Cached"
     unit: "bytes"
@@ -288,7 +288,7 @@ metrics:
       type: updowncounter
 
   - name: "swap_used"
-    platforms: ["linux", "darwin"]
+    platforms: ["linux", "darwin", "aix"]
     channel: "swap_used"
     display_name: "Swap Used"
     unit: "bytes"
@@ -302,7 +302,7 @@ metrics:
         system.paging.state: used
 
   - name: "swap_free"
-    platforms: ["linux", "darwin"]
+    platforms: ["linux", "darwin", "aix"]
     channel: "swap_free"
     display_name: "Swap Free"
     unit: "bytes"
@@ -316,7 +316,7 @@ metrics:
         system.paging.state: free
 
   - name: "swap_used_percent"
-    platforms: ["linux", "darwin"]
+    platforms: ["linux", "darwin", "aix"]
     channel: "swap_usage"
     display_name: "Swap Usage"
     unit: "%"

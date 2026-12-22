@@ -5,6 +5,9 @@
 
 # Network
 
+!!! note "AIX"
+    On AIX the interface counters come from `netstat -idn`, which has no byte columns: packets, errors and drops are reported, bytes are not. See [AIX support](../aix.md).
+
 The `network` probe reports traffic, packets, errors and discards per network
 interface on Linux and Windows, along with host-wide TCP counters such
 as connections by state, opens, failures, resets, retransmissions and listen

@@ -588,6 +588,13 @@ Each probe targets one class of system and turns its state into typed metrics an
     <span class="probe-desc">AWR rates, ASH wait classes, RAC, Data Guard lag</span>
   </a>
 
+  <a href="oracle_adr/" class="probe-card" data-family="databases" data-tier="pro">
+    <img class="probe-logo probe-logo-si" src="../assets/probe-logos/oracle_enterprise.svg" alt="" loading="lazy">
+    <span class="probe-name">Oracle ADR diagnostic files</span>
+    <span class="probe-tier-badge pro">Pro</span>
+    <span class="probe-desc">Alert, ASM and listener logs, audit directory, read on the database host</span>
+  </a>
+
   <a href="hyperv_ha/" class="probe-card" data-family="containers" data-tier="pro">
     <img class="probe-logo probe-logo-si" src="../assets/probe-logos/hyperv_ha.svg" alt="" loading="lazy">
     <span class="probe-name">Hyper-V HA</span>

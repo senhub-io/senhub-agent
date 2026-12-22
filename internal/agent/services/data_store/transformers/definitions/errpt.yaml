@@ -1,0 +1,47 @@
+probe_name: "errpt"
+friendly_name: "AIX error log"
+version: "1.0.0"
+host_level: false
+universal: false
+
+# errpt is a log conduit: entries ride the OTLP log rail and are not mapped here.
+# Collect() emits only the conduit's own self-metrics.
+
+metrics:
+  - name: "senhub.errpt.records_emitted"
+    platforms: ["aix"]
+    channel: "errpt_records_emitted"
+    display_name: "AIX Error Log Records Emitted"
+    unit: "#"
+    category: "status"
+    description: "Cumulative count of error log entries published as logs"
+    otel:
+      name: senhub.errpt.records_emitted
+      unit: "{record}"
+      type: counter
+  - name: "senhub.errpt.entries"
+    platforms: ["aix"]
+    channel: "errpt_entries_{errpt_class}_{errpt_type}"
+    display_name: "AIX Error Log Entries {errpt_class} {errpt_type}"
+    unit: "#"
+    category: "status"
+    description: "Entries published since the probe started by class and type"
+    multi_instance_labels: ["errpt_class", "errpt_type"]
+    otel:
+      name: senhub.errpt.entries
+      unit: "{entry}"
+      type: counter
+    tag_to_attribute:
+      errpt_class: aix.errpt.class
+      errpt_type: aix.errpt.type
+  - name: "senhub.errpt.parse_errors"
+    platforms: ["aix"]
+    channel: "errpt_parse_errors"
+    display_name: "AIX Error Log Parse Errors"
+    unit: "#"
+    category: "status"
+    description: "Cumulative count of errpt summary lines skipped because they did not match the expected format"
+    otel:
+      name: senhub.errpt.parse_errors
+      unit: "{line}"
+      type: counter

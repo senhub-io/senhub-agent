@@ -1,0 +1,6 @@
+
+System configuration: type=Dedicated mode=Donating smt=4 lcpu=8 mem=16384MB
+
+%user  %sys  %wait  %idle physc  vcsw
+----- ----- ------ ------ ----- -----
+  5.1   2.0    0.0   92.9  0.95   410

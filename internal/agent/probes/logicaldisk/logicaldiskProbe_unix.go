@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"senhub-agent.go/internal/agent/probes/aixstat"
 	"senhub-agent.go/internal/agent/probes/hostpoll"
 	"senhub-agent.go/internal/agent/services/common"
 	"senhub-agent.go/internal/agent/services/data_store"
@@ -45,6 +46,8 @@ type unixLogicalDiskCollector struct {
 	// unstatable holds the mount points already reported, so a mount the
 	// service cannot read is named once rather than every cycle.
 	unstatable sync.Map
+	// runAIX replaces the AIX command runner in tests; nil runs the commands.
+	runAIX aixstat.Runner
 }
 
 // userRuntimeDirPrefix is where systemd mounts a per-user tmpfs, readable
@@ -171,6 +174,13 @@ func (c *unixLogicalDiskCollector) shouldCollectMount(fsType string, mountPoint 
 		"davfs":      true,
 		"afs":        true,
 		"ncpfs":      true,
+		// AIX pseudo, optical and network filesystems.
+		"namefs": true,
+		"ahafs":  true,
+		"cdrfs":  true,
+		"udfs":   true,
+		"nfs3":   true,
+		"stnfs":  true,
 	}
 
 	if excludedTypes[fsType] {
@@ -376,6 +386,8 @@ func (c *unixLogicalDiskCollector) getMountPoints() ([]mountInfo, error) {
 		return c.getMountPointsDarwin()
 	case "linux":
 		return c.getMountPointsLinux()
+	case "aix":
+		return c.getMountPointsAIX()
 	default:
 		return c.getMountPointsLinux() // Default to Linux approach for other Unix systems
 	}

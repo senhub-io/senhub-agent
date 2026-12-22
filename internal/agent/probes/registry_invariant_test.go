@@ -232,7 +232,7 @@ func TestEveryRegisteredProbeHasEntitySource(t *testing.T) {
 		"kubelet_stats": true,
 		// log conduits
 		"linux_logs": true, "syslog": true, "filetail": true, "kubernetes_logs": true,
-		"windows_eventlog": true, "event": true,
+		"windows_eventlog": true, "event": true, "errpt": true,
 		// host hardware = host facet, not an entity (D2 / #456)
 		"smart": true, "ipmi": true, "nvidia": true,
 		// os_updates reads the local package backend (apt/dnf/WUA) —

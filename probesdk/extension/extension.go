@@ -57,6 +57,9 @@ type (
 	// LicenseRefusal is what Host.ApplyLicense and Host.ApplyRevocations
 	// return when the token itself is refused.
 	LicenseRefusal = iextension.LicenseRefusal
+
+	// DebugWindowHost is the optional Host side of a temporary debug log level.
+	DebugWindowHost = iextension.DebugWindowHost
 )
 
 // Check line levels for `config check`.
