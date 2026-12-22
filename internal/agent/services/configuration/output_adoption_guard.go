@@ -55,7 +55,7 @@ func classifyOutputPath(params []spec.ParamSpec, path []string) paramClass {
 
 		class.known = true
 		class.secret = param.Secret
-		class.overridable = param.AdoptOverridable
+		class.overridable = param.AdoptOverridable && !param.Destination
 		class.fileOnly = class.fileOnly || param.FileOnly
 		class.inbound = class.inbound || param.Inbound
 		current = param.Fields
@@ -146,6 +146,16 @@ func diffOutputPaths(prefix []string, local, managed any, out *[][]string) {
 
 	if !sameParamValue(local, managed) {
 		*out = append(*out, append([]string(nil), prefix...))
+		if localIsMap {
+			for _, key := range adoptionSortedKeys(localMap) {
+				diffOutputPaths(adoptionPathWith(prefix, key), localMap[key], nil, out)
+			}
+		}
+		if managedIsMap {
+			for _, key := range adoptionSortedKeys(managedMap) {
+				diffOutputPaths(adoptionPathWith(prefix, key), nil, managedMap[key], out)
+			}
+		}
 	}
 }
 
