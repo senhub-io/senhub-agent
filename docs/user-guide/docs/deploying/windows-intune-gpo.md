@@ -13,9 +13,11 @@ msiexec /i senhub-agent-0.6.1-amd64.msi /qn /norestart ^
   LICENSE_FILE=\\files01\deploy\senhub\license.jwt ^
   TAGS=site=paris,env=prod ^
   OTLP_ENDPOINT=collector.example.com:4317 ^
-  HTTP_PORT=8080 DESKTOP_SHORTCUT=0 ^
+  DESKTOP_SHORTCUT=0 ^
   /l* %TEMP%\senhub-agent-install.log
 ```
+
+Leave out `HTTP_PORT` to let the first install search for a free port. It tries `8080`, then `8081` to `8089` on `127.0.0.1`. An explicit `HTTP_PORT`, including `8080`, is never replaced.
 
 Every property is optional. With none, the agent installs in the Core
 default: local endpoints, no push. `ZABBIX_SERVER` and
@@ -29,9 +31,12 @@ Configuration Manager command, which both run again until the detection
 rule is satisfied.
 
 Exit codes are `msiexec`'s: `0` success, `3010` success with a reboot
-pending (the agent needs none), `1603` a fatal error. A port already in use
-makes the install roll back with a reason in the log (search `SeedConfig`);
-rerun with another `HTTP_PORT`.
+pending (the agent needs none), `1603` a fatal error. An explicit
+`HTTP_PORT` that is already in use makes the install roll back with exit
+code `1603`. The reason is in the log. Rerun with another `HTTP_PORT`, or
+omit it to search for a free port. If all ten ports are taken during a
+search, the install also fails with `1603` and rolls back. Search for
+`instead` near `SeedConfig` in the log to find the selected port.
 
 ## Pinning
 

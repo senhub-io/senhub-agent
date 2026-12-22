@@ -261,7 +261,7 @@ sudo senhub-agent config choose-http-port
 sudo senhub-agent config choose-http-port --check
 ```
 
-When another program holds the default port 8080, the command writes the first free port from 8081 to 8089. It uses the same address and adds a comment that explains the change. It never changes a non-default port. Use `config set http.port` for that port. The `--check` flag only reports the result and writes nothing. It exits 2 when the port is taken and exits 3 otherwise. The .deb and .rpm packages run the command once during the first installation. After a change, restart the service with `sudo systemctl restart senhub-agent`. The command is not available on Windows.
+When another program holds the default port 8080, the command writes the first free port from 8081 to 8089. It uses the same address and adds a comment that explains the change. It never changes a non-default port. Use `config set http.port` for that port. The `--check` flag only reports the result and writes nothing. It exits 2 when the port is taken and exits 3 otherwise. The .deb and .rpm packages run the command once during the first installation. After a change on Linux, restart the service with `sudo systemctl restart senhub-agent`. The command is available on Windows too. Run it from an elevated prompt. After a change on Windows, restart the service with `Restart-Service senhub-agent`.
 
 ### config init
 
@@ -278,12 +278,12 @@ senhub-agent config init --license-file /tmp/customer.jwt
 senhub-agent config init --license-dir /mnt/install
 ```
 
-Before writing anything, `config init` and Linux `install` check the HTTP port they are about to configure. Without `--http-port`, a taken default port `8080` makes them try `8081` through `8089` on the same address. The first free port is printed and written to `strategies.d/00-http.yaml` with a comment. The agent logs the chosen port at every start. If no port is free, nothing is written and the command exits with status 2. An explicit `--http-port` is never replaced. `config init` refuses a taken explicit port. `install` goes on and warns that the agent will not start until the port is free or changed. Windows does not search yet. There, a taken `8080` is refused.
+Before writing anything, `config init` and `install` check the HTTP port they are about to configure. Without `--http-port`, a taken default port `8080` makes them try `8081` through `8089` on the same address. The first free port is printed and written to `strategies.d/00-http.yaml` with a comment. The agent logs the chosen port at every start. If no port is free, nothing is written and the command exits with status 2. An explicit `--http-port` is never replaced. `config init` refuses a taken explicit port. `install` goes on and warns that the agent will not start until the port is free or changed. This behaviour is the same on Linux and Windows.
 
 | Flag | Description |
 |------|-------------|
 | `--config-path PATH` | Target configuration file (default: OS canonical path) |
-| `--http-port PORT` | Port of the local HTTP endpoints, PRTG / Web UI / Nagios / Prometheus (default `8080`). When omitted on Linux, a taken `8080` is replaced by the first free port from `8081` to `8089` on the same address. Windows refuses a taken `8080`. An explicit port is never replaced. |
+| `--http-port PORT` | Port of the local HTTP endpoints, PRTG / Web UI / Nagios / Prometheus (default `8080`). When omitted on Linux or Windows, a taken `8080` is replaced by the first free port from `8081` to `8089` on the same address. An explicit port is never replaced. |
 | `--http-bind ADDRESS` | Address the HTTP endpoints listen on (default `127.0.0.1`; the container image passes `0.0.0.0`) |
 | `--license JWT` | License token to seed (unlocks paid probe tiers) |
 | `--license-file PATH` | Read the licence token from this file; it takes precedence over `--license` unless the file is empty |

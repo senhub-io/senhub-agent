@@ -41,7 +41,7 @@ agent installs in the offline Free-tier default.
 | `LICENSE_KEY` | The licence token itself, for scripted installs (see the note on log exposure below) |
 | `TAGS` | Comma-separated `k=v` list applied as host `global_tags` (e.g. `site=paris,env=prod`) |
 | `OTLP_ENDPOINT` | Optional collector `host:port` — writes an OTLP push strategy (`strategies.d\10-otlp.yaml`) |
-| `HTTP_PORT` | Port of the local HTTP endpoints, PRTG / Web UI / Nagios (default `8080`) |
+| `HTTP_PORT` | Port of the local HTTP endpoints, PRTG / Web UI / Nagios (default `8080`). An explicit value, including `8080`, is never replaced. If it is in use, the install fails. Omit it to search for a free port. |
 | `DESKTOP_SHORTCUT` | `1` (default) places a "SenHub Agent Console" shortcut on the desktop; `DESKTOP_SHORTCUT=0` skips it |
 | `AUTO_UPDATE` | `1` (default) writes `auto_update.enabled: true`, so the agent applies each new signed MSI itself; `AUTO_UPDATE=0` writes `false` and leaves the version to Intune, SCCM or another tool |
 | `INSTALLFOLDER` | Override the install directory (default `%ProgramFiles%\SenHub Agent\`) |
@@ -50,13 +50,11 @@ agent installs in the offline Free-tier default.
 Install-time properties are consumed only on first install; they do not
 overwrite an existing `agent.yaml`.
 
-The seeding step checks that the HTTP port is free before writing the
-configuration. A port already in use, or an invalid property value, makes
-the seeding fail and the install roll back; the reason is in the install
-log (`SeedConfig`). Rerun with `HTTP_PORT=<free port>`. Without this check
-the install used to exit 0 with a running service that answered on
-nothing, its only trace being one `binding HTTP server` line in
-`%ProgramData%\SenHub\logs`.
+On a first install, an omitted `HTTP_PORT` lets the seeding step search for a free port. This applies to the wizard and to `/qn` and `/passive` installs. It tries `127.0.0.1:8080`, then `8081` to `8089`. A program listening on `0.0.0.0` or `[::]` also holds the port. The MSI writes the selected port to `%ProgramData%\SenHub\strategies.d\00-http.yaml` with a comment. The install log records it near `SeedConfig`. Search for `instead`. The agent log shows it at each start, and `senhub-agent doctor` shows it too.
+
+An explicit `HTTP_PORT`, including `8080`, is never replaced. If it is in use or invalid, the install fails with exit code `1603` and rolls back. The reason is in the install log. If all ten ports are taken during a search, the MSI also fails with `1603` and rolls back, with the reason in the log.
+
+An upgrade, repair, or reinstall over a kept configuration never changes the port. Uninstalling the MSI deletes the configuration, so the next install searches again.
 
 > **`LICENSE_KEY` and install logs.** The license token is a secret. A
 > verbose install log (`/l*v`) records public property values and custom
@@ -84,8 +82,11 @@ after the install directory:
 - **Port**: the port of the web console and of the PRTG / Nagios
   endpoints, `8080` by default. The field takes integers only and the
   wizard refuses a value outside 1 to 65535 before anything is
-  installed. A port already in use is refused when the configuration is
-  seeded, and the install fails with the reason.
+  installed. Leaving `8080` means that you did not choose a port. If it
+  is taken, the wizard uses the first free port from `8081` to `8089` on
+  `127.0.0.1`. A chosen port other than `8080` is never replaced. If it
+  is in use, the install fails. The wizard does not print a replacement
+  port. The desktop shortcut opens the port in use.
 - **Desktop shortcut**: checked by default, creates "SenHub Agent
   Console" on the desktop with the agent icon.
 - **Open the web console when setup completes**: checked by default;
