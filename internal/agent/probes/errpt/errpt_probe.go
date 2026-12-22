@@ -34,19 +34,42 @@ const maxVerifyPerPoll = 500
 const maxSequenceJump uint64 = 100000
 const maxErrptSequence uint64 = math.MaxUint32
 const maxClockSkew = 5 * time.Minute
+const maxCandidateFailures = 3
+const maxTrackedFailures = 1000
 
 type classTypePair struct {
 	class string
 	typ   string
 }
 
+type candidateOutcome uint8
+
+const (
+	candidateVerified candidateOutcome = iota
+	candidateAbsent
+	candidateFailed
+	candidateUnrunnable
+)
+
+type candidateCheck struct {
+	outcome candidateOutcome
+	entry   aixstat.ErrptEntry
+}
+
 type verificationResult struct {
 	entries       []aixstat.ErrptEntry
 	rejected      int
 	capped        bool
-	failed        bool
 	unrunnable    bool
 	lastAttempted uint64
+	lastCompleted uint64
+	unattempted   []uint64
+}
+
+type pollSnapshot struct {
+	bookmark    bookmark
+	hasBookmark bool
+	firstPoll   bool
 }
 
 // Probe polls the AIX error log and resumes after the last sequence read.
@@ -68,13 +91,12 @@ type Probe struct {
 	now     func() time.Time
 	publish func(agentstate.LogRecord)
 
-	collectMu       sync.Mutex
-	mu              sync.Mutex
-	bookmark        bookmark
-	hasBookmark     bool
-	firstPoll       bool
-	failed          bool
-	lowerScanCursor uint64
+	collectMu   sync.Mutex
+	mu          sync.Mutex
+	bookmark    bookmark
+	hasBookmark bool
+	firstPoll   bool
+	failed      bool
 
 	totalPublished uint64
 	pairCounts     map[classTypePair]uint64
@@ -239,12 +261,14 @@ func (p *Probe) OnStart(_ chan struct{}) error {
 		ok = false
 	}
 
+	// Position-less metadata must not suppress the configured first-poll policy after a restart.
+	hasLoadedBookmark := ok && (loaded.LastSequence != 0 || !loaded.LastTime.IsZero())
+
 	p.mu.Lock()
 	p.bookmark = loaded
-	p.hasBookmark = ok
+	p.hasBookmark = hasLoadedBookmark
 	p.firstPoll = true
 	p.failed = false
-	p.lowerScanCursor = 0
 	p.mu.Unlock()
 
 	p.log.Info().
@@ -254,7 +278,7 @@ func (p *Probe) OnStart(_ chan struct{}) error {
 		Str("types", strings.Join(p.entryTypes, ",")).
 		Str("exclude_identifiers", strings.Join(p.excludeIdentifiers, ",")).
 		Int("interval_seconds", int(p.interval/time.Second)).
-		Bool("bookmark_loaded", ok).
+		Bool("bookmark_loaded", hasLoadedBookmark).
 		Msg("errpt: started")
 	return nil
 }
@@ -275,15 +299,14 @@ func (p *Probe) Collect() ([]data_store.DataPoint, error) {
 	p.collectMu.Lock()
 	defer p.collectMu.Unlock()
 
-	p.mu.Lock()
-	currentBookmark := p.bookmark
-	hasBookmark := p.hasBookmark
-	firstPoll := p.firstPoll
-	p.mu.Unlock()
+	before := p.snapshot()
+	current := cloneBookmark(before.bookmark)
+	hasBookmark := before.hasBookmark
+	firstPoll := before.firstPoll
 
 	args := []string{"-a"}
-	if hasBookmark && !currentBookmark.LastTime.IsZero() {
-		start := aixstat.ErrptStartArg(currentBookmark.LastTime.Add(-time.Minute), p.loc)
+	if hasBookmark && !current.LastTime.IsZero() {
+		start := aixstat.ErrptStartArg(current.LastTime.Add(-time.Minute), p.loc)
 		args = append(args, "-s", start)
 	}
 
@@ -317,143 +340,247 @@ func (p *Probe) Collect() ([]data_store.DataPoint, error) {
 	now := p.now()
 
 	if firstPoll && !hasBookmark && p.startAt == "end" {
-		result := p.verifyCandidates(allCandidates, true, true)
+		result := p.scanCandidates(allCandidates, &current, true, true, maxVerifyPerPoll)
 		p.logRejectedCandidates(result.rejected)
+		p.logCappedScan(result)
 		if result.unrunnable {
 			p.log.Debug().
 				Msg("errpt: first poll will be retried after verification failure")
-			return p.dataPoints(now), nil
+			return p.finishPoll(before, current, false, true, now, 0, 0)
 		}
 		if len(result.entries) == 0 {
-			p.advanceBookmark(bookmark{LastTime: now})
+			next := bookmark{LastTime: now, Failed: current.Failed}
 			p.log.Info().
 				Str("last_time", now.Format(time.RFC3339)).
 				Msg("errpt: starting after current time")
-		} else {
-			entry := result.entries[0]
-			p.advanceBookmark(bookmarkForEntry(entry, now))
-			p.log.Info().
-				Uint64("sequence", entry.Sequence).
-				Msg("errpt: starting after sequence")
+			return p.finishPoll(before, next, true, false, now, 0, 0)
 		}
-		p.setFirstPoll(false)
-		p.log.Debug().
-			Int("new_entries", 0).
-			Int("records_published", 0).
-			Msg("errpt: poll complete")
-		return p.dataPoints(now), nil
+
+		eligible := verifiedBelowPending(result.entries, current.Failed, nil)
+		if len(eligible) == 0 {
+			p.log.Debug().
+				Msg("errpt: first poll will be retried while candidate failures are pending")
+			return p.finishPoll(before, current, false, true, now, 0, 0)
+		}
+
+		entry := eligible[0]
+		next := bookmarkForEntry(entry, now)
+		next.Failed = current.Failed
+		p.log.Info().
+			Uint64("sequence", entry.Sequence).
+			Msg("errpt: starting after sequence")
+		return p.finishPoll(before, next, true, false, now, 0, 0)
 	}
 
-	candidates, recreationAllowed := candidatesForBookmark(allCandidates, currentBookmark, hasBookmark)
-	result := p.verifyCandidatesWithLimit(candidates, false, false, false, maxVerifyPerPoll)
+	newerCursor := current.NewerCursor
+	candidates, recreationAllowed := candidatesForBookmark(allCandidates, current, hasBookmark)
+	candidates = rotateCandidates(candidates, newerCursor)
+	result := p.scanCandidates(candidates, &current, false, false, maxVerifyPerPoll)
 	p.logRejectedCandidates(result.rejected)
+	p.logCappedScan(result)
+	updateNewerCursor(&current, result)
 
 	verified := result.entries
 	recreated := false
-	if hasBookmark && len(verified) == 0 && !result.failed && recreationAllowed {
-		// Real sequences are consecutive, so an incomplete newer scan cannot
-		// hide a real entry behind forged candidates.
-		older := candidatesAtOrBelow(allCandidates, currentBookmark.LastSequence)
-		if len(older) == 0 || older[0] != currentBookmark.LastSequence {
-			return p.completeEmptyPoll(now)
+	if hasBookmark && current.LastSequence > 0 && recreationAllowed &&
+		len(verified) == 0 && !result.unrunnable {
+		own := p.checkCandidate(current.LastSequence)
+		switch own.outcome {
+		case candidateVerified:
+			clearFailure(&current, current.LastSequence)
+			return p.finishPoll(before, current, hasBookmark, false, now, 0, 0)
+		case candidateUnrunnable:
+			return p.finishPoll(before, current, hasBookmark, false, now, 0, 0)
+		case candidateFailed:
+			if !p.recordFailure(&current, current.LastSequence) {
+				return p.finishPoll(before, current, hasBookmark, false, now, 0, 0)
+			}
+		case candidateAbsent:
+			clearFailure(&current, current.LastSequence)
 		}
 
-		// The bookmark's own entry settles the common idle-log case with one
-		// command; an inconclusive answer must not be interpreted as removal.
-		ownResult := p.verifyCandidatesWithLimit(older[:1], false, true, false, 1)
-		p.logRejectedCandidates(ownResult.rejected)
-		if ownResult.failed || len(ownResult.entries) > 0 {
-			return p.completeEmptyPoll(now)
-		}
-
-		lowerCandidates := p.rotateLowerCandidates(older[1:])
-		lowerResult := p.verifyCandidatesWithLimit(
+		lowerCandidates := candidatesBelow(allCandidates, current.LastSequence)
+		lowerCandidates = rotateCandidates(lowerCandidates, current.LowerCursor)
+		lowerResult := p.scanCandidates(
 			lowerCandidates,
-			false,
+			&current,
 			false,
 			false,
 			maxVerifyPerPoll,
 		)
 		p.logRejectedCandidates(lowerResult.rejected)
+		p.logCappedScan(lowerResult)
+		if lowerResult.unrunnable {
+			// The unrunnable candidate itself must be retried before the cursor passes it.
+			current.LowerCursor = lowerResult.lastCompleted
+		} else {
+			current.LowerCursor = lowerResult.lastAttempted
+		}
 		if len(lowerResult.entries) == 0 {
-			// A candidate whose check failed is retried from the same place next poll, never counted as absent.
-			if !lowerResult.failed {
-				p.setLowerScanCursor(lowerResult.lastAttempted)
-			}
-			return p.completeEmptyPoll(now)
+			return p.finishPoll(before, current, hasBookmark, false, now, 0, 0)
 		}
 		verified = lowerResult.entries
 		recreated = true
 	}
 
-	highestEntry, haveVerified := highestVerifiedEntry(verified)
-	if recreated {
+	eligible := verified
+	if !recreated {
+		unattempted := result.unattempted
+		if newerCursor != 0 {
+			// A rotated tail at or below the old cursor was visited previously;
+			// once the scan wraps, none of its remaining candidates are pending.
+			unattempted = make([]uint64, 0, len(result.unattempted))
+			for _, sequence := range result.unattempted {
+				if sequence > newerCursor {
+					unattempted = append(unattempted, sequence)
+				}
+			}
+		}
+		eligible = verifiedBelowPending(verified, current.Failed, unattempted)
+	}
+	highestEntry, haveVerified := highestVerifiedEntry(eligible)
+	if recreated && haveVerified {
 		p.log.Warn().
-			Uint64("last_sequence", currentBookmark.LastSequence).
+			Uint64("last_sequence", current.LastSequence).
 			Uint64("highest_sequence", highestEntry.Sequence).
 			Msg("errpt: error log was recreated")
 	}
 
-	newEntries := make([]aixstat.ErrptEntry, 0, len(verified))
-	for _, entry := range verified {
+	newEntries := make([]aixstat.ErrptEntry, 0, len(eligible))
+	for _, entry := range eligible {
 		if recreated {
-			if currentBookmark.LastTime.IsZero() ||
-				entry.Time.After(currentBookmark.LastTime.Add(-maxClockSkew)) {
+			if current.LastTime.IsZero() ||
+				entry.Time.After(current.LastTime.Add(-maxClockSkew)) {
 				newEntries = append(newEntries, entry)
 			}
 			continue
 		}
 
-		if hasBookmark && !isNewForBookmark(entry, currentBookmark) {
+		if hasBookmark && !isNewForBookmark(entry, current) {
 			continue
 		}
-		if hasBookmark && entry.Sequence-currentBookmark.LastSequence > maxSequenceJump {
+		if hasBookmark && entry.Sequence > current.LastSequence &&
+			entry.Sequence-current.LastSequence > maxSequenceJump {
 			p.log.Warn().
-				Uint64("bookmark_sequence", currentBookmark.LastSequence).
+				Uint64("bookmark_sequence", current.LastSequence).
 				Uint64("sequence", entry.Sequence).
 				Msg("errpt: verified sequence jump exceeds threshold")
 		}
 		newEntries = append(newEntries, entry)
 	}
 
-	published := 0
-	for _, entry := range newEntries {
-		if !p.passesFilters(entry) {
-			continue
-		}
-		record := toLogRecord(entry, now, p.GetName(), p.LogTargets())
-		p.publish(record)
-
-		pair := classTypePair{class: entry.Class, typ: entry.Type}
-		p.mu.Lock()
-		p.totalPublished++
-		if p.pairCounts == nil {
-			p.pairCounts = make(map[classTypePair]uint64)
-		}
-		p.pairCounts[pair]++
-		p.mu.Unlock()
-		published++
-	}
-
+	published := p.publishEntries(newEntries, now)
 	if haveVerified {
-		p.advanceBookmark(bookmarkForEntry(highestEntry, now))
+		next := bookmarkForEntry(highestEntry, now)
+		if recreated {
+			next.Failed = current.Failed
+		} else {
+			next.Failed = failuresAbove(current.Failed, next.LastSequence)
+		}
+		next.NewerCursor = current.NewerCursor
+		next.LowerCursor = current.LowerCursor
+		current = next
+		hasBookmark = true
 	}
-	p.setFirstPoll(false)
+
+	return p.finishPoll(
+		before,
+		current,
+		hasBookmark,
+		false,
+		now,
+		len(newEntries),
+		published,
+	)
+}
+
+func (p *Probe) snapshot() pollSnapshot {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return pollSnapshot{
+		bookmark:    cloneBookmark(p.bookmark),
+		hasBookmark: p.hasBookmark,
+		firstPoll:   p.firstPoll,
+	}
+}
+
+func (p *Probe) finishPoll(
+	before pollSnapshot,
+	next bookmark,
+	hasBookmark bool,
+	firstPoll bool,
+	now time.Time,
+	newEntries int,
+	published int,
+) ([]data_store.DataPoint, error) {
+	if hasBookmark && next.LastSequence != before.bookmark.LastSequence {
+		next.NewerCursor = 0
+		next.LowerCursor = 0
+	}
+
+	changed := before.hasBookmark != hasBookmark || !bookmarksEqual(before.bookmark, next)
+	p.mu.Lock()
+	p.bookmark = cloneBookmark(next)
+	p.hasBookmark = hasBookmark
+	p.firstPoll = firstPoll
+	path := p.bookmarkPath
+	p.mu.Unlock()
+
+	if changed {
+		if err := saveBookmark(path, next); err != nil {
+			p.log.Warn().
+				Err(err).
+				Str("path", path).
+				Msg("errpt: could not persist bookmark")
+		}
+	}
 
 	p.log.Debug().
-		Int("new_entries", len(newEntries)).
+		Int("new_entries", newEntries).
 		Int("records_published", published).
 		Msg("errpt: poll complete")
 	return p.dataPoints(now), nil
 }
 
-func (p *Probe) completeEmptyPoll(now time.Time) ([]data_store.DataPoint, error) {
-	p.setFirstPoll(false)
-	p.log.Debug().
-		Int("new_entries", 0).
-		Int("records_published", 0).
-		Msg("errpt: poll complete")
-	return p.dataPoints(now), nil
+func cloneBookmark(current bookmark) bookmark {
+	cloned := current
+	if current.Failed != nil {
+		cloned.Failed = make(map[uint64]int, len(current.Failed))
+		for sequence, count := range current.Failed {
+			cloned.Failed[sequence] = count
+		}
+	}
+	return cloned
+}
+
+func failuresAbove(failed map[uint64]int, sequence uint64) map[uint64]int {
+	var above map[uint64]int
+	for failedSequence, count := range failed {
+		if failedSequence > sequence {
+			if above == nil {
+				above = make(map[uint64]int)
+			}
+			above[failedSequence] = count
+		}
+	}
+	return above
+}
+
+func bookmarksEqual(left, right bookmark) bool {
+	if left.LastSequence != right.LastSequence ||
+		!left.LastTime.Equal(right.LastTime) ||
+		left.NewerCursor != right.NewerCursor ||
+		left.LowerCursor != right.LowerCursor ||
+		len(left.Failed) != len(right.Failed) {
+		return false
+	}
+	for sequence, count := range left.Failed {
+		otherCount, ok := right.Failed[sequence]
+		if !ok || otherCount != count {
+			return false
+		}
+	}
+	return true
 }
 
 func errptCandidates(entries []aixstat.ErrptEntry) []uint64 {
@@ -488,29 +615,14 @@ func candidatesForBookmark(all []uint64, current bookmark, hasBookmark bool) ([]
 	return newer, current.LastSequence > 0
 }
 
-func candidatesAtOrBelow(all []uint64, lastSequence uint64) []uint64 {
-	unique := make(map[uint64]struct{}, len(all)+1)
+func candidatesBelow(all []uint64, lastSequence uint64) []uint64 {
+	candidates := make([]uint64, 0, len(all))
 	for _, sequence := range all {
-		if sequence <= lastSequence {
-			unique[sequence] = struct{}{}
+		if sequence >= lastSequence {
+			break
 		}
-	}
-	if lastSequence > 0 && lastSequence <= maxErrptSequence {
-		unique[lastSequence] = struct{}{}
-	}
-
-	candidates := make([]uint64, 0, len(unique))
-	for sequence := range unique {
 		candidates = append(candidates, sequence)
 	}
-	// The bookmark's own entry goes first: when it still verifies there is
-	// no recreation, whatever forged lower candidates follow.
-	sort.Slice(candidates, func(i, j int) bool {
-		if (candidates[i] == lastSequence) != (candidates[j] == lastSequence) {
-			return candidates[i] == lastSequence
-		}
-		return candidates[i] < candidates[j]
-	})
 	return candidates
 }
 
@@ -533,99 +645,139 @@ func isNewForBookmark(entry aixstat.ErrptEntry, current bookmark) bool {
 	return entry.Time.After(current.LastTime.Add(-maxClockSkew))
 }
 
-func (p *Probe) verifyCandidates(candidates []uint64, highestFirst, stopAtFirst bool) verificationResult {
-	return p.verifyCandidatesWithLimit(candidates, highestFirst, stopAtFirst, true, maxVerifyPerPoll)
+func (p *Probe) checkCandidate(sequence uint64) candidateCheck {
+	ctx, cancel := context.WithTimeout(context.Background(), aixstat.DefaultTimeout)
+	out, err := p.run(ctx, "errpt", "-a", "-l", strconv.FormatUint(sequence, 10))
+	contextErr := ctx.Err()
+	cancel()
+
+	if contextErr != nil {
+		cause := err
+		if cause == nil {
+			cause = contextErr
+		}
+		p.logUnrunnableCandidate(sequence, cause)
+		return candidateCheck{outcome: candidateUnrunnable}
+	}
+	if err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			p.logUnrunnableCandidate(sequence, err)
+			return candidateCheck{outcome: candidateUnrunnable}
+		}
+		return candidateCheck{outcome: candidateFailed}
+	}
+
+	entry, ok := aixstat.ParseErrptFirst(out, p.loc)
+	if !ok || entry.Sequence != sequence {
+		return candidateCheck{outcome: candidateAbsent}
+	}
+	return candidateCheck{outcome: candidateVerified, entry: entry}
 }
 
-func (p *Probe) verifyCandidatesWithLimit(
+func (p *Probe) logUnrunnableCandidate(sequence uint64, cause error) {
+	wrapped := fmt.Errorf("errpt: run errpt -a -l %d: %w", sequence, cause)
+	p.log.Warn().
+		Err(wrapped).
+		Uint64("sequence", sequence).
+		Msg("errpt: single-entry verification is unrunnable; stopping scan")
+}
+
+func (p *Probe) scanCandidates(
 	candidates []uint64,
+	current *bookmark,
 	highestFirst bool,
 	stopAtFirst bool,
-	skipExitErrors bool,
 	limit int,
 ) verificationResult {
 	if limit < 0 {
 		limit = 0
 	}
+	ordered := candidates
+	if highestFirst {
+		ordered = make([]uint64, len(candidates))
+		for i, sequence := range candidates {
+			ordered[len(candidates)-1-i] = sequence
+		}
+	}
+
 	result := verificationResult{
-		entries: make([]aixstat.ErrptEntry, 0, len(candidates)),
+		entries: make([]aixstat.ErrptEntry, 0, len(ordered)),
 	}
 	attempted := 0
-	for i := 0; i < len(candidates); i++ {
+	for i, sequence := range ordered {
 		if attempted == limit {
 			result.capped = true
+			result.unattempted = append(result.unattempted, ordered[i:]...)
 			break
 		}
-
-		index := i
-		if highestFirst {
-			index = len(candidates) - 1 - i
-		}
-		sequence := candidates[index]
 		attempted++
 		result.lastAttempted = sequence
 
-		ctx, cancel := context.WithTimeout(context.Background(), aixstat.DefaultTimeout)
-		out, err := p.run(ctx, "errpt", "-a", "-l", strconv.FormatUint(sequence, 10))
-		timedOut := ctx.Err() != nil
-		cancel()
-		if err != nil {
-			wrapped := fmt.Errorf("errpt: run errpt -a -l %d: %w", sequence, err)
-			var exitErr *exec.ExitError
-			exitFailure := errors.As(err, &exitErr)
-			unrunnable := !exitFailure || timedOut
-			if exitFailure && !timedOut && skipExitErrors {
-				result.rejected++
-				p.log.Debug().
-					Err(wrapped).
-					Uint64("sequence", sequence).
-					Msg("errpt: rejecting candidate after single-entry command exit failure")
-				continue
+		check := p.checkCandidate(sequence)
+		if check.outcome == candidateUnrunnable {
+			result.unrunnable = true
+			result.unattempted = append(result.unattempted, ordered[i:]...)
+			return result
+		}
+		result.lastCompleted = sequence
+
+		switch check.outcome {
+		case candidateVerified:
+			clearFailure(current, sequence)
+			result.entries = append(result.entries, check.entry)
+			if stopAtFirst {
+				return result
 			}
-
-			// An exit error can be a transient lock on a real entry, so only
-			// the explicit first-poll policy may skip it.
-			result.failed = true
-			result.unrunnable = unrunnable
-			p.log.Warn().
-				Err(wrapped).
-				Uint64("sequence", sequence).
-				Bool("unrunnable", unrunnable).
-				Bool("exit_error", exitFailure).
-				Msg("errpt: single-entry verification failed; stopping verification")
-			return result
-		}
-
-		entry, ok := aixstat.ParseErrptFirst(out, p.loc)
-		if !ok || entry.Sequence != sequence {
+		case candidateAbsent:
+			clearFailure(current, sequence)
 			result.rejected++
-			p.log.Debug().
-				Uint64("sequence", sequence).
-				Uint64("parsed_sequence", entry.Sequence).
-				Bool("parsed", ok).
-				Msg("errpt: rejecting candidate that failed single-entry verification")
-			continue
-		}
-
-		result.entries = append(result.entries, entry)
-		p.resetLowerScanCursor()
-		if stopAtFirst {
-			return result
+		case candidateFailed:
+			p.recordFailure(current, sequence)
 		}
 	}
 	return result
 }
 
-func (p *Probe) rotateLowerCandidates(candidates []uint64) []uint64 {
-	p.mu.Lock()
-	cursor := p.lowerScanCursor
-	p.mu.Unlock()
+func clearFailure(current *bookmark, sequence uint64) {
+	if current.Failed == nil {
+		return
+	}
+	delete(current.Failed, sequence)
+}
+
+func (p *Probe) recordFailure(current *bookmark, sequence uint64) bool {
+	if current.Failed == nil {
+		current.Failed = make(map[uint64]int)
+	}
+	count, exists := current.Failed[sequence]
+	if !exists && len(current.Failed) >= maxTrackedFailures {
+		p.log.Debug().
+			Uint64("sequence", sequence).
+			Int("tracked_failures", len(current.Failed)).
+			Msg("errpt: rejecting candidate because failure tracking is full")
+		return true
+	}
+
+	count++
+	if count >= maxCandidateFailures {
+		delete(current.Failed, sequence)
+		p.log.Warn().
+			Uint64("sequence", sequence).
+			Int("consecutive_failures", count).
+			Msg("errpt: rejecting candidate after repeated verification failures")
+		return true
+	}
+	current.Failed[sequence] = count
+	return false
+}
+
+func rotateCandidates(candidates []uint64, cursor uint64) []uint64 {
 	if cursor == 0 {
 		return candidates
 	}
 
-	// Rotating the ascending list lets successive capped polls get past a
-	// large run of forged candidates without persisting additional state.
+	// Rotation prevents a stable run of forged candidates from starving all later candidates.
 	rotated := make([]uint64, 0, len(candidates))
 	for _, sequence := range candidates {
 		if sequence > cursor {
@@ -640,16 +792,52 @@ func (p *Probe) rotateLowerCandidates(candidates []uint64) []uint64 {
 	return rotated
 }
 
-func (p *Probe) setLowerScanCursor(cursor uint64) {
-	p.mu.Lock()
-	p.lowerScanCursor = cursor
-	p.mu.Unlock()
+func updateNewerCursor(current *bookmark, result verificationResult) {
+	if len(result.entries) > 0 {
+		current.NewerCursor = 0
+		return
+	}
+	if result.unrunnable {
+		return
+	}
+	if result.capped {
+		current.NewerCursor = result.lastAttempted
+		return
+	}
+	current.NewerCursor = 0
 }
 
-func (p *Probe) resetLowerScanCursor() {
-	p.mu.Lock()
-	p.lowerScanCursor = 0
-	p.mu.Unlock()
+// Advancing past a pending sequence could hide a real entry behind a forged one.
+func verifiedBelowPending(
+	entries []aixstat.ErrptEntry,
+	failed map[uint64]int,
+	unattempted []uint64,
+) []aixstat.ErrptEntry {
+	var boundary uint64
+	havePending := false
+	consider := func(sequence uint64) {
+		if !havePending || sequence < boundary {
+			boundary = sequence
+			havePending = true
+		}
+	}
+	for sequence := range failed {
+		consider(sequence)
+	}
+	for _, sequence := range unattempted {
+		consider(sequence)
+	}
+	if !havePending {
+		return entries
+	}
+
+	eligible := make([]aixstat.ErrptEntry, 0, len(entries))
+	for _, entry := range entries {
+		if entry.Sequence < boundary {
+			eligible = append(eligible, entry)
+		}
+	}
+	return eligible
 }
 
 func (p *Probe) logRejectedCandidates(rejected int) {
@@ -659,6 +847,15 @@ func (p *Probe) logRejectedCandidates(rejected int) {
 	p.log.Warn().
 		Int("rejected_candidates", rejected).
 		Msg("errpt: rejected candidates failed single-entry verification")
+}
+
+func (p *Probe) logCappedScan(result verificationResult) {
+	if !result.capped {
+		return
+	}
+	p.log.Warn().
+		Int("unattempted_candidates", len(result.unattempted)).
+		Msg("errpt: candidate verification limit reached; candidates remain unattempted")
 }
 
 func bookmarkForEntry(entry aixstat.ErrptEntry, now time.Time) bookmark {
@@ -676,10 +873,26 @@ func bookmarkForEntry(entry aixstat.ErrptEntry, now time.Time) bookmark {
 	}
 }
 
-func (p *Probe) setFirstPoll(value bool) {
-	p.mu.Lock()
-	p.firstPoll = value
-	p.mu.Unlock()
+func (p *Probe) publishEntries(entries []aixstat.ErrptEntry, now time.Time) int {
+	published := 0
+	for _, entry := range entries {
+		if !p.passesFilters(entry) {
+			continue
+		}
+		record := toLogRecord(entry, now, p.GetName(), p.LogTargets())
+		p.publish(record)
+
+		pair := classTypePair{class: entry.Class, typ: entry.Type}
+		p.mu.Lock()
+		p.totalPublished++
+		if p.pairCounts == nil {
+			p.pairCounts = make(map[classTypePair]uint64)
+		}
+		p.pairCounts[pair]++
+		p.mu.Unlock()
+		published++
+	}
+	return published
 }
 
 func (p *Probe) passesFilters(entry aixstat.ErrptEntry) bool {
@@ -709,30 +922,6 @@ func filterAllows(filter []string, value string) bool {
 		}
 	}
 	return false
-}
-
-func (p *Probe) advanceBookmark(next bookmark) {
-	p.mu.Lock()
-	changed := !p.hasBookmark ||
-		p.bookmark.LastSequence != next.LastSequence ||
-		!p.bookmark.LastTime.Equal(next.LastTime)
-	p.bookmark = next
-	p.hasBookmark = true
-	if changed {
-		p.lowerScanCursor = 0
-	}
-	path := p.bookmarkPath
-	p.mu.Unlock()
-
-	if !changed {
-		return
-	}
-	if err := saveBookmark(path, next); err != nil {
-		p.log.Warn().
-			Err(err).
-			Str("path", path).
-			Msg("errpt: could not persist bookmark")
-	}
 }
 
 func (p *Probe) dataPoints(now time.Time) []data_store.DataPoint {

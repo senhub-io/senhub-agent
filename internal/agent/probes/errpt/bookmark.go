@@ -10,8 +10,11 @@ import (
 )
 
 type bookmark struct {
-	LastSequence uint64    `json:"last_sequence"`
-	LastTime     time.Time `json:"last_time"`
+	LastSequence uint64         `json:"last_sequence"`
+	LastTime     time.Time      `json:"last_time"`
+	Failed       map[uint64]int `json:"failed,omitempty"`
+	NewerCursor  uint64         `json:"newer_cursor,omitempty"`
+	LowerCursor  uint64         `json:"lower_cursor,omitempty"`
 }
 
 func loadBookmark(path string) (bookmark, bool, error) {
