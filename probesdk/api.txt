@@ -490,6 +490,7 @@ func EnumValue(name string, mapping map[string]float64) (float64, bool)
 func IsFinite(v float64) bool
 const MaxInt32 float64 = 2147483647
 == senhub-agent.go/probesdk/spec (package spec) ==
+func Ambient(v bool) *bool
 alias CatalogOutputV2 = senhub-agent.go/internal/agent/probes/spec.CatalogOutputV2
   field DisplayName string `json:"display_name"`
   field Mode string `json:"mode"`
@@ -550,8 +551,10 @@ alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field ScalarMeans string `json:"scalar_means,omitempty"`
   field Secret bool `json:"secret,omitempty"`
   field ShowWhen []senhub-agent.go/internal/agent/probes/spec.Condition `json:"show_when,omitempty"`
+  field TestOverridable bool `json:"test_overridable,omitempty"`
   field Unit string `json:"unit,omitempty"`
 alias Probe = senhub-agent.go/internal/agent/probes/spec.Probe
+  field AmbientCredentials *bool `json:"ambient_credentials,omitempty"`
   field Category string `json:"category,omitempty"`
   field DefaultInterval int `json:"default_interval,omitempty"`
   field DisplayName string `json:"display_name"`
@@ -566,9 +569,12 @@ alias Probe = senhub-agent.go/internal/agent/probes/spec.Probe
   method DeclaredKeys() map[string]struct{}
   method ExecutablePaths() map[string]string
   method HasStartSet() bool
+  method IsTarget(key string) bool
+  method Param(key string) (senhub-agent.go/internal/agent/probes/spec.ParamSpec, bool)
   method ReadableKeysAt(path string) []string
   method RunsOn(goos string) bool
   method SecretPaths() []string
+  method UsesAmbientCredentials() bool
 func ProbeEntryV2(p senhub-agent.go/probesdk/spec.Probe, licensed bool) senhub-agent.go/probesdk/spec.CatalogProbeV2
 func Register(p senhub-agent.go/probesdk/spec.Probe)
 func Registered() []senhub-agent.go/probesdk/spec.Probe
@@ -668,8 +674,10 @@ type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
   field ScalarMeans string `json:"scalar_means,omitempty"`
   field Secret bool `json:"secret,omitempty"`
   field ShowWhen []senhub-agent.go/internal/agent/probes/spec.Condition `json:"show_when,omitempty"`
+  field TestOverridable bool `json:"test_overridable,omitempty"`
   field Unit string `json:"unit,omitempty"`
 type senhub-agent.go/internal/agent/probes/spec.Probe struct
+  field AmbientCredentials *bool `json:"ambient_credentials,omitempty"`
   field Category string `json:"category,omitempty"`
   field DefaultInterval int `json:"default_interval,omitempty"`
   field DisplayName string `json:"display_name"`
@@ -684,9 +692,12 @@ type senhub-agent.go/internal/agent/probes/spec.Probe struct
   method DeclaredKeys() map[string]struct{}
   method ExecutablePaths() map[string]string
   method HasStartSet() bool
+  method IsTarget(key string) bool
+  method Param(key string) (senhub-agent.go/internal/agent/probes/spec.ParamSpec, bool)
   method ReadableKeysAt(path string) []string
   method RunsOn(goos string) bool
   method SecretPaths() []string
+  method UsesAmbientCredentials() bool
 type senhub-agent.go/internal/agent/probes/spec.ProblemKind string
   underlying string
 type senhub-agent.go/internal/agent/probes/spec.SpecProblem struct

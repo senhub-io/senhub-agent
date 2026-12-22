@@ -48,3 +48,6 @@ func GovernanceFields() []ParamSpec { return spec.GovernanceFields() }
 // CheckGovernance reports the governance keys that are unknown or of the
 // wrong shape.
 func CheckGovernance(v interface{}) []SpecProblem { return spec.CheckGovernance(v) }
+
+// Ambient returns a pointer to v, for ProbeSpec.AmbientCredentials.
+func Ambient(v bool) *bool { return spec.Ambient(v) }
