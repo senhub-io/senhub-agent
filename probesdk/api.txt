@@ -198,6 +198,10 @@ const CheckWarn untyped string = "warn"
 alias ConfigFile = senhub-agent.go/internal/agent/services/extension.ConfigFile
   field Body []byte
   field Name string
+alias DebugWindowHost = senhub-agent.go/internal/agent/services/extension.DebugWindowHost
+  imethod CloseDebugWindow()
+  imethod DebugWindowExcludedModules() []string
+  imethod OpenDebugWindow(probeTypes []string) error
 const DoctorFail untyped string = "fail"
 alias DoctorInput = senhub-agent.go/internal/agent/services/extension.DoctorInput
   field AgentAnswered bool
