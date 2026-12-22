@@ -134,3 +134,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/check-action-pins.sh .github
+
+  # The check that decides which branch a manual documentation run may
+  # publish as `latest` runs for real only on such a run, so its rules
+  # are tested on every PR. This job publishes nothing.
+  docs-latest-from:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Only a docs/latest-* branch, from master, can replace the latest source
+        run: bash .github/scripts/test-docs-latest-from.sh

@@ -7,6 +7,12 @@ on:
       - 'docs/user-guide/**'
       - '.github/workflows/deploy-docs.yml'
   workflow_dispatch:
+    inputs:
+      latest_from:
+        description: "Publish the latest line from this docs/latest-* branch (run from master; empty: publish the branch the run starts from)"
+        type: string
+        required: false
+        default: ''
 
 # Serialize doc deploys: the development and master runs both `mike deploy --push` to
 # the same agent.senhub.io `main` branch, so two near-simultaneous merges raced
@@ -23,9 +29,35 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      # Once master documents an unreleased version, the `latest` line can no
+      # longer be rebuilt from it. `latest_from` names a docs/latest-* branch,
+      # cut from a released tag, to rebuild it from. Only those branches, and
+      # only from a manual run on master, so that this workflow and its scripts
+      # are master's: on 2026-09-14 two manual runs from integ/release-055
+      # overwrote a published line with that branch's state. The input chooses
+      # the source and nothing else: the step below that holds the released line
+      # until its release is public runs on the checked-out branch.
+      - name: Checkout the validation script (master)
+        if: inputs.latest_from != ''
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: master
+          path: ci
+          sparse-checkout: .github/scripts
+
+      - name: Validate latest_from
+        id: from
+        if: inputs.latest_from != ''
+        working-directory: ci
+        env:
+          LATEST_FROM: ${{ inputs.latest_from }}
+        run: bash .github/scripts/docs-latest-from.sh
+
       - name: Checkout docs source (senhub-agent)
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
+          # Empty without latest_from: the ref the run started from.
+          ref: ${{ steps.from.outputs.ref }}
           path: src
           fetch-depth: 0
 
