@@ -22,7 +22,7 @@ The `opamp:` block of `agent.yaml` configures the client.
 | `opamp.overlay.signing_keys` | empty | Pinned ed25519 public keys. Each entry has `id` and `public_key`. A key never arrives over OpAMP. |
 | `opamp.overlay.managed_probe_types` | empty | Probe types the server may create as managed probes. Empty means every type except `exec`. |
 | `opamp.license_from_server` | `false` | Receives the licence and the revocation list from the fleet server. While it is `true`, `license activate` and `license remove` refuse: the server is the only writer of the licence. See [Licence delivered by the server](#licence-delivered-by-the-server). |
-| `opamp.remote_actions` | every action except `detach` | Actions the agent accepts from the fleet server: `restart`, `diagnostics`, `probe_test`, `debug_window`, `detach`. A list replaces the default; `[]` accepts none. An action left out is not announced to the server, and a request for it is refused. `config check` reports an unknown name as an error; the running agent ignores it and logs a warning. `probe_test`, `debug_window` and `detach` have no effect in this version. |
+| `opamp.remote_actions` | every action except `detach` | Actions the agent accepts from the fleet server: `restart`, `diagnostics`, `probe_test`, `debug_window`, `detach`. A list replaces the default; `[]` accepts none. An action left out is not announced to the server, and a request for it is refused. `config check` reports an unknown name as an error; the running agent ignores it and logs a warning. `debug_window` and `detach` have no effect in this version. |
 
 Minimal example:
 
@@ -288,6 +288,38 @@ A server can ask for a diagnostics report through the custom capability `io.senh
 - On Windows, `log_tail` reads the agent's log file only, not the event log.
 
 The agent announces the capability when `opamp.remote_actions` permits `diagnostics`, which it does by default. Without `diagnostics` in the list, the capability is not announced, and a request that arrives anyway is answered with an error report, code `not_permitted`, without any section.
+
+## Probe test
+
+A fleet server can ask the agent to test a probe definition before sending it through the custom capability `io.senhub.probe-test/v1`. The agent runs one collection of the probe and returns what came out.
+
+The definition is either a complete managed probe or a local probe with a few parameters changed. Changed parameters are merged key by key, as in an adoption.
+
+- The probe is built apart from the running probes. It is not scheduled, nothing is sent to any output, no entity is created, and health and self-metrics are unchanged. A running probe with the same name continues unchanged.
+- Nothing is written on disk. A secret needed by the definition arrives sealed for this test only: kind `test`, the request id as name, revision 0 and version 0. The agent opens it in memory and masks it in its own logs while the test runs. It forgets it when the test ends. The secret is never written to the secret store.
+- The agent runs one collection within the deadline given by the server. The deadline is at most 30 seconds. Only one test runs at a time, and a request that arrives during a test is refused with `busy`. A repeated `request_id` returns the report already built, which is kept for 10 minutes.
+- The report contains the status (`ok`, `failed`, `timeout`, `refused`), the duration, the probe's error, the number of points, and a sample of at most 20 points. Each sample point has a name, attributes, value, unit and time. The error and sample are masked as in the diagnostics report. Opened secrets are masked in plain, base64 and URL-escaped forms. The report is kept under 256 KiB.
+
+Only probe types whose catalogue entry is `testable` can be tested. These are probes that query a target: HTTP, TCP, ping, DNS, NTP, databases, brokers, web servers, and application and container APIs. A probe that runs a command, listens on a port, keeps a read position on disk, or measures a difference between two cycles is not testable.
+
+The agent announces the capability when `opamp.remote_actions` permits `probe_test`, which it does by default, and the signed overlay is enabled.
+
+A refused test returns one of these reasons:
+
+| Reason | Meaning |
+|---|---|
+| `not_permitted` | `probe_test` is not in `opamp.remote_actions`. |
+| `overlay_off` | The signed overlay is not enabled. A test is a remote definition and needs the same opt-in. |
+| `busy` | Another test is running. |
+| `bad_request` | The request cannot be read. |
+| `not_supported` | This build cannot run probe tests. |
+| `unknown_type` | The probe type is unknown. |
+| `not_testable` | The probe type cannot be tested. |
+| `type_not_allowed` | `opamp.overlay.managed_probe_types` does not allow the type. |
+| `type_not_licensed` | The probe type is not licensed. |
+| `unsupported_platform` | The probe does not run on this operating system. |
+| `secret_unsealable` | A sealed secret does not open or is not sealed for this test. |
+| `name_conflict`, `param_invalid`, `bounds`, `adopt_…` | As for a managed probe in an overlay. See the refusal codes below. |
 
 ## State and persistence
 
