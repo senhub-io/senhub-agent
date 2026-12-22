@@ -100,6 +100,10 @@ type ParamSpec struct {
 	// Destination marks where the agent connects: a stored credential must be entered again
 	// when it changes; CatalogParams also sets it for keys IsTargetParam recognises.
 	Destination bool `json:"destination,omitempty"`
+	// TestOverridable marks a parameter a probe test may change over a local
+	// or adopted probe: a filter, an include or exclude list, a timeout, a
+	// metric selection. Anything else keeps its local value; refuse by default.
+	TestOverridable bool `json:"test_overridable,omitempty"`
 }
 
 // Condition is one "sibling key has one of these values" test.
@@ -155,8 +159,14 @@ type Probe struct {
 	Platforms []string `json:"platforms,omitempty"`
 	// Testable reports whether the probe type can run once on demand to test
 	// a configuration before it is saved.
-	Testable bool        `json:"testable"`
-	Params   []ParamSpec `json:"params"`
+	Testable bool `json:"testable"`
+	// AmbientCredentials says whether the probe can authenticate with
+	// credentials of the host itself (a service-account token, a local
+	// socket, integrated authentication, a password file or environment
+	// read by its client library) rather than only with what its parameters
+	// carry. Every spec must set it; nil is read as true.
+	AmbientCredentials *bool       `json:"ambient_credentials,omitempty"`
+	Params             []ParamSpec `json:"params"`
 }
 
 // RunsOn reports whether the probe can run on the given GOOS.

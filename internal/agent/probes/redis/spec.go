@@ -4,7 +4,9 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "redis", DisplayName: "Redis / Valkey", Category: "database",
+		Testable:           true,
+		AmbientCredentials: probes.Ambient(false),
+		Type:               "redis", DisplayName: "Redis / Valkey", Category: "database",
 		Summary:  "Health, memory, clients and keyspace of a Redis or Valkey server; one instance per server.",
 		DocsPath: "docs/user-guide/docs/probes/redis.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{
@@ -16,7 +18,7 @@ func init() {
 			{Key: "tls_cert_file", Kind: probes.KindString, Group: "tls", Description: "Client certificate (PEM) for mutual TLS; needs tls_key_file and tls: true"},
 			{Key: "tls_key_file", Kind: probes.KindString, Group: "tls", Description: "Private key (PEM) matching tls_cert_file"},
 			{Key: "tls_ca_file", Kind: probes.KindString, Group: "tls", Description: "CA bundle (PEM) to verify the server; system trust store by default"},
-			{Key: "timeout", Kind: probes.KindInt, Default: 5, Group: "collection", Description: "Connection and command timeout in seconds"},
+			{Key: "timeout", Kind: probes.KindInt, Default: 5, Group: "collection", Description: "Connection and command timeout in seconds", TestOverridable: true},
 			{Key: "interval", Kind: probes.KindInt, Default: 60, Group: "collection", Description: "Seconds between collections"},
 			{Key: "instance_name", Kind: probes.KindString, Group: "identity", Description: "Stable identity instead of host:port"},
 		},

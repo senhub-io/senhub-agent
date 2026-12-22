@@ -4,7 +4,9 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "unifi", DisplayName: "UniFi Controller", Category: "network",
+		Testable:           true,
+		AmbientCredentials: probes.Ambient(false),
+		Type:               "unifi", DisplayName: "UniFi Controller", Category: "network",
 		Summary:  "Devices, clients, access points and WAN traffic of one UniFi site through the controller API; one instance per controller site.",
 		DocsPath: "docs/user-guide/docs/probes/unifi.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{
@@ -14,7 +16,7 @@ func init() {
 			{Key: "site", Kind: probes.KindString, Default: "default", Group: "targets", Description: "Controller site to watch"},
 			{Key: "verify_tls", Kind: probes.KindBool, Default: true, Group: "tls", Description: "Verify the controller certificate; false accepts a self-signed one"},
 			{Key: "interval", Kind: probes.KindInt, Default: 60, Group: "collection", Description: "Seconds between collections"},
-			{Key: "timeout", Kind: probes.KindInt, Default: 15, Group: "collection", Description: "Request timeout in seconds"},
+			{Key: "timeout", Kind: probes.KindInt, Default: 15, TestOverridable: true, Group: "collection", Description: "Request timeout in seconds"},
 		},
 	})
 }

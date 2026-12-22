@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "snmp_trap", DisplayName: "SNMP Trap Receiver", Category: "network",
+		AmbientCredentials: probes.Ambient(false),
+		Type:               "snmp_trap", DisplayName: "SNMP Trap Receiver", Category: "network",
 		Summary:  "Receives SNMP traps (v2c or v3) on a UDP address and emits them as events.",
 		DocsPath: "docs/user-guide/docs/probes/snmp-trap.md", MultiInstance: false,
 		Params: []probes.ParamSpec{

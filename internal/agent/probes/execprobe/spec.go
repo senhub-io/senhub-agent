@@ -4,13 +4,14 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type:            "exec",
-		DisplayName:     "Exec Check",
-		Category:        "custom",
-		Summary:         "Runs a program on a schedule and reads its Nagios or JSON output; one instance per check.",
-		DocsPath:        "docs/user-guide/docs/probes/exec.md",
-		MultiInstance:   true,
-		DefaultInterval: 60,
+		AmbientCredentials: probes.Ambient(true),
+		Type:               "exec",
+		DisplayName:        "Exec Check",
+		Category:           "custom",
+		Summary:            "Runs a program on a schedule and reads its Nagios or JSON output; one instance per check.",
+		DocsPath:           "docs/user-guide/docs/probes/exec.md",
+		MultiInstance:      true,
+		DefaultInterval:    60,
 		Params: []probes.ParamSpec{
 			{Key: "command", Kind: probes.KindString, Executable: true, Required: true, Group: "command", Description: "Absolute path of the program; no shell, no PATH lookup", Example: "/usr/local/bin/check_backup"},
 			{Key: "args", Kind: probes.KindStringList, Group: "command", Description: "Arguments passed verbatim; anything secret here is stored as typed"},
