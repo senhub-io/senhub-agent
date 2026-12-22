@@ -127,7 +127,7 @@ func TestPreinstallReadsTheListeners(t *testing.T) {
 				}
 			}
 
-			output, err := exec.Command("sh", "-eu", "-c", script).CombinedOutput()
+			output, err := exec.Command("sh", "-eu", "-c", script).CombinedOutput() // #nosec G204 - runs the packaged script's own function
 			got := err == nil
 			if got != tc.want {
 				t.Errorf("every_http_port_taken taken = %v, want %v (err: %v, output: %s)", got, tc.want, err, output)

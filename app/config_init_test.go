@@ -273,7 +273,7 @@ func TestConfigInitReplacesOnlyTheDefaultPort(t *testing.T) {
 		if !strings.Contains(output, "port 8081 instead") {
 			t.Errorf("output does not mention replacement: %q", output)
 		}
-		data, err := os.ReadFile(filepath.Join(dir, "strategies.d", "00-http.yaml"))
+		data, err := os.ReadFile(filepath.Join(dir, "strategies.d", "00-http.yaml")) // #nosec G304 - path is under the test directory
 		if err != nil {
 			t.Fatalf("read HTTP strategy: %v", err)
 		}
@@ -325,11 +325,11 @@ func TestConfigInitReplacesOnlyTheDefaultPort(t *testing.T) {
 		}
 		agentPath := filepath.Join(dir, "agent.yaml")
 		httpPath := filepath.Join(dir, "strategies.d", "00-http.yaml")
-		beforeAgent, err := os.ReadFile(agentPath)
+		beforeAgent, err := os.ReadFile(agentPath) // #nosec G304 - path is under the test directory
 		if err != nil {
 			t.Fatalf("read agent.yaml: %v", err)
 		}
-		beforeHTTP, err := os.ReadFile(httpPath)
+		beforeHTTP, err := os.ReadFile(httpPath) // #nosec G304 - path is under the test directory
 		if err != nil {
 			t.Fatalf("read HTTP strategy: %v", err)
 		}
@@ -338,11 +338,11 @@ func TestConfigInitReplacesOnlyTheDefaultPort(t *testing.T) {
 		if code != cliexit.Unchanged {
 			t.Fatalf("second exit code = %d, want %d; output: %s", code, cliexit.Unchanged, output)
 		}
-		afterAgent, err := os.ReadFile(agentPath)
+		afterAgent, err := os.ReadFile(agentPath) // #nosec G304 - path is under the test directory
 		if err != nil {
 			t.Fatalf("reread agent.yaml: %v", err)
 		}
-		afterHTTP, err := os.ReadFile(httpPath)
+		afterHTTP, err := os.ReadFile(httpPath) // #nosec G304 - path is under the test directory
 		if err != nil {
 			t.Fatalf("reread HTTP strategy: %v", err)
 		}

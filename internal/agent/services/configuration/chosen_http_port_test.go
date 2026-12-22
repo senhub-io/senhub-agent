@@ -144,7 +144,7 @@ func TestReplaceDefaultHTTPPort(t *testing.T) {
 			t.Fatalf("returned path %q, want %q", gotPath, strategyPath)
 		}
 
-		got, err := os.ReadFile(strategyPath)
+		got, err := os.ReadFile(strategyPath) // #nosec G304 - path is under the test directory
 		if err != nil {
 			t.Fatalf("read rewritten strategy: %v", err)
 		}
@@ -176,7 +176,7 @@ func TestReplaceDefaultHTTPPort(t *testing.T) {
 		if _, err := ReplaceDefaultHTTPPort(configPath, 8080, 8082); err == nil {
 			t.Fatal("ReplaceDefaultHTTPPort succeeded, want an error")
 		}
-		got, err := os.ReadFile(strategyPath)
+		got, err := os.ReadFile(strategyPath) // #nosec G304 - path is under the test directory
 		if err != nil {
 			t.Fatalf("read strategy: %v", err)
 		}
@@ -202,7 +202,7 @@ func TestReplaceDefaultHTTPPort(t *testing.T) {
 			if !strings.Contains(err.Error(), path) {
 				t.Errorf("error %q does not name %s", err, path)
 			}
-			got, readErr := os.ReadFile(path)
+			got, readErr := os.ReadFile(path) // #nosec G304 - path is under the test directory
 			if readErr != nil {
 				t.Fatalf("read %s: %v", path, readErr)
 			}

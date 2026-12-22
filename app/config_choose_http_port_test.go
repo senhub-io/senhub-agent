@@ -25,7 +25,7 @@ type chooseHTTPPortTestConfig struct {
 func newChooseHTTPPortTestConfig(t *testing.T, httpYAML string) chooseHTTPPortTestConfig {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "strategies.d"), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(dir, "strategies.d"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 
