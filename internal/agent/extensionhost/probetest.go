@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	probeTestAmbientCredentials  = "ambient_credentials"
+	probeTestAmbientCredentials  = "ambient_credentials" // #nosec G101 - a refusal code, not a credential
 	probeTestParamNotOverridable = "param_not_overridable"
 	probeTestBounds              = "bounds"
 )

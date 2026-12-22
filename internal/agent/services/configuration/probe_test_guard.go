@@ -10,7 +10,7 @@ import (
 
 // RefusedInheritedSecret: a probe test would run with a secret of the local
 // (or overlay-adopted) probe that the test request did not carry sealed.
-const RefusedInheritedSecret = "retarget_local_secret"
+const RefusedInheritedSecret = "retarget_local_secret" // #nosec G101 - a refusal code, not a credential
 
 // ProbeTestAdoptionRefusal is AdoptionRefusal plus the rule of a probe test: a test
 // never runs with an inherited secret. Every parameter of local that carries a

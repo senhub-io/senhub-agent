@@ -11,7 +11,7 @@ const (
 	AdoptRefusedDisabled       = "target_disabled_locally"
 	AdoptRefusedEnvDefined     = "adopt_env_defined"
 	AdoptRefusedBounds         = "bounds"
-	AdoptRefusedRetargetSecret = "adopt_retarget_with_local_secret"
+	AdoptRefusedRetargetSecret = "adopt_retarget_with_local_secret" // #nosec G101 - a refusal code, not a credential
 )
 
 // AdoptionRefusal reports why the managed definition p may not replace the
