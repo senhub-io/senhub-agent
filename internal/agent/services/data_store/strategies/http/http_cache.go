@@ -625,6 +625,10 @@ type CachedMetric struct {
 	ProbeName  string
 	MetricName string
 	Tags       map[string]string
+
+	// PRTGChannel carries the probe-chosen name from private prtg_metric_id without exposing it in Tags.
+	PRTGChannel string
+
 	// Histogram is the native distribution payload for OTLP-ingested
 	// explicit-bucket histograms. Nil for every scalar metric.
 	Histogram *datapoint.HistogramValue
@@ -888,8 +892,12 @@ func (c *MetricCache) AddDataPointsWithTransformer(dataPoints []datapoint.DataPo
 	for _, dp := range dataPoints {
 		// Convert tags from []tags.Tag to map[string]string
 		tags := make(map[string]string)
+		var prtgChannel string
 		for _, tag := range dp.Tags {
 			if tag.Private {
+				if tag.Key == "prtg_metric_id" {
+					prtgChannel = strings.ReplaceAll(tag.Value, "[name]", dp.Name)
+				}
 				continue
 			}
 			tags[tag.Key] = tag.Value
@@ -951,13 +959,14 @@ func (c *MetricCache) AddDataPointsWithTransformer(dataPoints []datapoint.DataPo
 
 		// Store the metric (value already corrected by data_store.go)
 		cachedMetric := CachedMetric{
-			Value:      dp.Value,
-			Timestamp:  now, // Use consistent timestamp for write batch
-			Unit:       unit,
-			ProbeName:  probeName,
-			MetricName: dp.Name,
-			Tags:       tags,
-			Histogram:  dp.Histogram,
+			Value:       dp.Value,
+			Timestamp:   now, // Use consistent timestamp for write batch
+			Unit:        unit,
+			ProbeName:   probeName,
+			MetricName:  dp.Name,
+			Tags:        tags,
+			Histogram:   dp.Histogram,
+			PRTGChannel: prtgChannel,
 		}
 
 		// TSDB approach: Store/replace metric by unique key (deduplication at write-time)
