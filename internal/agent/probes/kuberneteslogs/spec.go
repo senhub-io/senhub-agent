@@ -4,12 +4,13 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type:          "kubernetes_logs",
-		DisplayName:   "Kubernetes Logs",
-		Category:      "logs",
-		Summary:       "Ships stdout/stderr pod logs from the current Kubernetes node.",
-		DocsPath:      "docs/user-guide/docs/probes/kubernetes_logs.md",
-		MultiInstance: false,
+		AmbientCredentials: probes.Ambient(true),
+		Type:               "kubernetes_logs",
+		DisplayName:        "Kubernetes Logs",
+		Category:           "logs",
+		Summary:            "Ships stdout/stderr pod logs from the current Kubernetes node.",
+		DocsPath:           "docs/user-guide/docs/probes/kubernetes_logs.md",
+		MultiInstance:      false,
 		// A rotated pod log is followed by its inode, which Windows does not
 		// expose; Kubernetes pod logs are a Linux node DaemonSet concern.
 		Platforms: []string{"linux"},

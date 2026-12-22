@@ -4,13 +4,14 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type:            "process",
-		DisplayName:     "Process Monitor",
-		Category:        "host",
-		Summary:         "The per-name roll-up of the local processes, and their per-process CPU, memory, threads, file descriptors and uptime once a filter names what to watch.",
-		DocsPath:        "docs/user-guide/docs/probes/process.md",
-		MultiInstance:   false,
-		DefaultInterval: 30,
+		AmbientCredentials: probes.Ambient(false),
+		Type:               "process",
+		DisplayName:        "Process Monitor",
+		Category:           "host",
+		Summary:            "The per-name roll-up of the local processes, and their per-process CPU, memory, threads, file descriptors and uptime once a filter names what to watch.",
+		DocsPath:           "docs/user-guide/docs/probes/process.md",
+		MultiInstance:      false,
+		DefaultInterval:    30,
 		Params: []probes.ParamSpec{
 			{Key: "interval", Kind: probes.KindInt, Default: 30, Group: "collection", Description: "Seconds between collections"},
 			{Key: "include_kernel_threads", Kind: probes.KindBool, Default: false, Group: "collection", Description: "Report Linux kernel threads (kworker, ksoftirqd, scsi_eh_N…) as processes. Off by default: one name per CPU, disk and interrupt line."},

@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "chrony", DisplayName: "Chrony (NTP)", Category: "host",
+		AmbientCredentials: probes.Ambient(false),
+		Type:               "chrony", DisplayName: "Chrony (NTP)", Category: "host",
 		Summary:  "Clock synchronisation state from chronyc (Linux and macOS).",
 		DocsPath: "docs/user-guide/docs/probes/chrony.md", MultiInstance: false, DefaultInterval: 30, Platforms: []string{"linux", "darwin"},
 		Params: []probes.ParamSpec{

@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "snmp_poll", DisplayName: "SNMP Poll", Category: "network",
+		AmbientCredentials: probes.Ambient(false),
+		Type:               "snmp_poll", DisplayName: "SNMP Poll", Category: "network",
 		Summary:  "Polls one network device by SNMP (v2c or v3) and, optionally, crawls its neighbours; one instance per device.",
 		DocsPath: "docs/user-guide/docs/probes/snmp-poll.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{
@@ -19,16 +20,16 @@ func init() {
 				{Key: "priv_protocol", Kind: probes.KindString, Enum: []string{"DES", "AES", "AES192", "AES256"}, Description: "Privacy protocol; needs auth_protocol"},
 				{Key: "priv_passphrase", Kind: probes.KindString, Secret: true, Description: "Required with priv_protocol"},
 			}},
-			{Key: "retries", Kind: probes.KindInt, Default: 2, Group: "collection", Description: "Retries per request"},
-			{Key: "max_routes", Kind: probes.KindInt, Default: 500, Group: "collection", Description: "Maximum number of route entities emitted per device"},
-			{Key: "include_system_routes", Kind: probes.KindBool, Default: false, Group: "collection", Description: "Also publish the routes left out by default: reject, blackhole, multicast, loopback, link-local, local routes to the device's published addresses and to subnet broadcast addresses"},
-			{Key: "neighbors", Kind: probes.KindBool, Default: false, Group: "collection", Description: "Publish every MAC a device learned (bridge forwarding and ARP tables) as a network.neighbor entity, linked to its port and, when known, to the interface that owns it"},
-			{Key: "max_neighbors", Kind: probes.KindInt, Default: 1000, Group: "collection", Description: "Maximum number of network.neighbor entities emitted per device when neighbors is on"},
-			{Key: "timeout", Kind: probes.KindDuration, Default: "5s", Group: "collection", Description: "Per-request timeout"},
+			{Key: "retries", Kind: probes.KindInt, Default: 2, TestOverridable: true, Group: "collection", Description: "Retries per request"},
+			{Key: "max_routes", Kind: probes.KindInt, Default: 500, TestOverridable: true, Group: "collection", Description: "Maximum number of route entities emitted per device"},
+			{Key: "include_system_routes", Kind: probes.KindBool, Default: false, TestOverridable: true, Group: "collection", Description: "Also publish the routes left out by default: reject, blackhole, multicast, loopback, link-local, local routes to the device's published addresses and to subnet broadcast addresses"},
+			{Key: "neighbors", Kind: probes.KindBool, Default: false, TestOverridable: true, Group: "collection", Description: "Publish every MAC a device learned (bridge forwarding and ARP tables) as a network.neighbor entity, linked to its port and, when known, to the interface that owns it"},
+			{Key: "max_neighbors", Kind: probes.KindInt, Default: 1000, TestOverridable: true, Group: "collection", Description: "Maximum number of network.neighbor entities emitted per device when neighbors is on"},
+			{Key: "timeout", Kind: probes.KindDuration, Default: "5s", TestOverridable: true, Group: "collection", Description: "Per-request timeout"},
 			{Key: "interval", Kind: probes.KindDuration, Default: "60s", Group: "collection", Description: "Metric polling cadence"},
 			{Key: "topology_interval", Kind: probes.KindDuration, Default: "1m", Group: "collection", Description: "Entity and topology sweep cadence"},
-			{Key: "mibs", Kind: probes.KindStringList, Enum: []string{"mib-2", "if-mib"}, Essential: true, Group: "metrics", Description: "Built-in MIB modules to poll; this or custom_mappings is required"},
-			{Key: "interfaces", Kind: probes.KindBlock, Group: "metrics", Description: "Selects which interfaces get per-interface metric series (if-mib); topology entities always keep every interface", Fields: []probes.ParamSpec{
+			{Key: "mibs", Kind: probes.KindStringList, Enum: []string{"mib-2", "if-mib"}, Essential: true, TestOverridable: true, Group: "metrics", Description: "Built-in MIB modules to poll; this or custom_mappings is required"},
+			{Key: "interfaces", Kind: probes.KindBlock, TestOverridable: true, Group: "metrics", Description: "Selects which interfaces get per-interface metric series (if-mib); topology entities always keep every interface", Fields: []probes.ParamSpec{
 				{Key: "include", Kind: probes.KindStringList, Description: "Regular expressions; an interface is kept when its ifName or ifDescr matches one. Default: all"},
 				{Key: "exclude", Kind: probes.KindStringList, Description: "Regular expressions; an interface whose ifName or ifDescr matches one is dropped"},
 				{Key: "types", Kind: probes.KindStringList, Description: "ifType allow-list, by name (ethernetCsmacd, ieee8023adLag, l2vlan...) or IANAifType number"},

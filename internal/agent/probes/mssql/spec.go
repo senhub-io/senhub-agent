@@ -4,7 +4,9 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "mssql", DisplayName: "Microsoft SQL Server", Category: "database",
+		Testable:           true,
+		AmbientCredentials: probes.Ambient(true),
+		Type:               "mssql", DisplayName: "Microsoft SQL Server", Category: "database",
 		Summary:  "Batch and transaction rates, connections, buffer cache, locks and per-database state and I/O of a SQL Server instance; one instance per server.",
 		DocsPath: "docs/user-guide/docs/probes/mssql.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

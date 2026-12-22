@@ -76,7 +76,9 @@ const redactProbe = "agent"
 
 func countRedaction(rule string) { agentstate.RecordLogRedaction(redactProbe, rule) }
 
-func redactText(s string) string { return logredact.Redact(s, countRedaction) }
+func redactText(s string) string {
+	return logredact.Redact(applyValueMasker(s), countRedaction)
+}
 
 // maskJSONFields recursively traverses a JSON object and masks sensitive fields
 func maskJSONFields(obj map[string]interface{}) map[string]interface{} {

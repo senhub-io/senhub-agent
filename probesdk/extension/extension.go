@@ -63,7 +63,15 @@ type (
 	// LicenseRefusal is what Host.ApplyLicense and Host.ApplyRevocations
 	// return when the token itself is refused.
 	LicenseRefusal = iextension.LicenseRefusal
+	// Probe test aliases expose one on-demand collection to extensions.
+	ProbeTest       = iextension.ProbeTest
+	ProbeTestPoint  = iextension.ProbeTestPoint
+	ProbeTestResult = iextension.ProbeTestResult
+	ProbeTester     = iextension.ProbeTester
 )
+
+// ProbeTestMaxSample bounds the point sample returned by a probe test.
+const ProbeTestMaxSample = iextension.ProbeTestMaxSample
 
 // Check line levels for `config check`.
 const (
