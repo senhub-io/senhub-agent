@@ -111,3 +111,115 @@ func TestLogChosenHTTPPort(t *testing.T) {
 		t.Fatalf("log was emitted after the operator changed the port: %s", buf.String())
 	}
 }
+
+func TestReplaceDefaultHTTPPort(t *testing.T) {
+	writeFile := func(t *testing.T, path, contents string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatalf("create parent directory: %v", err)
+		}
+		if err := os.WriteFile(path, []byte(contents), mode); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+	}
+
+	newConfig := func(t *testing.T) string {
+		t.Helper()
+		configPath := filepath.Join(t.TempDir(), "config.yaml")
+		writeFile(t, configPath, "{}\n", 0600)
+		return configPath
+	}
+
+	t.Run("packaged HTTP strategy", func(t *testing.T) {
+		const packaged = "# Default HTTP strategy\n\nhttp:\n  port: 8080\n  bind_address: \"127.0.0.1\"\n"
+		configPath := newConfig(t)
+		strategyPath := filepath.Join(filepath.Dir(configPath), "strategies.d", "http.yaml")
+		writeFile(t, strategyPath, packaged, 0600)
+
+		gotPath, err := ReplaceDefaultHTTPPort(configPath, 8080, 8082)
+		if err != nil {
+			t.Fatalf("ReplaceDefaultHTTPPort: %v", err)
+		}
+		if gotPath != strategyPath {
+			t.Fatalf("returned path %q, want %q", gotPath, strategyPath)
+		}
+
+		got, err := os.ReadFile(strategyPath)
+		if err != nil {
+			t.Fatalf("read rewritten strategy: %v", err)
+		}
+		want := strings.Replace(packaged, "  port: 8080", "  port: 8082\n"+chosenHTTPPortNote(8080, 8082), 1)
+		if !bytes.Equal(got, []byte(want)) {
+			t.Fatalf("rewritten contents:\n%s\nwant:\n%s", got, want)
+		}
+
+		info, err := os.Stat(strategyPath)
+		if err != nil {
+			t.Fatalf("stat rewritten strategy: %v", err)
+		}
+		if info.Mode().Perm() != 0600 {
+			t.Fatalf("mode is %04o, want 0600", info.Mode().Perm())
+		}
+
+		insteadOf, chosen, ok := readChosenHTTPPort(got)
+		if !ok || insteadOf != 8080 || chosen != 8082 {
+			t.Fatalf("readChosenHTTPPort returned (%d, %d, %t), want (8080, 8082, true)", insteadOf, chosen, ok)
+		}
+	})
+
+	t.Run("environment port is unchanged", func(t *testing.T) {
+		const original = "http:\n  port: ${env:HTTP_PORT}\n"
+		configPath := newConfig(t)
+		strategyPath := filepath.Join(filepath.Dir(configPath), "strategies.d", "http.yaml")
+		writeFile(t, strategyPath, original, 0600)
+
+		if _, err := ReplaceDefaultHTTPPort(configPath, 8080, 8082); err == nil {
+			t.Fatal("ReplaceDefaultHTTPPort succeeded, want an error")
+		}
+		got, err := os.ReadFile(strategyPath)
+		if err != nil {
+			t.Fatalf("read strategy: %v", err)
+		}
+		if !bytes.Equal(got, []byte(original)) {
+			t.Fatalf("file changed to:\n%s\nwant original:\n%s", got, original)
+		}
+	})
+
+	t.Run("multiple HTTP outputs are unchanged", func(t *testing.T) {
+		const original = "http:\n  port: 8080\n"
+		configPath := newConfig(t)
+		dir := filepath.Join(filepath.Dir(configPath), "strategies.d")
+		first := filepath.Join(dir, "first.yaml")
+		second := filepath.Join(dir, "second.yaml")
+		writeFile(t, first, original, 0600)
+		writeFile(t, second, original, 0600)
+
+		_, err := ReplaceDefaultHTTPPort(configPath, 8080, 8082)
+		if err == nil {
+			t.Fatal("ReplaceDefaultHTTPPort succeeded, want an error")
+		}
+		for _, path := range []string{first, second} {
+			if !strings.Contains(err.Error(), path) {
+				t.Errorf("error %q does not name %s", err, path)
+			}
+			got, readErr := os.ReadFile(path)
+			if readErr != nil {
+				t.Fatalf("read %s: %v", path, readErr)
+			}
+			if !bytes.Equal(got, []byte(original)) {
+				t.Errorf("%s changed to:\n%s", path, got)
+			}
+		}
+	})
+
+	t.Run("no HTTP output", func(t *testing.T) {
+		configPath := newConfig(t)
+		strategyPath := filepath.Join(filepath.Dir(configPath), "strategies.d", "other.yaml")
+		writeFile(t, strategyPath, "other:\n  port: 8080\n", 0600)
+
+		_, err := ReplaceDefaultHTTPPort(configPath, 8080, 8082)
+		if err == nil || !strings.Contains(err.Error(), "no http output found under strategies.d/") {
+			t.Fatalf("error is %v, want no http output error", err)
+		}
+	})
+}

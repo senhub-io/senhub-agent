@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // chosenHTTPPortNote documents a port change for otherwise silent installations.
@@ -65,4 +68,53 @@ func (lc *LocalConfiguration) logChosenHTTPPort() {
 			Msg("The default HTTP port was not available at installation; the HTTP output uses another port")
 		return
 	}
+}
+
+// ReplaceDefaultHTTPPort edits one plain port line in the sole HTTP output file.
+// It refuses every other layout rather than guessing.
+func ReplaceDefaultHTTPPort(configPath string, insteadOf, port int) (string, error) {
+	files, err := listYAMLFiles(filepath.Join(filepath.Dir(configPath), "strategies.d"))
+	if err != nil {
+		return "", fmt.Errorf("list strategy files: %w", err)
+	}
+
+	var httpFiles []string
+	for _, path := range files {
+		data, err := os.ReadFile(path) // #nosec G304 - path is under strategies.d/
+		if err != nil {
+			return "", fmt.Errorf("read strategy file %s: %w", path, err)
+		}
+
+		var topLevel map[string]interface{}
+		if err := yaml.Unmarshal(data, &topLevel); err != nil {
+			continue
+		}
+		if _, ok := topLevel["http"]; ok {
+			httpFiles = append(httpFiles, path)
+		}
+	}
+
+	if len(httpFiles) == 0 {
+		return "", fmt.Errorf("no http output found under strategies.d/")
+	}
+	if len(httpFiles) > 1 {
+		return "", fmt.Errorf("multiple http outputs found under strategies.d/: %s", strings.Join(httpFiles, ", "))
+	}
+
+	path := httpFiles[0]
+	portLine := regexp.MustCompile(`(?m)^([ \t]+port:[ \t]*)` + strconv.Itoa(insteadOf) + `([ \t]*)$`)
+	_, err = rewriteFile(path, func(data []byte) ([]byte, error) {
+		matches := portLine.FindAllSubmatchIndex(data, -1)
+		if len(matches) != 1 {
+			return nil, fmt.Errorf("%s: the port is not written as a plain %q line", path, "port: "+strconv.Itoa(insteadOf))
+		}
+
+		note := chosenHTTPPortNote(insteadOf, port)
+		return portLine.ReplaceAll(data, []byte("${1}"+strconv.Itoa(port)+"${2}\n"+note)), nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("replace default HTTP port in %s: %w", path, err)
+	}
+
+	return path, nil
 }
