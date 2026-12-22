@@ -197,6 +197,13 @@ func handleServiceCommand(command string, args *cliArgs.ParsedArgs) {
 				os.Exit(run.unchanged())
 			}
 		}
+		if searchesDefaultHTTPPort() {
+			portErr := chooseInstallHTTPPort(args, configPath, checkHTTPPortFree)
+			if portErr != nil {
+				fmt.Fprintf(os.Stderr, "Error: %v; nothing was installed.\n", portErr)
+				os.Exit(run.finish(cliexit.Failure, portErr))
+			}
+		}
 	}
 	if runtime.GOOS == "linux" {
 		// Never fall back to kardianos's built-in systemd script: it
@@ -321,6 +328,9 @@ func handleServiceCommand(command string, args *cliArgs.ParsedArgs) {
 					fmt.Printf("Configuration generated: %s\n", configPath)
 				} else {
 					fmt.Printf("Configuration already present, unchanged: %s\n", configPath)
+				}
+				if args.HttpPortInsteadOf != 0 {
+					fmt.Println(replacedPortNotice(args.HttpPortInsteadOf, args.HttpPort, defaultHTTPBindAddress, configPath))
 				}
 				if args.EnableHttps {
 					fmt.Printf("HTTPS certificates generated in %s\n", filepath.Join(filepath.Dir(configPath), "certs"))
