@@ -564,6 +564,7 @@ func (s *OTLPSyncStrategy) Start(ctx context.Context) error {
 		Dur("timeout", s.cfg.Timeout).
 		Msg("OTLP strategy started")
 
+	agentstate.SetOutputQueueReader(strategyName, s, s.queuePending)
 	s.started = true
 	return nil
 }
@@ -928,6 +929,7 @@ func (s *OTLPSyncStrategy) Shutdown(ctx context.Context) error {
 	}
 	s.shutdown = true
 	s.started = false
+	agentstate.ClearOutputQueueReader(strategyName, s)
 
 	// First of all, before anything slower can spend the stop budget: hand
 	// the log records still held in memory to the disk queue.

@@ -9,6 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"senhub-agent.go/internal/agent/probes/spec"
 	"senhub-agent.go/internal/agent/services/extension"
 	"senhub-agent.go/internal/agent/services/logredact"
 )
@@ -118,7 +119,7 @@ func (t *overlayTarget) Outputs() []extension.OverlayOutput {
 			FileOutputs: files[s.Name].Count,
 		})
 	}
-	return out
+	return t.withReportedParams(out)
 }
 
 func reportedProbes(configPath string) (masked map[string]map[string]any, secretBearing map[string][]string, ok bool) {
@@ -132,17 +133,22 @@ func reportedProbes(configPath string) (masked map[string]map[string]any, secret
 	masked = make(map[string]map[string]any, len(data.Probes))
 	secretBearing = make(map[string][]string, len(data.Probes))
 	for _, p := range data.Probes {
+		probeSpec, _ := spec.For(p.Type)
 		raw := map[string]any(p.Params)
-		masked[p.Name] = maskReported(raw)
-		secretBearing[p.Name] = secretBearingParams(raw)
+		masked[p.Name] = maskReported(probeSpec.Params, raw)
+		secretBearing[p.Name] = secretBearingParams(probeSpec.Params, raw)
 	}
 	return masked, secretBearing, true
 }
 
-func maskReported(params map[string]any) map[string]any {
-	out := make(map[string]any, len(params))
-	for k, v := range params {
-		out[k] = maskReportedValue(k, v)
+func maskReported(params []spec.ParamSpec, raw map[string]any) map[string]any {
+	out := make(map[string]any, len(raw))
+	for k, v := range raw {
+		if p, ok := reportedParam(params, k); ok {
+			out[k] = maskReportedEntry(p, k, v)
+		} else {
+			out[k] = maskReportedValue(k, v)
+		}
 	}
 	return out
 }
@@ -198,15 +204,17 @@ func reportSecretKey(key string) bool {
 }
 
 // secretBearingParams returns the sorted names of the top-level parameters
-// that carry or may carry a secret: a secret-like name with a value, a
-// reference, or a value the log redaction changes.
-func secretBearingParams(raw map[string]any) []string {
+// that carry or may carry a secret: a value the specification marks secret
+// at any depth, a secret-like name with a value, a reference, or a value
+// the log redaction changes.
+func secretBearingParams(params []spec.ParamSpec, raw map[string]any) []string {
 	var out []string
 	for k, v := range raw {
 		if v == nil {
 			continue
 		}
-		if valueHasSecret(k, v) {
+		p, specified := reportedParam(params, k)
+		if valueHasSecret(k, v) || (specified && specHasSecret(p, v)) {
 			out = append(out, k)
 		}
 	}
@@ -429,4 +437,157 @@ func wholeSeconds(v interface{}) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+func maskReportedEntry(p spec.ParamSpec, key string, v any) any {
+	if p.Secret {
+		if v == nil {
+			return nil
+		}
+		if m, ok := v.(map[string]any); ok {
+			out := make(map[string]any, len(m))
+			for name, value := range m {
+				if keptKey(name, p.ReadableKeys) {
+					if reportedScalar(value) {
+						out[name] = maskReportedValue(name, value)
+					} else {
+						out[name] = maskReportedSecret(value)
+					}
+				} else {
+					out[name] = maskReportedSecret(value)
+				}
+			}
+			return out
+		}
+		return maskReportedSecret(v)
+	}
+
+	// A secret-like key keeps its whole value masked, including blocks.
+	if reportSecretKey(key) {
+		return maskReportedValue(key, v)
+	}
+
+	if len(p.Fields) != 0 {
+		switch value := v.(type) {
+		case map[string]any:
+			return maskReported(p.Fields, value)
+		case []any:
+			out := make([]any, len(value))
+			for i, element := range value {
+				if m, ok := element.(map[string]any); ok {
+					out[i] = maskReported(p.Fields, m)
+				} else if declaresSecret(p) {
+					out[i] = maskReportedSecret(element)
+				} else {
+					out[i] = maskReportedValue(key, element)
+				}
+			}
+			return out
+		default:
+			if declaresSecret(p) {
+				return maskReportedSecret(v)
+			}
+			return maskReportedValue(key, v)
+		}
+	}
+
+	return maskReportedValue(key, v)
+}
+
+func maskReportedSecret(v any) any {
+	if v == nil {
+		return nil
+	}
+	if s, ok := v.(string); ok && isAllowedReference(s) {
+		return s
+	}
+	return "***"
+}
+
+func specHasSecret(p spec.ParamSpec, v any) bool {
+	if v == nil {
+		return false
+	}
+
+	if p.Secret {
+		if m, ok := v.(map[string]any); ok {
+			for name, value := range m {
+				if keptKey(name, p.ReadableKeys) {
+					if !reportedScalar(value) {
+						return true
+					}
+				} else if value != nil {
+					return true
+				}
+			}
+			return false
+		}
+		return true
+	}
+
+	mapHasSecret := func(m map[string]any) bool {
+		for key, value := range m {
+			field, ok := reportedParam(p.Fields, key)
+			if ok && specHasSecret(field, value) {
+				return true
+			}
+		}
+		return false
+	}
+
+	switch value := v.(type) {
+	case map[string]any:
+		return mapHasSecret(value)
+	case []any:
+		for _, element := range value {
+			if m, ok := element.(map[string]any); ok {
+				if mapHasSecret(m) {
+					return true
+				}
+			} else if element != nil && declaresSecret(p) {
+				return true
+			}
+		}
+	default:
+		return declaresSecret(p)
+	}
+	return false
+}
+
+func reportedParam(params []spec.ParamSpec, key string) (spec.ParamSpec, bool) {
+	for _, p := range params {
+		if p.Key == key {
+			return p, true
+		}
+		for _, accepted := range p.AlsoAccepts {
+			if accepted == key {
+				return p, true
+			}
+		}
+	}
+	return spec.ParamSpec{}, false
+}
+
+func declaresSecret(p spec.ParamSpec) bool {
+	if p.Secret {
+		return true
+	}
+	for _, field := range p.Fields {
+		if declaresSecret(field) {
+			return true
+		}
+	}
+	return false
+}
+
+func reportedScalar(v any) bool {
+	switch v.(type) {
+	case nil, string, bool,
+		int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64, uintptr,
+		float32, float64:
+		return true
+	default:
+		return false
+	}
 }

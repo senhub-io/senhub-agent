@@ -22,6 +22,7 @@ import (
 	"senhub-agent.go/internal/agent/services/auto_update"
 	"senhub-agent.go/internal/agent/services/common"
 	"senhub-agent.go/internal/agent/services/configuration"
+	"senhub-agent.go/internal/agent/services/data_store/outputspec"
 	"senhub-agent.go/internal/agent/services/exporthook"
 	"senhub-agent.go/internal/agent/services/extension"
 	"senhub-agent.go/internal/agent/services/instanceid"
@@ -338,7 +339,10 @@ func CollectHealth(cfg configuration.ConfigurationData, start time.Time) extensi
 	failures := agentstate.GetStrategyFailures()
 	failing := agentstate.FailingExports()
 	for _, sc := range cfg.StorageConfig {
-		oh := extension.OutputHealth{Name: sc.Name}
+		oh := outputHealthBase(sc)
+		if items, oldest, ok := agentstate.OutputQueue(sc.Name); ok {
+			oh.Queue = &extension.OutputQueue{Items: items, Oldest: oldest}
+		}
 		if f, ok := failures[sc.Name]; ok {
 			oh.FailureReason, oh.FailureDetail = f.Reason, f.Detail
 			health.Healthy = false
@@ -352,7 +356,28 @@ func CollectHealth(cfg configuration.ConfigurationData, start time.Time) extensi
 		oh.LastSent = latestExportSuccess(activities)
 		health.Outputs = append(health.Outputs, oh)
 	}
+	for _, sc := range cfg.DisabledStorage {
+		oh := outputHealthBase(sc)
+		oh.Disabled = true
+		if items, oldest, ok := agentstate.ScanOutputQueue(sc.Name, sc.Params); ok {
+			oh.Queue = &extension.OutputQueue{Items: items, Oldest: oldest}
+		}
+		health.Outputs = append(health.Outputs, oh)
+	}
 	return health
+}
+
+// outputHealthBase names an output by its managed element when it has one,
+// and carries its type.
+func outputHealthBase(sc configuration.StorageConfig) extension.OutputHealth {
+	oh := extension.OutputHealth{Name: sc.Name, Type: sc.Name}
+	if sc.Label != "" {
+		oh.Name = sc.Label
+	}
+	if out, ok := outputspec.For(sc.Name); ok {
+		oh.Singleton = out.Singleton
+	}
+	return oh
 }
 
 func latestExportError(activities map[string]agentstate.ExportActivity) string {
@@ -595,4 +620,20 @@ func (h *host) ElementDirWritable(dir string) error {
 		return errors.New("no configuration")
 	}
 	return configuration.ElementDirWritable(h.deps.Config.GetConfigPath(), dir)
+}
+
+var _ extension.DetachedOutputHost = (*host)(nil)
+
+func (h *host) DetachedOutputRefusal(o extension.ManagedOutput, file string, previous *extension.ManagedOutput) string {
+	if h.deps.Config == nil {
+		return "file"
+	}
+	return configuration.DetachedOutputRefusal(h.deps.Config.GetConfigPath(), file, o, previous)
+}
+
+func (h *host) DetachedOutputSecretParams(file, outputType string) ([]string, error) {
+	if h.deps.Config == nil {
+		return nil, errors.New("no configuration")
+	}
+	return configuration.DetachedOutputSecretParams(h.deps.Config.GetConfigPath(), file, outputType)
 }

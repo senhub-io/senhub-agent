@@ -177,6 +177,28 @@ type DebugWindowHost interface {
 	DebugWindowExcludedModules() []string
 }
 
+// DetachedOutputHost is implemented by a Host that can compare a managed
+// output with the strategies.d file it replaces. It is separate from Host
+// so existing Host implementations keep compiling.
+//
+// DetachedOutputRefusal returns the dotted name of the first protected
+// setting refused, "file" when the output would start without a readable
+// set-aside file vouching for it, or "" when accepted. A protected setting
+// that differs is still refused when o.Enabled is false. The caller skips
+// an identical definition.
+//
+// file is relative to the configuration directory. It names the file before
+// it is set aside, such as "strategies.d/00-http.yaml", or after, such as
+// "strategies.d/00-http.yaml.detached". It is empty when there is no file.
+type DetachedOutputHost interface {
+	DetachedOutputRefusal(o ManagedOutput, file string, previous *ManagedOutput) string
+
+	// DetachedOutputSecretParams names the top-level parameters of file that
+	// hold a secret, never their values. An unreadable or missing file is an
+	// error; file is as in DetachedOutputRefusal.
+	DetachedOutputSecretParams(file, outputType string) ([]string, error)
+}
+
 // ErrUnavailable says the host has no such source, such as a log file.
 var ErrUnavailable = errors.New("not available on this host")
 
@@ -330,6 +352,23 @@ type OutputHealth struct {
 	LastError string
 	// LastSent is when the output last delivered a batch; zero until it has.
 	LastSent time.Time
+	// Type is the output's type; Name is the managed element's name when
+	// it differs. Singleton is the type's specification flag.
+	Type      string
+	Singleton bool
+	// Disabled is true for an output an overlay keeps out of the running
+	// configuration: it is not instantiated and sends nothing.
+	Disabled bool
+	// Queue is what the output keeps in its on-disk queue; nil for an
+	// output that keeps none.
+	Queue *OutputQueue
+}
+
+// OutputQueue is the content of an output's on-disk queue.
+type OutputQueue struct {
+	Items int
+	// Oldest is when the oldest item was queued; zero when Items is 0.
+	Oldest time.Time
 }
 
 // ConfigFile is one loaded configuration file, redacted.

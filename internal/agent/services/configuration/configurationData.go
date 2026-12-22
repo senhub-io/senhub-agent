@@ -25,6 +25,9 @@ type StorageConfigParams = map[string]interface{}
 type StorageConfig struct {
 	Name   string              `json:"name"`
 	Params StorageConfigParams `json:"params"`
+	// Label is the name of the managed element that defines the output,
+	// when it differs from Name; empty for a local output.
+	Label string `json:"-" yaml:"-"`
 }
 
 // ProbeConfigParams holds the free-form parameter map for a single
@@ -137,8 +140,11 @@ type AgentConfig struct {
 type ConfigurationData struct {
 	StorageConfig []StorageConfig `json:"storage"`
 	Probes        []ProbeConfig   `json:"probes"`
-	Agent         AgentConfig     `json:"agent"`
-	Cache         *CacheConfig    `json:"cache,omitempty"`
+	// DisabledStorage are the outputs an overlay keeps out of the running
+	// configuration: they are not instantiated.
+	DisabledStorage []StorageConfig `json:"-"`
+	Agent           AgentConfig     `json:"agent"`
+	Cache           *CacheConfig    `json:"cache,omitempty"`
 }
 
 // validProbeName matches names safe in URLs and file names: letters,
