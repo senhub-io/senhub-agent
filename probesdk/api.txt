@@ -307,12 +307,16 @@ alias ManagedProbe = senhub-agent.go/internal/agent/services/extension.ManagedPr
   field Params map[string]any
   field Type string
 alias OutputHealth = senhub-agent.go/internal/agent/services/extension.OutputHealth
+  field Disabled bool
   field Failing bool
   field FailureDetail string
   field FailureReason string
   field LastError string
   field LastSent time.Time
   field Name string
+  field Queue *senhub-agent.go/internal/agent/services/extension.OutputQueue
+  field Singleton bool
+  field Type string
 alias OverlayOutput = senhub-agent.go/internal/agent/services/extension.OverlayOutput
   field File string
   field Name string
@@ -917,12 +921,19 @@ type senhub-agent.go/internal/agent/services/extension.Identity struct
   field ReleaseRing string
   field Version string
 type senhub-agent.go/internal/agent/services/extension.OutputHealth struct
+  field Disabled bool
   field Failing bool
   field FailureDetail string
   field FailureReason string
   field LastError string
   field LastSent time.Time
   field Name string
+  field Queue *senhub-agent.go/internal/agent/services/extension.OutputQueue
+  field Singleton bool
+  field Type string
+type senhub-agent.go/internal/agent/services/extension.OutputQueue struct
+  field Items int
+  field Oldest time.Time
 type senhub-agent.go/internal/agent/services/extension.OverlayTarget interface
   imethod AddOutput(o senhub-agent.go/internal/agent/services/extension.ManagedOutput) bool
   imethod AddProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
