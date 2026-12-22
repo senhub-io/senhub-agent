@@ -28,7 +28,7 @@ func TestScanQueuedOnDiskCountsAndAges(t *testing.T) {
 
 	persistencePath := t.TempDir()
 	metricDir := filepath.Join(persistencePath, "metricqueue")
-	if err := os.MkdirAll(metricDir, 0o755); err != nil {
+	if err := os.MkdirAll(metricDir, 0o750); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
 
@@ -116,7 +116,7 @@ func TestScanQueuedOnDiskCaches(t *testing.T) {
 
 	persistencePath := t.TempDir()
 	metricDir := filepath.Join(persistencePath, "metricqueue")
-	if err := os.MkdirAll(metricDir, 0o755); err != nil {
+	if err := os.MkdirAll(metricDir, 0o750); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
 

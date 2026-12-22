@@ -180,7 +180,7 @@ func TestOverlayAddOutput(t *testing.T) {
 				Name:    "pushfix",
 				Type:    "pushfix",
 				Enabled: true,
-				Params:  map[string]any{"token": "${env:X}"},
+				Params:  map[string]any{"token": "${env:X}"}, // #nosec G101 - a reference, not a credential
 			},
 			wantStorage: 1,
 		},
