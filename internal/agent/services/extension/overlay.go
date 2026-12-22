@@ -72,7 +72,13 @@ type ManagedOutput struct {
 	Name    string
 	Type    string
 	Enabled bool
-	Params  map[string]any // JSON-decoded; the only reference allowed is an exact "${secret:fleet.<name>}" string, resolved by the agent
+	// Detached reports that the output runs in place of a strategies.d file
+	// the agent set aside. AddOutput does not compare its listening and
+	// file-only parameters again: the extension did it with DetachedOutputHost
+	// before it accepted the definition, so an accepted output does not stop
+	// at a later load.
+	Detached bool
+	Params   map[string]any // JSON-decoded; the only reference allowed is an exact "${secret:fleet.<name>}" string, resolved by the agent
 }
 
 // OverlayProbe is one probe of the local configuration.

@@ -72,6 +72,8 @@ type (
 
 	// DebugWindowHost is the optional Host side of a temporary debug log level.
 	DebugWindowHost = iextension.DebugWindowHost
+	// DetachedOutputHost is the optional Host side for comparing a managed output with the file it replaces.
+	DetachedOutputHost = iextension.DetachedOutputHost
 )
 
 // ProbeTestMaxSample bounds the point sample returned by a probe test.

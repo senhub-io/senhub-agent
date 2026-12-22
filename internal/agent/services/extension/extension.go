@@ -175,6 +175,23 @@ type DebugWindowHost interface {
 	DebugWindowExcludedModules() []string
 }
 
+// DetachedOutputHost is implemented by a Host that can compare a managed
+// output with the strategies.d file it replaces. It is separate from Host
+// so existing Host implementations keep compiling.
+//
+// DetachedOutputRefusal returns the dotted name of the first protected
+// setting refused, "file" when the output would start without a readable
+// set-aside file vouching for it, or "" when accepted. A protected setting
+// that differs is still refused when o.Enabled is false. The caller skips
+// an identical definition.
+//
+// file is relative to the configuration directory. It names the file before
+// it is set aside, such as "strategies.d/00-http.yaml", or after, such as
+// "strategies.d/00-http.yaml.detached". It is empty when there is no file.
+type DetachedOutputHost interface {
+	DetachedOutputRefusal(o ManagedOutput, file string, previous *ManagedOutput) string
+}
+
 // ErrUnavailable says the host has no such source, such as a log file.
 var ErrUnavailable = errors.New("not available on this host")
 

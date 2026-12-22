@@ -160,6 +160,7 @@ func diffOutputPaths(prefix []string, local, managed any, out *[][]string) {
 }
 
 // OutputAdoptionRefusal says why the managed definition o may not replace the local output local (nil when o adds an output no file defines), or "" when it may. Fail closed: a parameter no specification marks AdoptOverridable is protected.
+// Detached outputs have already had their protected settings compared with the file set aside in their place.
 func OutputAdoptionRefusal(local *StorageConfig, o extension.ManagedOutput, configPath string) string {
 	if local != nil && local.Name != o.Type {
 		return AdoptRefusedTypeMismatch
@@ -218,11 +219,23 @@ func OutputAdoptionRefusal(local *StorageConfig, o extension.ManagedOutput, conf
 		diffOutputPaths([]string{key}, localParams[key], o.Params[key], &changed)
 	}
 
-	for _, path := range changed {
-		class := classifyOutputPath(out.Params, path)
-		if class.fileOnly || class.inbound {
-			return AdoptRefusedFileOnly
+	if o.Enabled && (local != nil || !o.Detached) {
+		for _, path := range changed {
+			class := classifyOutputPath(out.Params, path)
+			if class.fileOnly || class.inbound {
+				return AdoptRefusedFileOnly
+			}
 		}
+	} else {
+		// Disabled outputs are not instantiated; detached ones were compared with their set-aside files.
+		retainedPaths := changed[:0]
+		for _, path := range changed {
+			class := classifyOutputPath(out.Params, path)
+			if !class.fileOnly && !class.inbound {
+				retainedPaths = append(retainedPaths, path)
+			}
+		}
+		changed = retainedPaths
 	}
 
 	retained := false

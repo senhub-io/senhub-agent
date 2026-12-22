@@ -210,6 +210,8 @@ alias DetachedFile = senhub-agent.go/internal/agent/services/extension.DetachedF
   field Name string
   field Type string
   field Unreadable bool
+alias DetachedOutputHost = senhub-agent.go/internal/agent/services/extension.DetachedOutputHost
+  imethod DetachedOutputRefusal(o senhub-agent.go/internal/agent/services/extension.ManagedOutput, file string, previous *senhub-agent.go/internal/agent/services/extension.ManagedOutput) string
 const DoctorFail untyped string = "fail"
 alias DoctorInput = senhub-agent.go/internal/agent/services/extension.DoctorInput
   field AgentAnswered bool
@@ -301,6 +303,7 @@ alias LicenseRefusal = senhub-agent.go/internal/agent/services/extension.License
   method (*senhub-agent.go/internal/agent/services/extension.LicenseRefusal) Error() string
   method (*senhub-agent.go/internal/agent/services/extension.LicenseRefusal) Unwrap() error
 alias ManagedOutput = senhub-agent.go/internal/agent/services/extension.ManagedOutput
+  field Detached bool
   field Enabled bool
   field Name string
   field Params map[string]any
@@ -935,6 +938,12 @@ type senhub-agent.go/internal/agent/services/extension.Identity struct
   field ReleaseChannel string
   field ReleaseRing string
   field Version string
+type senhub-agent.go/internal/agent/services/extension.ManagedOutput struct
+  field Detached bool
+  field Enabled bool
+  field Name string
+  field Params map[string]any
+  field Type string
 type senhub-agent.go/internal/agent/services/extension.OutputHealth struct
   field Disabled bool
   field Failing bool

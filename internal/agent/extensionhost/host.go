@@ -614,3 +614,12 @@ func (h *host) ElementDirWritable(dir string) error {
 	}
 	return configuration.ElementDirWritable(h.deps.Config.GetConfigPath(), dir)
 }
+
+var _ extension.DetachedOutputHost = (*host)(nil)
+
+func (h *host) DetachedOutputRefusal(o extension.ManagedOutput, file string, previous *extension.ManagedOutput) string {
+	if h.deps.Config == nil {
+		return "file"
+	}
+	return configuration.DetachedOutputRefusal(h.deps.Config.GetConfigPath(), file, o, previous)
+}

@@ -90,6 +90,11 @@ func (t *overlayTarget) AddOutput(o extension.ManagedOutput) bool {
 	}
 
 	if !o.Enabled {
+		var reference map[string]any
+		if o.Detached {
+			reference = map[string]any(detachedOutputParams(t.configPath, o.Type))
+		}
+		sc.Params = StorageConfigParams(verifiedOutputParams(o.Type, reference, params))
 		previousLen := len(t.cfg.DisabledOutputs)
 		t.cfg.DisabledOutputs = append(t.cfg.DisabledOutputs, sc)
 		t.undo = append(t.undo, func() {
@@ -145,6 +150,7 @@ func (t *overlayTarget) AdoptOutput(o extension.ManagedOutput) bool {
 		storage = append(storage, prevStorage[:i]...)
 		storage = append(storage, prevStorage[i+1:]...)
 		t.cfg.Storage = storage
+		adopted.Params = StorageConfigParams(verifiedOutputParams(local.Name, map[string]any(local.Params), map[string]any(merged)))
 		t.cfg.DisabledOutputs = append(append([]StorageConfig(nil), prevDisabled...), adopted)
 		return true
 	}
