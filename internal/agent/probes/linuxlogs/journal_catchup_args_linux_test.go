@@ -42,6 +42,7 @@ func TestCatchUpLogsItsArgsAtDebug(t *testing.T) {
 	cursors := newCursorStore(t.TempDir(), "linux-logs-test")
 	var emitted atomic.Uint64
 	catchUpFromCursor(
+		make(chan struct{}),
 		LinuxLogsProbeConfig{Priority: 7},
 		log,
 		"linux-logs-test",
