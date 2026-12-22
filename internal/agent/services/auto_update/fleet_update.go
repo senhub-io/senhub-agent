@@ -43,8 +43,13 @@ func (a *autoUpdate) goosName() string {
 // force: a server directive replaces both, the local file gives them
 // otherwise.
 func (a *autoUpdate) effectiveSettings() (enabled bool, version string) {
+	return a.settingsUnder(CurrentDirective())
+}
+
+// settingsUnder is what effectiveSettings gives while d is in force.
+func (a *autoUpdate) settingsUnder(d *Directive) (enabled bool, version string) {
 	cfg := a.configSource.GetConfiguration().Agent
-	if d := CurrentDirective(); d != nil {
+	if d != nil {
 		version = d.TargetVersion
 		if version == "" {
 			version = "latest"
@@ -105,6 +110,9 @@ func (a *autoUpdate) updateForDirective(d Directive, registryUrl string) (bool, 
 
 	list, err := a.admissibleVersions(registry, target)
 	if err != nil {
+		if errors.Is(err, errSettingChanged) {
+			return false, err
+		}
 		return refuse(StateFailed, target, ReasonSignature, err)
 	}
 
@@ -197,7 +205,7 @@ func (a *autoUpdate) updateForDirective(d Directive, registryUrl string) (bool, 
 			return false, fail(ReasonInstall, err)
 		}
 		if err := a.msiInstaller()(msiURL, target); err != nil {
-			setStatus(Status{State: StateFailed, Target: target, Reason: failureReason(err)})
+			reportFailure(target, err)
 			return false, err
 		}
 		setStatus(Status{State: StateInstalling, Target: target})
@@ -205,8 +213,12 @@ func (a *autoUpdate) updateForDirective(d Directive, registryUrl string) (bool, 
 	case a.goosName() == "linux" && privileged != nil:
 		setStatus(Status{State: StateInstalling, Target: target})
 		requestedAt := time.Now()
-		if err := privileged.Request(target); err != nil {
-			setStatus(Status{State: StateFailed, Target: target, Reason: ReasonInstall})
+		err := a.settingChanged()
+		if err == nil {
+			err = privileged.Request(target)
+		}
+		if err != nil {
+			reportFailure(target, err)
 			return false, fail(ReasonInstall, err)
 		}
 		a.watchRootResult(target, requestedAt)
@@ -219,7 +231,7 @@ func (a *autoUpdate) updateForDirective(d Directive, registryUrl string) (bool, 
 		return false, fail(ReasonInstall, err)
 	}
 	if err := a.doUpdate(binaryURL, target); err != nil {
-		setStatus(Status{State: StateFailed, Target: target, Reason: failureReason(err)})
+		reportFailure(target, err)
 		return false, err
 	}
 	return true, nil
@@ -252,9 +264,10 @@ func (a *autoUpdate) consumeRetry(stateDir string, d Directive, target string) b
 	path := filepath.Join(stateDir, retryConsumedFileName)
 	fs := osRollbackFS{}
 	want := retryConsumed{Revision: d.Revision, Version: canonicalVersion(target)}
-	if data, err := fs.ReadFile(path); err == nil {
+	previous, readErr := fs.ReadFile(path)
+	if readErr == nil {
 		var prev retryConsumed
-		if json.Unmarshal(data, &prev) == nil && prev == want {
+		if json.Unmarshal(previous, &prev) == nil && prev == want {
 			a.logger.Info().Uint64("revision", d.Revision).Str("target", target).
 				Msg("Retry already used for this revision; the rolled-back version stays refused")
 			return false
@@ -268,6 +281,19 @@ func (a *autoUpdate) consumeRetry(stateDir string, d Directive, target string) b
 		// Without the record a restart would retry again: refuse instead.
 		a.logger.Warn().Err(err).Str("path", path).Msg("Could not record the use of retry; not retrying")
 		return false
+	}
+	if a.scope != nil {
+		a.scope.undoRetry = func() {
+			var err error
+			if readErr != nil {
+				err = fs.Remove(path)
+			} else {
+				err = fs.WriteFileAtomic(path, previous)
+			}
+			if err != nil {
+				a.logger.Warn().Err(err).Str("path", path).Msg("Could not undo the use of retry")
+			}
+		}
 	}
 	return true
 }
@@ -304,6 +330,9 @@ func (a *autoUpdate) admissibleVersions(registry, target string) ([]VersionMetad
 	}
 	beta, err := a.fetchSignedList(registry, VERSION_METADATA_LIST_BETA_PATH)
 	if err != nil {
+		if errors.Is(err, errSettingChanged) {
+			return nil, err
+		}
 		a.logger.Warn().Err(err).Msg("Beta list not usable; resolving the latest version on the stable channel only")
 		return DedupeVersions(stable), nil
 	}
@@ -337,6 +366,9 @@ func (a *autoUpdate) fetchSignedList(registry, path string) ([]VersionMetadata, 
 		list, err := a.fetchSignedListOnce(registry, path)
 		if err == nil {
 			return list, nil
+		}
+		if errors.Is(err, errSettingChanged) {
+			return nil, err
 		}
 		lastErr = err
 	}
@@ -377,7 +409,7 @@ func (a *autoUpdate) fetchSignedListOnce(registry, path string) ([]VersionMetada
 // getBounded reads a response of at most limit bytes and returns it with its
 // manifest sequence header.
 func (a *autoUpdate) getBounded(u string, limit int) ([]byte, string, error) {
-	resp, err := getVersionList(a.httpClient, u)
+	resp, err := getVersionList(a.registryClient(), u)
 	if err != nil {
 		return nil, "", fmt.Errorf("fetching %s: %w", u, err)
 	}
