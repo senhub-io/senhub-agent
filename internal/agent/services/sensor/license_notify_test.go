@@ -127,11 +127,18 @@ func TestLicenceChangeIsAnnouncedOnceInForce(t *testing.T) {
 				},
 			}
 
-			s.SyncConfiguration()
+			sync := func() {
+				t.Helper()
+				if err := s.SyncConfiguration(); err != nil {
+					t.Errorf("SyncConfiguration: %v", err)
+				}
+			}
+
+			sync()
 
 			announcements := make(chan announcement, 10)
 			license.OnChange(func() {
-				s.SyncConfiguration()
+				sync()
 				inForce, _ := license.Current()
 				announcements <- announcement{
 					state:      inForce.State,
@@ -141,7 +148,7 @@ func TestLicenceChangeIsAnnouncedOnceInForce(t *testing.T) {
 
 			if tc.change != nil {
 				tc.change(changes)
-				s.SyncConfiguration()
+				sync()
 			}
 
 			var got announcement
