@@ -44,7 +44,10 @@ type ParamSpec struct {
 	// ReadableKeys lists, for a secret mapping, the entries whose value
 	// is not a credential (a tenant header): configuration views and logs
 	// show them, and mask every other entry. Names compare without case.
-	ReadableKeys []string    `json:"readable_keys,omitempty"`
+	ReadableKeys []string `json:"readable_keys,omitempty"`
+	// SecretValues marks a secret mapping whose entries are each sealed on their
+	// own, except the readable keys.
+	SecretValues bool        `json:"secret_values,omitempty"`
 	Description  string      `json:"description,omitempty"`
 	Enum         []string    `json:"enum,omitempty"`
 	Group        string      `json:"group,omitempty"`

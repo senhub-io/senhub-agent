@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -1521,6 +1522,29 @@ func readStringKeyedMap(raw interface{}) map[string]interface{} {
 		return out
 	}
 	return nil
+}
+
+func ignoredHeaders(params configuration.StorageConfigParams) []string {
+	root := readStringKeyedMap(map[string]interface{}(params))
+	var paths []string
+
+	addNonStrings := func(prefix string, raw interface{}) {
+		for key, value := range readStringKeyedMap(raw) {
+			if _, ok := value.(string); !ok {
+				paths = append(paths, prefix+"."+key)
+			}
+		}
+	}
+
+	addNonStrings("headers", root["headers"])
+	signals := readStringKeyedMap(root["signals"])
+	for _, name := range []string{"metrics", "logs", "traces"} {
+		signal := readStringKeyedMap(signals[name])
+		addNonStrings("signals."+name+".headers", signal["headers"])
+	}
+
+	sort.Strings(paths)
+	return paths
 }
 
 // readStringMap converts a map[string|interface{}]interface{} into a

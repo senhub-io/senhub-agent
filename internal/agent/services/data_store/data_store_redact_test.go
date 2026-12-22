@@ -7,7 +7,9 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"senhub-agent.go/internal/agent/probes/spec"
 	"senhub-agent.go/internal/agent/services/configuration"
+	"senhub-agent.go/internal/agent/services/data_store/outputspec"
 	"senhub-agent.go/internal/agent/services/logger"
 )
 
@@ -54,5 +56,64 @@ func TestRetrieveOrCreate_RedactsParamsInLog(t *testing.T) {
 	}
 	if !strings.Contains(out, "***") {
 		t.Errorf("retrieveOrCreate log should contain masked marker ***; got:\n%s", out)
+	}
+}
+
+func TestBuildStrategy_MasksDeclaredSecretsInLog(t *testing.T) {
+	outputspec.Register(outputspec.Output{
+		Type:        "maskfix",
+		DisplayName: "Mask Fix",
+		Mode:        outputspec.ModePush,
+		Summary:     "Mask fix test output",
+		DocsPath:    "docs/x.md",
+		Params: []spec.ParamSpec{
+			{
+				Key:  "signals",
+				Kind: spec.KindBlock,
+				Fields: []spec.ParamSpec{
+					{
+						Key:  "logs",
+						Kind: spec.KindBlock,
+						Fields: []spec.ParamSpec{
+							{
+								Key:          "headers",
+								Kind:         spec.KindMap,
+								Secret:       true,
+								SecretValues: true,
+								ReadableKeys: []string{"X-Scope-OrgID"},
+							},
+						},
+					},
+				},
+			},
+		},
+	})
+
+	var buf bytes.Buffer
+	zl := zerolog.New(&buf)
+	base := (*logger.Logger)(&zl)
+	ds := NewDataStore(&MockAgentConfig{authKey: "test-key"}, &MockConfigProvider{}, base).(*dataStore)
+
+	vendorText := strings.Repeat("v", 20)
+	ds.buildStrategy(configuration.StorageConfig{
+		Name: "maskfix",
+		Params: map[string]any{
+			"signals": map[string]any{
+				"logs": map[string]any{
+					"headers": map[string]any{
+						"X-Vendor":      vendorText,
+						"X-Scope-OrgID": "tenant-a",
+					},
+				},
+			},
+		},
+	})
+
+	logText := buf.String()
+	if !strings.Contains(logText, "tenant-a") {
+		t.Fatal("expected readable header value in strategy log")
+	}
+	if strings.Contains(logText, vendorText) {
+		t.Fatal("expected declared secret header value to be masked in strategy log")
 	}
 }

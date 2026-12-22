@@ -58,7 +58,7 @@ func newGRPCSpanForwarder(cfg Config, reporter *partialSuccessReporter) (*grpcSp
 	}
 	// grpc.NewClient is lazy — no socket opens until the first Export,
 	// matching the SDK exporters' construction contract.
-	conn, err := grpc.NewClient(rt.endpoint, dialOpts...)
+	conn, err := grpc.NewClient(grpcEndpoint(rt.endpoint), dialOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("traces relay gRPC client for %s: %w", rt.endpoint, err)
 	}

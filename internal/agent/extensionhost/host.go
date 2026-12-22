@@ -631,6 +631,13 @@ func (h *host) DetachedOutputRefusal(o extension.ManagedOutput, file string, pre
 	return configuration.DetachedOutputRefusal(h.deps.Config.GetConfigPath(), file, o, previous)
 }
 
+func (h *host) AdoptedOutputRefusal(o extension.ManagedOutput) string {
+	if h.deps.Config == nil {
+		return "param_file_only"
+	}
+	return configuration.AdoptedOutputRefusal(h.deps.Config.GetConfigPath(), o)
+}
+
 func (h *host) DetachedOutputSecretParams(file, outputType string) ([]string, error) {
 	if h.deps.Config == nil {
 		return nil, errors.New("no configuration")

@@ -204,7 +204,7 @@ func testMetricExporter(ctx context.Context, cfg Config, rt resolvedTransport, d
 		return nil, err
 	}
 	opts := []otlpmetricgrpc.Option{
-		otlpmetricgrpc.WithEndpoint(rt.endpoint),
+		otlpmetricgrpc.WithEndpoint(grpcEndpoint(rt.endpoint)),
 		otlpmetricgrpc.WithTimeout(cfg.Timeout),
 		otlpmetricgrpc.WithRetry(otlpmetricgrpc.RetryConfig{Enabled: false}),
 		otlpmetricgrpc.WithDialOption(grpc.WithContextDialer(func(ctx context.Context, addr string) (net.Conn, error) {

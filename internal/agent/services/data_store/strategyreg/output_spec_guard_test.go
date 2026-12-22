@@ -89,3 +89,50 @@ func TestNoSchemaDefaultTurnsOnAnOptIn(t *testing.T) {
 	}
 	walk("", out.Params)
 }
+
+func TestSecretMapsOfOutputsAreSealedPerEntry(t *testing.T) {
+	var otlpPaths []string
+
+	for _, o := range outputspec.Registered() {
+		var walk func([]spec.ParamSpec, string)
+		walk = func(params []spec.ParamSpec, prefix string) {
+			for _, p := range params {
+				path := p.Key
+				if prefix != "" {
+					path = prefix + "." + p.Key
+				}
+
+				if p.Kind == spec.KindMap && p.Secret {
+					if !p.SecretValues {
+						t.Errorf("%s: secret map %q must have SecretValues", o.Type, path)
+					}
+					if o.Type == "otlp" {
+						otlpPaths = append(otlpPaths, path)
+					}
+				}
+
+				walk(p.Fields, path)
+			}
+		}
+		walk(o.Params, "")
+	}
+
+	sortStrings(otlpPaths)
+	want := []string{
+		"headers",
+		"signals.logs.headers",
+		"signals.metrics.headers",
+		"signals.traces.headers",
+	}
+	if strings.Join(otlpPaths, ",") != strings.Join(want, ",") {
+		t.Fatalf("otlp secret map paths = %q, want %q", otlpPaths, want)
+	}
+}
+
+func sortStrings(values []string) {
+	for i := 1; i < len(values); i++ {
+		for j := i; j > 0 && values[j] < values[j-1]; j-- {
+			values[j], values[j-1] = values[j-1], values[j]
+		}
+	}
+}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"strconv"
 	"strings"
 )
 
@@ -57,33 +56,59 @@ func splitEndpointScheme(raw string) (hostPort string, tls *bool, err error) {
 	return u.Host, &tlsVal, nil
 }
 
-// checkHostPort refuses an endpoint a URL parser and a dialer could read as
-// two different hosts: a user part, a path or query character, a space, or
-// a port that is not a number from 1 to 65535. A bare host is accepted. The
-// errors never quote the value: it may carry a credential.
+// checkHostPort refuses credentials, which belong in headers, and percent escapes,
+// because gRPC decodes them and may dial a different host than written.
+// IPv6 zones and Unix socket paths may legitimately contain "%" or "@".
+// Errors never quote the endpoint because it may carry a credential.
 func checkHostPort(hostPort string) error {
+	if lower := strings.ToLower(hostPort); strings.HasPrefix(lower, "unix:") ||
+		strings.HasPrefix(lower, "unix-abstract:") {
+		return nil
+	}
 	if strings.Contains(hostPort, "@") {
 		return errors.New("credentials do not belong in the endpoint; use headers")
 	}
-	if strings.ContainsAny(hostPort, "/?#\\ \t") {
-		return errors.New("endpoint must be host:port")
-	}
-	if strings.IndexFunc(hostPort, func(r rune) bool {
-		return r == '%' || r < 0x21 || r == 0x7f
-	}) >= 0 {
-		return errors.New("endpoint must be host:port")
-	}
-	if !strings.Contains(hostPort, ":") {
+	if !strings.Contains(hostPort, "%") || zoneIndex(hostPort) >= 0 {
 		return nil
 	}
-	host, port, err := net.SplitHostPort(hostPort)
-	if err != nil || host == "" {
-		return errors.New("endpoint must be host:port")
+	return errors.New("endpoint must be host:port; percent escapes are not allowed")
+}
+
+// zoneIndex returns the index of the "%" that opens the zone of a bracketed
+// IPv6 address, or -1 if hostPort does not contain a valid zone.
+func zoneIndex(hostPort string) int {
+	if !strings.HasPrefix(hostPort, "[") {
+		return -1
 	}
-	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
-		return errors.New("endpoint needs a port from 1 to 65535")
+	percent := strings.IndexByte(hostPort, '%')
+	if percent <= 1 || net.ParseIP(hostPort[1:percent]) == nil {
+		return -1
 	}
-	return nil
+	closeBracket := strings.IndexByte(hostPort[percent+1:], ']')
+	if closeBracket <= 0 {
+		return -1
+	}
+	closeBracket += percent + 1
+	if strings.Contains(hostPort[closeBracket+1:], "%") {
+		return -1
+	}
+	return percent
+}
+
+// grpcEndpoint escapes the percent that opens an IPv6 zone because gRPC decodes
+// percent escapes in its target; an unescaped zone such as "%eth0" or "%31"
+// would otherwise fail or name another address.
+func grpcEndpoint(hostPort string) string {
+	percent := zoneIndex(hostPort)
+	if percent < 0 {
+		return hostPort
+	}
+	closeBracket := strings.IndexByte(hostPort[percent+1:], ']') + percent + 1
+	zone := hostPort[percent+1 : closeBracket]
+	if len(zone) > 2 && strings.HasPrefix(zone, "25") {
+		return hostPort
+	}
+	return hostPort[:percent] + "%25" + hostPort[percent+1:]
 }
 
 // fallbackEndpointScheme remembers a fallback endpoint's original value and
