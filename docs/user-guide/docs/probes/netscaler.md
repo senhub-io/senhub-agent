@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/netscaler.svg" alt="" class="probe-page-logo probe-page-logo-mdi">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Enterprise**: requires an Enterprise license.
 
 # Overview
 
@@ -517,12 +517,11 @@ configuration error.
 
 ## License Requirements
 
-The NetScaler probe requires a **Pro** or **Enterprise** license.
+The NetScaler probe requires an **Enterprise** license.
 
 | Tier | NetScaler Probe |
 |------|----------------|
-| Free | Not available |
-| Pro | Included |
+| Core | Not available |
 | Enterprise | Included |
 
 Contact support@senhub.io for license information.

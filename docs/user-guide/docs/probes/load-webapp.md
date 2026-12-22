@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/load-webapp.svg" alt="" class="probe-page-logo probe-page-logo-mdi">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Enterprise**: requires an Enterprise license.
 
 # Load WebApp Probe
 

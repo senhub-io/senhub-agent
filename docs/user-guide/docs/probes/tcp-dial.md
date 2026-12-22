@@ -2,7 +2,7 @@
 
 # tcp_dial — TCP connect latency
 
-Free tier. Measures the time for a raw TCP `connect()` to complete
+Core offer. Measures the time for a raw TCP `connect()` to complete
 against `host:port` targets. For a load-balancer VIP, a Citrix broker,
 a domain controller or a fileserver, a measured dial is faster and more
 dependable than an HTTP round trip.

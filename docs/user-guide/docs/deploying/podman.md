@@ -107,11 +107,11 @@ sudo podman image inspect ghcr.io/senhub-io/senhub-agent:0.7.3 --format '{{.Dige
 Image=ghcr.io/senhub-io/senhub-agent@sha256:<digest>
 ```
 
-The `-oss` image carries only the free probes.
+The `-oss` image carries only the Core probes.
 
 ## Licence
 
-The free tier needs none. For the paid probes, create a Podman secret and
+The Core offer needs none. For the paid probes, create a Podman secret and
 uncomment the two lines the unit ships for it:
 
 ```bash

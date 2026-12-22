@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/citrix.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Enterprise**: requires an Enterprise license.
 
 # Overview
 
@@ -504,12 +504,11 @@ senhub-agent run --filter probe.citrix
 
 ## License Requirements
 
-The Citrix probe requires a **Pro** or **Enterprise** license.
+The Citrix probe requires an **Enterprise** license.
 
 | Tier | Citrix Probe |
 |------|-------------|
-| Free | Not available |
-| Pro | Included |
+| Core | Not available |
 | Enterprise | Included |
 
 Contact support@senhub.io for license information.

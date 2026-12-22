@@ -350,8 +350,8 @@ sudo /usr/local/bin/senhub-agent debug-modules-list
 ```
 
 Use that rather than a list written here: the probe entries are read from
-the registry, so they follow the build you are running, and a Pro binary
-shows the types a Free one does not.
+the registry, so they follow the build you are running, and an Enterprise binary
+shows the types a Core one does not.
 
 A filter matches by prefix, so `probe` selects every probe and
 `probe.postgresql` selects one. The agent's own modules are `sensor`
@@ -464,7 +464,7 @@ curl -X POST http://localhost:8080/api/{admin-key}/debug/logs \
 
 **Possible causes and solutions:**
 
-- **No license activated**: Check with `sudo /usr/local/bin/senhub-agent license show`. Without a license the agent runs every Free-tier probe — the whole universal collection tier (OS/host, logs, network checks, application, database and broker probes); only the Pro probes need a license. Each page of the [probe catalog](probes/index.md) shows the tier badge.
+- **No license activated**: Check with `sudo /usr/local/bin/senhub-agent license show`. Without a license the agent runs every Core probe — the whole universal collection (OS/host, logs, network checks, application, database and broker probes); only the Enterprise probes need a license. Each page of the [probe catalog](probes/index.md) shows the tier badge.
 - **License expired**: Check the expiration date. There is a 7-day grace period after expiration. Contact support for renewal.
 - **Probe not in license tier**: Verify the probe type is included in your tier. See the License Tiers table in the [Configuration section](configuration.md).
 

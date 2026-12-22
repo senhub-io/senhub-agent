@@ -1,6 +1,6 @@
 <img src="../../assets/probe-logos/wifi-signal-strength.svg" alt="" class="probe-page-logo probe-page-logo-mdi">
 
-**License**: Free
+**License**: Core
 
 # WiFi Signal Strength Probe
 

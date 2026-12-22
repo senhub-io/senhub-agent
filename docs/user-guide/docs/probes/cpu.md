@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/cpu.svg" alt="" class="probe-page-logo probe-page-logo-mdi">
 
 !!! info
-    **License: Free** - No license required. Available in all tiers.
+    **License: Core** - No license required. Available in all tiers.
 
 # CPU Probe
 

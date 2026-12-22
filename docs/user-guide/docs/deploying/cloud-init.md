@@ -156,7 +156,7 @@ release tag. The example uses the `stable` channel; set
 
 ## Licence
 
-The free tier needs none: delete the `license.jwt` entry of `write_files`.
+The Core offer needs none: delete the `license.jwt` entry of `write_files`.
 For a licence, the token is a secret and **user-data is not a safe place for
 it** on most clouds: it is shown in the console of the provider and readable
 from the instance metadata service by any process on the machine. Two

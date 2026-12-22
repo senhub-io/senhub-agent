@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/redfish.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro** - Requires a Pro or Enterprise license.
+    **License: Enterprise**: requires an Enterprise license.
 
 # Overview
 
@@ -494,12 +494,11 @@ senhub-agent run --filter probe.redfish
 
 ## License Requirements
 
-The Redfish probe requires a **Pro** or **Enterprise** license.
+The Redfish probe requires an **Enterprise** license.
 
 | Tier | Redfish Probe |
 |------|--------------|
-| Free | Not available |
-| Pro | Included |
+| Core | Not available |
 | Enterprise | Included |
 
 ## Metric reference

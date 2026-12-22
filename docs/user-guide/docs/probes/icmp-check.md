@@ -2,7 +2,7 @@
 
 # icmp_check — multi-target ping
 
-Free tier. Pings a list of targets every cycle and reports reachability,
+Core offer. Pings a list of targets every cycle and reports reachability,
 packet loss and round-trip-time statistics per target. This is the
 agent's equivalent of the classic PRTG ping sensor, multi-target in a
 single probe instance.
