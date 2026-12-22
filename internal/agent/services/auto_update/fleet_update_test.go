@@ -20,6 +20,7 @@ import (
 	"aead.dev/minisign"
 
 	"senhub-agent.go/internal/agent/cliArgs"
+	"senhub-agent.go/internal/agent/lifecycle"
 	"senhub-agent.go/internal/agent/services/agentstate"
 	"senhub-agent.go/internal/agent/services/configuration"
 )
@@ -1140,5 +1141,80 @@ func TestStart_ADirectiveSetBeforeStartRulesTheFirstCheck(t *testing.T) {
 				t.Errorf("registry called = %v, want %v (calls = %d)", got, tt.wantCalls, calls.Load())
 			}
 		})
+	}
+}
+
+// slowStopService is a service whose shutdown blocks for a configured duration.
+type slowStopService struct {
+	wait time.Duration
+}
+
+func (s *slowStopService) GetName() string {
+	return "slow"
+}
+
+func (s *slowStopService) Start(context.Context) error {
+	return nil
+}
+
+func (s *slowStopService) StopBudget() time.Duration {
+	return s.wait + time.Second
+}
+
+func (s *slowStopService) Shutdown(ctx context.Context) error {
+	timer := time.NewTimer(s.wait)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	return nil
+}
+
+// TestALongStopNeverLetsAHeldUpdaterLookForAVersion verifies that configuration
+// changes cannot trigger registry lookups after the updater has stopped.
+func TestALongStopNeverLetsAHeldUpdaterLookForAVersion(t *testing.T) {
+	cleanUpdateState(t)
+	srv, calls := newCountingRegistry(t)
+	cfg := newMockConfiguration("", `{"agent":{"version":"latest","registry_url":"`+srv.URL+`","update_enabled":true}}`)
+	a := newTestAutoUpdate(cfg, srv.Client())
+	a.stateDir = t.TempDir()
+	SetDirective(&Directive{Auto: false})
+
+	supervisor := lifecycle.NewSupervisor(a.logger.Logger)
+	if errs := supervisor.Start(context.Background(), &slowStopService{wait: 3 * time.Second}, a); len(errs) != 0 {
+		t.Fatalf("Start() returned errors: %v", errs)
+	}
+
+	done := make(chan struct{})
+	shutdownErrs := make(chan []error, 1)
+	go func() {
+		shutdownErrs <- supervisor.Shutdown(context.Background())
+		close(done)
+	}()
+
+	rounds := 0
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+
+loop:
+	for {
+		select {
+		case <-done:
+			break loop
+		case <-ticker.C:
+			a.onConfigChange("test")
+			rounds++
+		}
+	}
+
+	if errs := <-shutdownErrs; len(errs) != 0 {
+		t.Errorf("Shutdown() returned errors: %v", errs)
+	}
+	if got := calls.Load(); got != 0 {
+		t.Errorf("registry calls = %d, want 0", got)
+	}
+	if rounds < 50 {
+		t.Errorf("configuration-change rounds = %d, want at least 50", rounds)
 	}
 }
