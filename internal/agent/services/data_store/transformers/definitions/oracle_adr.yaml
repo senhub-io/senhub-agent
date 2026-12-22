@@ -42,12 +42,12 @@ metrics:
       oracle.error.code: oracle.error.code
 
   - name: "senhub.oracle.listener.connections"
-    channel: "oracle_listener_connections_{oracle.adr.home}_{oracle.service.name}_{client.address}_{oracle.client.program}_{oracle.listener.result}"
-    display_name: "Oracle Listener Connections {oracle.adr.home} {oracle.service.name} {client.address} {oracle.client.program} {oracle.listener.result}"
+    channel: "oracle_listener_connections_{oracle.adr.home}_{oracle.service.name}_{client.address}_{oracle.listener.result}"
+    display_name: "Oracle Listener Connections {oracle.adr.home} {oracle.service.name} {client.address} {oracle.listener.result}"
     unit: "#"
     category: "status"
-    multi_instance_labels: ["oracle.adr.home", "oracle.service.name", "client.address", "oracle.client.program", "oracle.listener.result"]
-    description: "Cumulative count of listener connections by home, service, client address, client program and result"
+    multi_instance_labels: ["oracle.adr.home", "oracle.service.name", "client.address", "oracle.listener.result"]
+    description: "Cumulative count of listener connections by home, service, client address and result"
     otel:
       name: senhub.oracle.listener.connections
       unit: "{connection}"
@@ -56,7 +56,6 @@ metrics:
       oracle.adr.home: oracle.adr.home
       oracle.service.name: oracle.service.name
       client.address: client.address
-      oracle.client.program: oracle.client.program
       oracle.listener.result: oracle.listener.result
 
   - name: "senhub.oracle.adr.read"

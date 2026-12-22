@@ -2181,7 +2181,7 @@ The `oracle_adr` probe reads database, ASM and listener diagnostic logs on the d
 |---|---|---|---|
 | `senhub.oracle.adr.records` | Counter / `{record}` | `oracle.adr.source`, `oracle.adr.home`, `oracle.adr.severity` | OTLP log records emitted; source is `alert`, `asm`, `listener` or `audit` |
 | `senhub.oracle.adr.errors` | Counter / `{error}` | `oracle.adr.source`, `oracle.adr.home`, `oracle.error.code` | ORA or TNS code; at most 200 distinct codes, then `other` |
-| `senhub.oracle.listener.connections` | Counter / `{connection}` | `oracle.adr.home`, `oracle.service.name`, `client.address`, `oracle.client.program`, `oracle.listener.result` | Result is `success` or `failure`; combinations beyond `listener_max_clients` per home use `other` |
+| `senhub.oracle.listener.connections` | Counter / `{connection}` | `oracle.adr.home`, `oracle.service.name`, `client.address`, `oracle.listener.result` | Result is `success` or `failure`; combinations beyond `listener_max_clients` per home use `other`; address and service are `unknown` when the entry could not be read |
 | `senhub.oracle.adr.read` | Counter / `By` | `log.file.path` | Bytes read from the followed file |
 | `senhub.oracle.adr.rotations` | Counter / `{rotation}` | `log.file.path` | Rotations detected for the followed file |
 | `senhub.oracle.adr.truncations` | Counter / `{truncation}` | `log.file.path` | Truncations detected for the followed file |
@@ -2220,9 +2220,6 @@ The `oracle_adr` probe reads database, ASM and listener diagnostic logs on the d
 | `oracle.listener.command` | string | Listener record | Listener command associated with the connection or request |
 | `oracle.service.name` | string | Listener record | Service named by the listener record |
 | `client.address` | string | Listener record | Client address |
-| `oracle.client.program` | string | Listener record | Client program |
-| `oracle.client.host` | string | Listener record | Client host |
-| `oracle.client.user` | string | Listener record | Client user |
 | `oracle.listener.rc` | int | Listener record | Listener return code |
 | `oracle.audit.action` | string | Audit record | Audited action |
 | `oracle.audit.sql_text_omitted` | string | Audit record | Set to `"true"` when `audit_sql_text` is set but the statement holds a credential keyword, and only the verb is exported |
@@ -2236,7 +2233,7 @@ The `oracle_adr` probe reads database, ASM and listener diagnostic logs on the d
 | `oracle.audit.dbid` | string | Audit record | Database identifier written in the audit record |
 | `oracle.audit.session_id` | string | Audit record | Session identifier written in the audit record |
 
-Alert, ASM and listener record bodies contain only lines that strictly match a known diagnostic form at column 0. The permitted forms are `ORA-` and `TNS-` messages, which are dropped when they contain a credential keyword, `Errors in file <trace>.trc`, `Incident details in: <dir>`, ADR timestamp lines, and fixed informational lines. The fixed informational lines are `Thread N advanced to log sequence`, `Current log#`, `cannot allocate new log`, `Checkpoint not complete`, log switch checkpoint lines, `Starting ORACLE instance (normal)`, `Shutting down instance (immediate)`, `Instance shutdown complete`, `Archived Log entry ...` and `Deleted Oracle managed file`. Every other line, including SQL statements, is dropped. No SQL statement text is ever published in alert, ASM or listener bodies. When lines are dropped, the body ends with `[n lines omitted]` and the record carries `oracle.content_omitted=true`. ORA codes, the incident id and the trace file are extracted from the kept lines. Listener connection fields, namely service, client address, program, user and return code, are still extracted from the connection line as attributes.
+Alert, ASM and listener record bodies contain only lines that strictly match a known diagnostic form at column 0. The permitted forms are `ORA-` and `TNS-` messages, which are dropped when they contain a credential keyword, `Errors in file <trace>.trc`, `Incident details in: <dir>`, ADR timestamp lines, and fixed informational lines. The fixed informational lines are `Thread N advanced to log sequence`, `Current log#`, `cannot allocate new log`, `Checkpoint not complete`, log switch checkpoint lines, `Starting ORACLE instance (normal)`, `Shutting down instance (immediate)`, `Instance shutdown complete`, `Archived Log entry ...` and `Deleted Oracle managed file`. Every other line, including SQL statements, is dropped. No SQL statement text is ever published in alert, ASM or listener bodies. When lines are dropped, the body ends with `[n lines omitted]` and the record carries `oracle.content_omitted=true`. ORA codes, the incident id and the trace file are extracted from the kept lines. The service, client address, command and return code are read by position from the fields the listener writes; nothing is taken from the client connect data; a text listener line without its own timestamp, or following an incomplete entry, is published with its content omitted and only counts in senhub.oracle.adr.records.
 
 Credential keywords are case insensitive substrings of the raw text: `IDENTIFIED`, `PASSWORD`, `PWD`, `SECRET`, `KEYSTORE`, `WALLET`, `REPLACE`, `USING`, `BY VALUES` and `CREDENTIAL`. No masking is done anywhere. Text that holds one is omitted.
 

@@ -222,7 +222,7 @@ var DiscriminantTagsRegistry = map[string][]string{
 	},
 	"oracle_adr": {
 		"log.file.path", "oracle.adr.source", "oracle.adr.home", "oracle.adr.severity",
-		"oracle.error.code", "oracle.service.name", "client.address", "oracle.client.program",
+		"oracle.error.code", "oracle.service.name", "client.address",
 		"oracle.listener.result", "oracle.audit.dest", "oracle.audit.anomaly",
 	},
 	"vsphere_ha": {

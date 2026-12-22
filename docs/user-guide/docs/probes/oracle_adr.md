@@ -82,7 +82,7 @@ The read position is stored in `bookmark_path`. By default, the bookmark is `<pr
 
 An ADR rotation, where `log.xml` is renamed to `log_N.xml`, is detected using the file inode and a CRC of its first 1000 bytes. The unread tail of the rotated file is read before the new file. A truncated file is read again from the start. A record that is still being written is left for the next poll, so a partial record is not emitted.
 
-Successful listener connections are counted rather than emitted individually. Counts are kept per service, client address and program, with at most `listener_max_clients` distinct combinations per home, which defaults to 50. Remaining combinations are grouped under `other`. Counters are published every `interval` seconds, which defaults to 60 and has a minimum of 10.
+Successful listener connections are counted rather than emitted individually. Counts are kept per service and client address, with at most `listener_max_clients` distinct combinations per home, which defaults to 50. Remaining combinations are grouped under `other`. Counters are published every `interval` seconds, which defaults to 60 and has a minimum of 10.
 
 ## What is collected
 
@@ -102,7 +102,19 @@ Every database alert and ASM record becomes one OTLP log record. ADR severity le
 
 Failed listener connections, meaning a return code other than 0, and records containing TNS errors are emitted as ERROR records. Routine listener commands such as `service_update`, `status` and `ping` are dropped. Successful connections are represented only by `senhub.oracle.listener.connections`.
 
-Alert, ASM and listener record bodies contain only lines that strictly match a known diagnostic form at column 0. These forms are ORA- and TNS- messages, dropped when they contain a credential keyword, `Errors in file <trace>.trc`, `Incident details in: <dir>`, ADR timestamp lines, and fixed informational lines. The informational lines cover log switches (`Thread N advanced to log sequence`, `Current log#`, `cannot allocate new log`, `Checkpoint not complete`, and log switch checkpoint lines), instance startup and shutdown (`Starting ORACLE instance (normal)`, `Shutting down instance (immediate)`, and `Instance shutdown complete`), archived logs (`Archived Log entry ...`) and deleted managed files (`Deleted Oracle managed file`). Every other line is dropped, including SQL statements. The body then ends with `[n lines omitted]`, and the record carries `oracle.content_omitted=true`. ORA codes, the incident id and the trace file are extracted from the kept lines. Listener connection fields (service, client address, program, user and return code) are extracted from the connection line as attributes.
+Alert, ASM and listener record bodies contain only lines that strictly match a known diagnostic form at column 0. These forms are ORA- and TNS- messages, dropped when they contain a credential keyword, `Errors in file <trace>.trc`, `Incident details in: <dir>`, ADR timestamp lines, and fixed informational lines. The informational lines cover log switches (`Thread N advanced to log sequence`, `Current log#`, `cannot allocate new log`, `Checkpoint not complete`, and log switch checkpoint lines), instance startup and shutdown (`Starting ORACLE instance (normal)`, `Shutting down instance (immediate)`, and `Instance shutdown complete`), archived logs (`Archived Log entry ...`) and deleted managed files (`Deleted Oracle managed file`). Every other line is dropped, including SQL statements. The body then ends with `[n lines omitted]`, and the record carries `oracle.content_omitted=true`. ORA codes, the incident id and the trace file are extracted from the kept lines. Listener connection fields (service, client address, command and return code) are extracted from the fields written by the listener.
+
+#### Listener entries and client data
+
+The labels and attributes for the client program, host and user are not published. The client writes them itself, so they cannot be trusted. Connections are counted per service, client address and result.
+
+In a listener record, the client address, service, command and return code come only from the fields the listener writes itself, by position. A TNS code comes from the return code, or from a diagnostic line of a record in `log.xml`. Codes written inside the client connect data are ignored. The service of a refused connection may be the name the client asked for.
+
+In a text listener log, a line with no timestamp of its own, and an entry that follows an incomplete one, may have been written by the client through a line break. Their content is not published or parsed. It only counts in `senhub.oracle.adr.records`, and the body is `[n lines omitted]`.
+
+A connection entry whose client data is malformed is still counted. Fields are read from the end of the line. If that is not possible, it counts as a failed connection with client address and service `unknown`, and an `ERROR` record.
+
+Prefer `format: xml`, the default, for the listener log: each record is delimited there. A text log has no such delimiter, so treat the listener addresses and results read from it as indicative.
 
 Credential keywords are matched as a case-insensitive substring of the raw text: `IDENTIFIED`, `PASSWORD`, `PWD`, `SECRET`, `KEYSTORE`, `WALLET`, `REPLACE`, `USING`, `BY VALUES` and `CREDENTIAL`. No masking is done anywhere. Text that holds one is omitted.
 
@@ -118,7 +130,7 @@ A skipped alert or listener record, because it is too large for `max_read_bytes`
 
 A status other than 0 produces WARN severity. INCIDENT_ERROR alert records use the event name `oracle.adr.incident`.
 
-Log attributes include the ADR source and home, file path and name, ADR organization and component identifiers, message identifiers and type, level, host, process, container and incident fields, and extracted error codes. Listener records add command, service and client fields. Audit records add action, database user, privilege, operating-system user, terminal, status, database ID and session ID.
+Log attributes include the ADR source and home, file path and name, ADR organization and component identifiers, message identifiers and type, level, host, process, container and incident fields, and extracted error codes. Listener records add the command, service, client address and return code. Audit records add action, database user, privilege, operating-system user, terminal, status, database ID and session ID.
 
 The record timestamp is the time written by Oracle. The observed timestamp is the time at which the probe read the record.
 
@@ -130,7 +142,7 @@ All counters are cumulative since the agent started. Every datapoint also has th
 |---|---|---|---|---|
 | `senhub.oracle.adr.records` | Counter | `{record}` | by `oracle.adr.source`, `oracle.adr.home`, `oracle.adr.severity` | OTLP log records emitted by source, home and severity |
 | `senhub.oracle.adr.errors` | Counter | `{error}` | by `oracle.adr.source`, `oracle.adr.home`, `oracle.error.code` | ORA and TNS error codes found in records |
-| `senhub.oracle.listener.connections` | Counter | `{connection}` | by `oracle.adr.home`, `oracle.service.name`, `client.address`, `oracle.client.program`, `oracle.listener.result` | Listener connections by service, client and result |
+| `senhub.oracle.listener.connections` | Counter | `{connection}` | by `oracle.adr.home`, `oracle.service.name`, `client.address`, `oracle.listener.result` | Listener connections by service, client and result |
 | `senhub.oracle.adr.read` | Counter | `By` | by `log.file.path` | Bytes read from each followed file |
 | `senhub.oracle.adr.rotations` | Counter | `{rotation}` | by `log.file.path` | Rotations detected for each followed file |
 | `senhub.oracle.adr.truncations` | Counter | `{truncation}` | by `log.file.path` | Truncations detected for each followed file |
@@ -153,7 +165,7 @@ For `senhub.oracle.adr.errors`, at most 200 distinct `oracle.error.code` values 
 |---|---|---|---|---|
 | `senhub.oracle.adr.records` | `senhub.oracle.adr.records` | Oracle ADR Records {oracle.adr.source} {oracle.adr.home} {oracle.adr.severity} | # | Cumulative count of OTLP log records emitted by the Oracle ADR probe |
 | `senhub.oracle.adr.errors` | `senhub.oracle.adr.errors` | Oracle ADR Errors {oracle.adr.source} {oracle.adr.home} {oracle.error.code} | # | Cumulative count of ORA and TNS error codes found in followed records, with codes beyond 200 distinct values grouped under other |
-| `senhub.oracle.listener.connections` | `senhub.oracle.listener.connections` | Oracle Listener Connections {oracle.adr.home} {oracle.service.name} {client.address} {oracle.client.program} {oracle.listener.result} | # | Cumulative count of listener connections by home, service, client address, client program and result |
+| `senhub.oracle.listener.connections` | `senhub.oracle.listener.connections` | Oracle Listener Connections {oracle.adr.home} {oracle.service.name} {client.address} {oracle.listener.result} | # | Cumulative count of listener connections by home, service, client address and result |
 | `senhub.oracle.adr.read` | `senhub.oracle.adr.read` | Oracle ADR Bytes Read {log.file.path} | bytes | Cumulative number of bytes read from a followed file |
 | `senhub.oracle.adr.rotations` | `senhub.oracle.adr.rotations` | Oracle ADR Rotations {log.file.path} | # | Cumulative count of rotations detected for a followed file |
 | `senhub.oracle.adr.truncations` | `senhub.oracle.adr.truncations` | Oracle ADR Truncations {log.file.path} | # | Cumulative count of truncations detected for a followed file |
