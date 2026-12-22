@@ -37,7 +37,7 @@ func init() {
 				{Key: "oper_up_only", Kind: probes.KindBool, Default: false, Description: "Keep only interfaces whose ifOperStatus is up; re-read at each topology sweep"},
 				{Key: "max_interfaces", Kind: probes.KindInt, Description: "Cap on the interfaces kept, lowest ifIndex first; a warning is logged when it cuts"},
 			}},
-			{Key: "mib_paths", Kind: probes.KindStringList, Group: "metrics", Description: "Local MIB files or folders used to name custom mappings"},
+			{Key: "mib_paths", Kind: probes.KindStringList, HostFile: true, Group: "metrics", Description: "Local MIB files or folders used to name custom mappings"},
 			{Key: "custom_mappings", Kind: probes.KindBlockList, Group: "metrics", Description: "OID to metric mappings", Fields: []probes.ParamSpec{
 				{Key: "oid", Kind: probes.KindString, Required: true, Description: "OID, leading dot optional"},
 				{Key: "metric", Kind: probes.KindString, Description: "Metric name; resolved from mib_paths when omitted"},

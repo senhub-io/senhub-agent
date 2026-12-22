@@ -144,7 +144,10 @@ func newJournalReader(quit <-chan struct{}, cfg LinuxLogsProbeConfig, log *logge
 	go func() {
 		r.wg.Wait()
 		err := r.cmd.Wait()
-		if expectedAtShutdown(err, agentstate.ShuttingDown, shutdownGrace) {
+		stopRequested := func() bool {
+			return r.tracker.isStopping() || agentstate.ShuttingDown()
+		}
+		if expectedAtShutdown(err, stopRequested, shutdownGrace) {
 			r.tracker.markStopping()
 		}
 		r.tracker.recordExit(err)
@@ -179,7 +182,8 @@ func buildCatchUpArgs(cfg LinuxLogsProbeConfig, cursor string) []string {
 // saved cursor so the tail of the previous boot is shipped before the
 // follow process takes over. Failures are logged but never fatal: the
 // follow process is started regardless. Closing quit cancels the run and
-// reports stopped so the caller does not start the follow process.
+// reports stopped so the caller does not start the follow process; a
+// SIGTERM within the shutdown grace is treated as a stop as well.
 func catchUpFromCursor(quit <-chan struct{}, cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probeName string, logTargets []string, emitted *atomic.Uint64, cursors *cursorStore, cursor string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), catchUpTimeout)
 	defer cancel()
@@ -235,13 +239,21 @@ func catchUpFromCursor(quit <-chan struct{}, cfg LinuxLogsProbeConfig, log *logg
 	waitErr := cmd.Wait()
 	wg.Wait()
 	if waitErr != nil {
-		select {
-		case <-quit:
+		quitClosed := func() bool {
+			select {
+			case <-quit:
+				return true
+			default:
+				return false
+			}
+		}
+		// The service manager signals the whole control group, so journalctl
+		// can die of SIGTERM just before quit is closed.
+		if quitClosed() || expectedAtShutdown(waitErr, quitClosed, shutdownGrace) {
 			log.Info().
 				Uint64("entries", n).
 				Msg("Journal catch-up interrupted by a stop")
 			return true
-		default:
 		}
 		log.Warn().Err(waitErr).
 			Uint64("entries", n).
@@ -279,7 +291,13 @@ func (r *journalReader) stop(ctx context.Context) error {
 	r.stopMu.Lock()
 	if r.done {
 		r.stopMu.Unlock()
-		return nil
+		// The caller saves the journal position as soon as stop returns.
+		select {
+		case <-r.tracker.waitCh():
+			return nil
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for journal reader to stop: %w", ctx.Err())
+		}
 	}
 	r.done = true
 	r.stopMu.Unlock()

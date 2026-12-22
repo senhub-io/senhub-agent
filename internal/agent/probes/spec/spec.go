@@ -77,6 +77,11 @@ type ParamSpec struct {
 	// the agent execute anything refuses a value of it that differs from
 	// the default or from what the file already holds.
 	Executable bool `json:"executable,omitempty"`
+	// HostFile marks a parameter whose value is a file, a directory or a
+	// socket of the host when its key alone does not say so
+	// (IsFilePathParam recognises the usual names). A probe test may not set it. It stays
+	// inside the agent: the published catalogue does not carry it.
+	HostFile bool `json:"-"`
 	// EssentialWhen makes the parameter essential only while every
 	// listed condition holds against the current values (the v3 block
 	// of snmp_poll when version is v3). A condition reads the sibling

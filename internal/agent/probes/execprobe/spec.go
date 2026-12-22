@@ -18,7 +18,7 @@ func init() {
 			{Key: "format", Kind: probes.KindString, Default: "nagios", Enum: []string{"nagios", "json"}, Group: "command", Description: "Output format"},
 			{Key: "interval", Kind: probes.KindInt, Default: 60, Group: "collection", Description: "Seconds between runs; keep it above the timeout"},
 			{Key: "timeout", Kind: probes.KindInt, Default: 10, Group: "collection", Description: "Seconds before the process group is killed"},
-			{Key: "workdir", Kind: probes.KindString, Group: "command", Description: "Working directory; the agent's by default"},
+			{Key: "workdir", Kind: probes.KindString, HostFile: true, Group: "command", Description: "Working directory; the agent's by default"},
 			{Key: "env", Kind: probes.KindMap, Group: "command", Description: "Extra environment variables; values named like credentials are sealed"},
 		},
 	})
