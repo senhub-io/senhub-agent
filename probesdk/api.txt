@@ -214,6 +214,8 @@ alias DetachedOutputHost = senhub-agent.go/internal/agent/services/extension.Det
   imethod AdoptedOutputRefusal(o senhub-agent.go/internal/agent/services/extension.ManagedOutput) string
   imethod DetachedOutputRefusal(o senhub-agent.go/internal/agent/services/extension.ManagedOutput, file string, previous *senhub-agent.go/internal/agent/services/extension.ManagedOutput) string
   imethod DetachedOutputSecretParams(file string, outputType string) ([]string, error)
+alias DetachedProbeHost = senhub-agent.go/internal/agent/services/extension.DetachedProbeHost
+  imethod DetachedProbeSecretParams(file string, name string, probeType string) ([]string, error)
 const DoctorFail untyped string = "fail"
 alias DoctorInput = senhub-agent.go/internal/agent/services/extension.DoctorInput
   field AgentAnswered bool
