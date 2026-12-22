@@ -2037,6 +2037,17 @@ snake_case ids on the probe side, declared by the transformer
 | `senhub.oracle_enterprise.rac.network.io` | Counter `By` | `senhub.oracle_enterprise.rac.instance` | Cumulative SQL*Net bytes, per RAC instance |
 | `senhub.oracle_enterprise.rac.gc.blocks_received` | Counter `{block}` | `senhub.oracle_enterprise.rac.instance` | Global-cache CR blocks received (cumulative), per instance |
 | `senhub.oracle_enterprise.dataguard.apply_lag` / `transport_lag` | Gauge `s` | — | Standby apply / transport lag (v$dataguard_stats) |
+| `senhub.oracle_enterprise.sessions.active` | Gauge `{session}` | `senhub.oracle_enterprise.wait_class`, `senhub.oracle_enterprise.rac.instance` | Average active sessions over the interval, sampled by the agent from v$session/gv$session (no pack); on CPU counts as `CPU` |
+| `senhub.oracle_enterprise.sessions.active_by_event` / `_by_sql` / `_by_service` / `_by_module` / `_by_machine` / `_by_container` | Gauge `{session}` | `senhub.oracle_enterprise.event` / `.sql_id` / `.service_name` / `.module` / `.machine` / `.con_id`, plus `…rac.instance` | Same samples by one dimension, top N per dimension, remainder as `other` |
+| `senhub.oracle_enterprise.sessions.blocked` | Gauge `{session}` | `…rac.instance` | Average sessions waiting on another session |
+| `senhub.oracle_enterprise.sessions.blocking_chains` | Gauge `{chain}` | — | Most root blockers seen in one sample |
+| `senhub.oracle_enterprise.session_sampling.samples` / `.period` / `.skipped` | Gauge `{sample}` / Gauge `s` / Counter `{sample}` | — | Samples in the interval, effective period after back-off, cumulative lost samples |
+| `senhub.oracle_enterprise.top_sql.elapsed_time` / `.cpu_time` | Gauge `s` | `…sql_id`, `…plan_hash_value`, `…con_id`, `…rac.instance` | Delta over `top_sql_interval` from v$sqlstats/gv$sqlstats (no pack), top N by elapsed and by CPU |
+| `senhub.oracle_enterprise.top_sql.executions` / `.buffer_gets` / `.disk_reads` / `.rows_processed` | Gauge `{execution}` / `{get}` / `{read}` / `{row}` | same | Deltas for the same statements |
+| `senhub.oracle_enterprise.top_sql.cursors` | Gauge `{cursor}` | — | Rows read from v$sqlstats in the last reading |
+| `senhub.oracle_enterprise.collector.query.duration` | Gauge `s` | `senhub.oracle_enterprise.collector.query`, `…collector.family` | Last run of each probe query, fetch included; `ping` for the connection check |
+| `senhub.oracle_enterprise.collector.query.runs` / `.errors` / `.timeouts` | Counter `{run}` / `{error}` / `{timeout}` | same | Cumulative per query; a timeout also counts as an error |
+| `senhub.oracle_enterprise.collector.session.cpu_time` / `.logical_reads` / `.hard_parses` / `.executions` / `.network.sent` | Counter `s` / `{read}` / `{parse}` / `{execution}` / `By` | — | Cost of the probe's own session (v$mystat); resets when the session reconnects |
 
 ### 4.42 Probe `vsphere_ha` (VMware vSphere HA — vSAN + NSX-T)
 
