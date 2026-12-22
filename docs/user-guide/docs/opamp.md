@@ -15,7 +15,7 @@ The `opamp:` block of `agent.yaml` configures the client.
 | `opamp.token` | empty | Access token. Required when enabled. Use a secret store reference; the token is never written in clear. |
 | `opamp.transport` | `websocket` | `websocket` or `http`. |
 | `opamp.heartbeat_interval` | `30s` | Heartbeat interval. Minimum `1s`. |
-| `opamp.tenant` | empty | Server-side tenant for this agent. Required for the overlay; an overlay naming another tenant is refused. |
+| `opamp.tenant` | empty | Server-side tenant for this agent. Required for the overlay; an overlay naming another tenant is refused. The agent description reports only whether it is set, as `senhub.opamp.tenant_set` (`true` or `false`), never the tenant itself. |
 | `opamp.tls.ca_file` | empty | Optional CA bundle in PEM form. Without it, the system store is used. |
 | `opamp.tls.insecure_skip_verify` | `false` | Skips TLS verification. Not allowed when the overlay is enabled. |
 | `opamp.overlay.enabled` | `false` | Accepts a signed remote overlay. Needs a `wss://` or `https://` endpoint, a `tenant` and at least one signing key. |
@@ -193,7 +193,7 @@ You can also ask for a rotation on the host, for example after a suspected leak:
 senhub-agent opamp rotate-keys
 ```
 
-The command writes a request in the state directory. The running agent takes it within the hour and publishes the new public keys. It prints `Key rotation requested; the agent rotates within the hour and publishes the new keys to Fleet.`
+The command writes a request in the state directory. The running agent takes it within the hour and publishes the new public keys. It prints `Key rotation requested; the agent rotates within the hour and publishes the new keys to the management server.`
 
 Only one rotation runs at a time. While a rotation waits for the server, a new request (from the period, the server or the command) is logged and ignored. A server request applies once per revision: replaying the same revision after a restart does not rotate again.
 
@@ -220,7 +220,7 @@ After a rotation the server has not acknowledged yet:
 ```text
 key_id:      <new key id>
 fingerprint: <new fingerprint>
-pending:     yes, rotation waiting for Fleet
+pending:     yes, rotation waiting for the management server
 previous_key_id:      <old key id>
 previous_fingerprint: <old fingerprint>
 ```
