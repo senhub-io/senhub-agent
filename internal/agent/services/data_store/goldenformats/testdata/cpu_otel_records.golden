@@ -4,6 +4,86 @@
       "probe_name": "cpu",
       "probe_type": "cpu"
     },
+    "metric": "cpu_lpar_entitlement",
+    "otel_name": "senhub.aix.lpar.cpu.entitlement",
+    "type": "gauge",
+    "unit": "{cpu}"
+  },
+  {
+    "attributes": {
+      "probe_name": "cpu",
+      "probe_type": "cpu"
+    },
+    "metric": "cpu_lpar_entc",
+    "otel_name": "senhub.aix.lpar.cpu.entitlement.utilization",
+    "type": "gauge",
+    "unit": "1"
+  },
+  {
+    "attributes": {
+      "probe_name": "cpu",
+      "probe_type": "cpu"
+    },
+    "metric": "cpu_lpar_lbusy",
+    "otel_name": "senhub.aix.lpar.cpu.logical.utilization",
+    "type": "gauge",
+    "unit": "1"
+  },
+  {
+    "attributes": {
+      "probe_name": "cpu",
+      "probe_type": "cpu"
+    },
+    "metric": "cpu_lpar_physc",
+    "otel_name": "senhub.aix.lpar.cpu.physical",
+    "type": "gauge",
+    "unit": "{cpu}"
+  },
+  {
+    "attributes": {
+      "probe_name": "cpu",
+      "probe_type": "cpu"
+    },
+    "metric": "cpu_lpar_pool_idle",
+    "otel_name": "senhub.aix.lpar.cpu.pool.available",
+    "type": "gauge",
+    "unit": "{cpu}"
+  },
+  {
+    "attributes": {
+      "probe_name": "cpu",
+      "probe_type": "cpu"
+    },
+    "metric": "cpu_lpar_pool_size",
+    "otel_name": "senhub.aix.lpar.cpu.pool.size",
+    "type": "gauge",
+    "unit": "{cpu}"
+  },
+  {
+    "attributes": {
+      "probe_name": "cpu",
+      "probe_type": "cpu"
+    },
+    "metric": "cpu_lpar_smt",
+    "otel_name": "senhub.aix.lpar.cpu.smt",
+    "type": "gauge",
+    "unit": "{thread}"
+  },
+  {
+    "attributes": {
+      "probe_name": "cpu",
+      "probe_type": "cpu"
+    },
+    "metric": "cpu_lpar_vcpus",
+    "otel_name": "senhub.aix.lpar.cpu.virtual",
+    "type": "gauge",
+    "unit": "{cpu}"
+  },
+  {
+    "attributes": {
+      "probe_name": "cpu",
+      "probe_type": "cpu"
+    },
     "metric": "system_clock_max_error",
     "otel_name": "senhub.system.clock.max_error",
     "type": "gauge",

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"runtime"
 	"time"
 
 	psnet "github.com/shirou/gopsutil/v3/net"
@@ -282,6 +283,11 @@ func (u *unixNetworkCollector) Collect(timestamp time.Time) ([]data_store.DataPo
 			}
 
 			for _, metric := range metrics {
+				// gopsutil reads AIX interfaces from netstat -idn, which has no
+				// byte columns: a zero would read as an idle link.
+				if runtime.GOOS == "aix" && (metric.name == "bytes_sent" || metric.name == "bytes_received") {
+					continue
+				}
 				rate, ok := counterRate(metric.cur, metric.prev, timeDiff)
 				if !ok {
 					continue

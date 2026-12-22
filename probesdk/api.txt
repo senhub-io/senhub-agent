@@ -77,6 +77,7 @@ alias DataPoint = senhub-agent.go/internal/agent/types/datapoint.DataPoint
   field Timestamp time.Time `json:"timestamp"`
   field Value float64 `json:"value"`
 == senhub-agent.go/probesdk/datastore (package data_store) ==
+func CreatePrtgChannelExactTag(channel string) senhub-agent.go/internal/agent/tags.Tag
 func CreatePrtgMetricIdTag(metricID string) senhub-agent.go/internal/agent/tags.Tag
 alias DataPoint = senhub-agent.go/internal/agent/types/datapoint.DataPoint
   field Histogram *senhub-agent.go/internal/agent/types/datapoint.HistogramValue `json:"histogram,omitempty"`
@@ -198,6 +199,10 @@ const CheckWarn untyped string = "warn"
 alias ConfigFile = senhub-agent.go/internal/agent/services/extension.ConfigFile
   field Body []byte
   field Name string
+alias DebugWindowHost = senhub-agent.go/internal/agent/services/extension.DebugWindowHost
+  imethod CloseDebugWindow()
+  imethod DebugWindowExcludedModules() []string
+  imethod OpenDebugWindow(probeTypes []string) error
 const DoctorFail untyped string = "fail"
 alias DoctorInput = senhub-agent.go/internal/agent/services/extension.DoctorInput
   field AgentAnswered bool
@@ -329,6 +334,19 @@ alias ProbeHealth = senhub-agent.go/internal/agent/services/extension.ProbeHealt
 func RedactSecrets(s string) string
 func Register(e senhub-agent.go/probesdk/extension.Extension)
 func RegisteredCatalog() senhub-agent.go/probesdk/extension.FullCatalog
+func Sample(probe string, points int) []senhub-agent.go/probesdk/extension.SampleProbe
+alias SamplePoint = senhub-agent.go/internal/agent/services/datasample.Point
+  field Attributes map[string]string `json:"attributes"`
+  field Metric string `json:"metric"`
+  field OtelName string `json:"otel_name,omitempty"`
+  field Outputs []string `json:"outputs"`
+  field TS time.Time `json:"ts"`
+  field Unit string `json:"unit,omitempty"`
+  field Value float64 `json:"value"`
+alias SampleProbe = senhub-agent.go/internal/agent/services/datasample.Probe
+  field Name string `json:"name"`
+  field Points []senhub-agent.go/internal/agent/services/datasample.Point `json:"points"`
+  field Type string `json:"type"`
 alias Service = senhub-agent.go/internal/agent/services/extension.Service
   imethod Shutdown(ctx context.Context) error
   imethod Start(ctx context.Context) error
@@ -774,6 +792,10 @@ type senhub-agent.go/internal/agent/services/configuration.ShowMode int
 type senhub-agent.go/internal/agent/services/configuration.StorageConfig struct
   field Name string `json:"name"`
   field Params senhub-agent.go/internal/agent/services/configuration.StorageConfigParams `json:"params"`
+type senhub-agent.go/internal/agent/services/datasample.Probe struct
+  field Name string `json:"name"`
+  field Points []senhub-agent.go/internal/agent/services/datasample.Point `json:"points"`
+  field Type string `json:"type"`
 type senhub-agent.go/internal/agent/services/entity.Relation struct
   field Attributes map[string]any
   field FromID map[string]any

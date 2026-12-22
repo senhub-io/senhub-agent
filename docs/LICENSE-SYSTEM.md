@@ -50,6 +50,7 @@ Host-local observability — probes that watch the machine the agent runs on, no
 - **network** - Network interface statistics
 - **linux_logs** - Local systemd journal log shipping (Linux only)
 - **windows_eventlog** - Local Windows Event Log shipping (Windows only) — the host-local OS log rail counterpart to linux_logs
+- **errpt** - Local AIX error log shipping (AIX only): new errpt entries as logs, with counters by class and type
 - **filetail** - Generic flat-file log tailing (regex/JSON/logfmt parsing, rotation-aware), cross-platform — feeds VictoriaLogs alongside linux_logs/windows_eventlog
 - **event** - HTTP receiver for custom JSON events, forwarded as OTLP logs (universal collection)
 - **otlp_receiver** - Embedded OTLP gRPC/HTTP receiver; the agent acts as an edge collector ingesting OTLP metric streams from other instrumented sources (universal collection wedge)
@@ -123,6 +124,7 @@ Source of truth: the `paidProbes` map in `internal/agent/services/license/probe_
 - **ibmi** - IBM i / Power Systems monitoring (JT400 JDBC bridge, senhub.ibmi.* semconv) — **Linux-only** agent runtime
 - **mssql_ha** - Deep SQL Server monitoring (Always On availability groups, HA topology) beyond the free `mssql` engine probe
 - **oracle_enterprise** - Deep Oracle monitoring (RAC, Data Guard, ASM, per-SQL) beyond the free `oracle` instance probe
+- **oracle_adr** - Oracle ADR diagnostic files read on the database host (alert log, ASM alert log, listener log, audit directory): typed ORA- error records and listener connection counts, no database account needed
 - **hyperv_ha** - Hyper-V cluster / failover monitoring beyond the free host-local `hyperv` probe
 - **vsphere_ha** - VMware vSphere cluster / HA monitoring
 - **ad_hybrid** - Active Directory hybrid-identity monitoring

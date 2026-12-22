@@ -5,7 +5,7 @@
 
 # CPU
 
-The `cpu` probe collects processor usage by mode (user, system, idle, nice, iowait, irq, softirq, steal, guest), per-core usage, load averages, and host clock and uptime metrics. It runs on Linux and Windows, with some metrics specific to one platform.
+The `cpu` probe collects processor usage by mode (user, system, idle, nice, iowait, irq, softirq, steal, guest), per-core usage, load averages, and host clock and uptime metrics. It runs on Linux and Windows, with some metrics specific to one platform. On AIX it reads `lparstat` and adds the logical partition metrics described in [AIX support](../aix.md).
 
 ## Quick start
 
@@ -103,5 +103,13 @@ series' tags.
 | `senhub.system.clock.synchronized` | `system_clock_synchronized` | Host Clock Synchronized | # | 1 when the clock is synchronised (Linux: adjtimex; Windows: the Windows Time service has at least one time source), else 0 |
 | `senhub.system.clock.offset` | `system_clock_offset` | Host Clock Offset | s | Estimated error of the host clock in seconds (Linux: adjtimex esterror; Windows: Windows Time Service Computed Time Offset); absent while unsynchronised |
 | `senhub.system.clock.max_error` | `system_clock_max_error` | Host Clock Maximum Error | s | Maximum error of the host clock in seconds, from adjtimex maxerror; Linux only |
+| `senhub.aix.lpar.cpu.physical` | `cpu_lpar_physc` | LPAR Physical Processors Consumed | # | Physical processors consumed by the partition as reported by lparstat physc |
+| `senhub.aix.lpar.cpu.entitlement.utilization` | `cpu_lpar_entc` | LPAR Entitled Capacity Consumed | % | Percentage of entitled capacity consumed, which can exceed 100 when an uncapped partition borrows from the pool |
+| `senhub.aix.lpar.cpu.logical.utilization` | `cpu_lpar_lbusy` | LPAR Logical Processors Busy | % | Percentage of logical processors busy as reported by lparstat lbusy |
+| `senhub.aix.lpar.cpu.pool.available` | `cpu_lpar_pool_idle` | LPAR Shared Pool Idle Processors | # | Idle physical processors in the shared pool, available only when pool utilisation authority is granted |
+| `senhub.aix.lpar.cpu.entitlement` | `cpu_lpar_entitlement` | LPAR Entitled Processing Capacity | # | Entitled processing capacity in processor units for shared partitions |
+| `senhub.aix.lpar.cpu.pool.size` | `cpu_lpar_pool_size` | LPAR Shared Pool Size | # | Physical processors in the shared pool |
+| `senhub.aix.lpar.cpu.virtual` | `cpu_lpar_vcpus` | LPAR Online Virtual Processors | # | Online virtual processors reported by lparstat -i |
+| `senhub.aix.lpar.cpu.smt` | `cpu_lpar_smt` | LPAR SMT Threads per Processor | # | Simultaneous multithreading threads per processor |
 
 <!-- schema:metrics:end -->

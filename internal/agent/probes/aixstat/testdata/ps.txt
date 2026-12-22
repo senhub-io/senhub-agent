@@ -1,0 +1,6 @@
+     PID     USER %CPU   RSS   VSZ THCNT     ELAPSED CMD
+       1     root  0.0   812   736     1 23-04:11:52 init
+  262290     root  0.0   384   320     1 23-04:11:40 srcmstr
+ 3014752   oracle  2.4 524288 98304    1    02:03:17 oracle
+ 3473602   oracle  0.1 18432  8192     3       45:09 tnslsnr
+ 4128966   appusr  0.0  2048  1536     7       00:05 java

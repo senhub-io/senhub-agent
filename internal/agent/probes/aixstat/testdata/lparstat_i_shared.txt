@@ -1,0 +1,44 @@
+Node Name                                  : lpar-test-01
+Partition Name                             : lpar-test-01
+Partition Number                           : 7
+Type                                       : Shared-SMT-4
+Mode                                       : Uncapped
+Entitled Capacity                          : 2.00
+Partition Group-ID                         : 32775
+Shared Pool ID                             : 0
+Online Virtual CPUs                        : 4
+Maximum Virtual CPUs                       : 8
+Minimum Virtual CPUs                       : 1
+Online Memory                              : 32768 MB
+Maximum Memory                             : 65536 MB
+Minimum Memory                             : 4096 MB
+Variable Capacity Weight                   : 128
+Minimum Capacity                           : 0.10
+Maximum Capacity                           : 4.00
+Capacity Increment                         : 0.01
+Maximum Physical CPUs in system            : 24
+Active Physical CPUs in system             : 24
+Active CPUs in Pool                        : 24
+Shared Physical CPUs in system             : 24
+Maximum Capacity of Pool                   : 2400
+Entitled Capacity of Pool                  : 1850
+Unallocated Capacity                       : 0.00
+Physical CPU Percentage                    : 50.00%
+Unallocated Weight                         : 0
+Memory Mode                                : Dedicated
+Total I/O Memory Entitlement               : -
+Variable Memory Capacity Weight            : -
+Memory Pool ID                             : -
+Physical Memory in the Pool                : -
+Hypervisor Page Size                       : -
+Unallocated Variable Memory Capacity Weight: -
+Unallocated I/O Memory entitlement         : -
+Memory Group ID of LPAR                    : -
+Desired Virtual CPUs                       : 4
+Desired Memory                             : 32768 MB
+Desired Variable Capacity Weight           : 128
+Desired Capacity                           : 2.00
+Target Memory Expansion Factor             : -
+Target Memory Expansion Size               : -
+Power Saving Mode                          : Maximum Performance Mode
+Sub Processor Mode                         : -

@@ -524,6 +524,8 @@ type levelState struct {
 	// over the module overrides and the selective filter, and clearing it
 	// puts both back as they were.
 	overall *zerolog.Level
+	// window layers a temporary debug level above all other settings.
+	window *debugWindow
 }
 
 var (
@@ -587,6 +589,7 @@ func mutateLevelState(fn func(*levelState)) {
 		selective:    cur.selective,
 		debugModules: make(map[string]bool, len(cur.debugModules)),
 		overall:      cur.overall,
+		window:       cur.window,
 	}
 	for k, v := range cur.levels {
 		next.levels[k] = v
@@ -725,6 +728,9 @@ func isModuleEnabled(st *levelState, module string) bool {
 // Debug logs a debug message if the module's current level allows it
 func (m *ModuleLogger) Debug() *zerolog.Event {
 	st := levelStatePo.Load()
+	if debugWindowCovers(st, m.module) {
+		return m.at(zerolog.DebugLevel, zerolog.DebugLevel)
+	}
 	if st.overall != nil {
 		return m.at(*st.overall, zerolog.DebugLevel)
 	}
@@ -783,7 +789,11 @@ func (m *ModuleLogger) disabled() *zerolog.Event {
 func (m *ModuleLogger) Info() *zerolog.Event {
 	// Info level is never filtered by module - all modules can log info
 	// messages; only an overall level above it silences them.
-	if st := levelStatePo.Load(); st.overall != nil {
+	st := levelStatePo.Load()
+	if debugWindowCovers(st, m.module) {
+		return m.at(zerolog.DebugLevel, zerolog.InfoLevel)
+	}
+	if st.overall != nil {
 		return m.at(*st.overall, zerolog.InfoLevel)
 	}
 	return m.Logger.Info()
@@ -793,7 +803,11 @@ func (m *ModuleLogger) Info() *zerolog.Event {
 func (m *ModuleLogger) Warn() *zerolog.Event {
 	// Warn level is never filtered by module - all modules can log
 	// warnings; only an overall level above it silences them.
-	if st := levelStatePo.Load(); st.overall != nil {
+	st := levelStatePo.Load()
+	if debugWindowCovers(st, m.module) {
+		return m.at(zerolog.DebugLevel, zerolog.WarnLevel)
+	}
+	if st.overall != nil {
 		return m.at(*st.overall, zerolog.WarnLevel)
 	}
 	return m.Logger.Warn()

@@ -81,7 +81,7 @@ metrics:
     display_name: "CPU IO Wait"
     unit: "%"
     category: "usage_breakdown"
-    platforms: ["linux", "darwin"]
+    platforms: ["linux", "darwin", "aix"]
     description: "Percentage of CPU time spent waiting for I/O operations to complete"
     otel:
       name: system.cpu.utilization
@@ -365,7 +365,7 @@ metrics:
     display_name: "CPU Load Average 1min"
     unit: "#"
     category: "load_average"
-    platforms: ["linux", "darwin"]
+    platforms: ["linux", "darwin", "aix"]
     description: "Average number of processes in the run queue over the last 1 minute"
     otel:
       name: system.cpu.load_1m
@@ -377,7 +377,7 @@ metrics:
     display_name: "CPU Load Average 5min"
     unit: "#"
     category: "load_average"
-    platforms: ["linux", "darwin"]
+    platforms: ["linux", "darwin", "aix"]
     description: "Average number of processes in the run queue over the last 5 minutes"
     otel:
       name: system.cpu.load_5m
@@ -389,7 +389,7 @@ metrics:
     display_name: "CPU Load Average 15min"
     unit: "#"
     category: "load_average"
-    platforms: ["linux", "darwin"]
+    platforms: ["linux", "darwin", "aix"]
     description: "Average number of processes in the run queue over the last 15 minutes"
     otel:
       name: system.cpu.load_15m
@@ -494,10 +494,141 @@ metrics:
     tag_to_attribute:
       clock_source: clock.source
 
+  # ─────────────────────────────────────────────────────────────────────────
+  # AIX logical partition (LPAR) processor capacity, from lparstat. No OTel
+  # convention describes a micro-partition, so these are senhub.aix.lpar.*
+  # extensions; on a shared partition the % CPU alone misleads without them.
+  # ─────────────────────────────────────────────────────────────────────────
+  - name: "cpu_lpar_physc"
+    platforms: ["aix"]
+    channel: "cpu_lpar_physc"
+    display_name: "LPAR Physical Processors Consumed"
+    unit: "#"
+    category: "lpar"
+    description: "Physical processors consumed by the partition as reported by lparstat physc"
+    otel:
+      name: senhub.aix.lpar.cpu.physical
+      unit: "{cpu}"
+      type: gauge
+    tag_to_attribute:
+      lpar_type: senhub.aix.lpar.type
+      lpar_mode: senhub.aix.lpar.mode
+
+  - name: "cpu_lpar_entc"
+    platforms: ["aix"]
+    channel: "cpu_lpar_entc"
+    display_name: "LPAR Entitled Capacity Consumed"
+    unit: "%"
+    category: "lpar"
+    description: "Percentage of entitled capacity consumed, which can exceed 100 when an uncapped partition borrows from the pool"
+    otel:
+      name: senhub.aix.lpar.cpu.entitlement.utilization
+      unit: "1"
+      type: gauge
+    tag_to_attribute:
+      lpar_type: senhub.aix.lpar.type
+      lpar_mode: senhub.aix.lpar.mode
+
+  - name: "cpu_lpar_lbusy"
+    platforms: ["aix"]
+    channel: "cpu_lpar_lbusy"
+    display_name: "LPAR Logical Processors Busy"
+    unit: "%"
+    category: "lpar"
+    description: "Percentage of logical processors busy as reported by lparstat lbusy"
+    otel:
+      name: senhub.aix.lpar.cpu.logical.utilization
+      unit: "1"
+      type: gauge
+    tag_to_attribute:
+      lpar_type: senhub.aix.lpar.type
+      lpar_mode: senhub.aix.lpar.mode
+
+  - name: "cpu_lpar_pool_idle"
+    platforms: ["aix"]
+    channel: "cpu_lpar_pool_idle"
+    display_name: "LPAR Shared Pool Idle Processors"
+    unit: "#"
+    category: "lpar"
+    description: "Idle physical processors in the shared pool, available only when pool utilisation authority is granted"
+    otel:
+      name: senhub.aix.lpar.cpu.pool.available
+      unit: "{cpu}"
+      type: gauge
+    tag_to_attribute:
+      lpar_type: senhub.aix.lpar.type
+      lpar_mode: senhub.aix.lpar.mode
+
+  - name: "cpu_lpar_entitlement"
+    platforms: ["aix"]
+    channel: "cpu_lpar_entitlement"
+    display_name: "LPAR Entitled Processing Capacity"
+    unit: "#"
+    category: "lpar"
+    description: "Entitled processing capacity in processor units for shared partitions"
+    otel:
+      name: senhub.aix.lpar.cpu.entitlement
+      unit: "{cpu}"
+      type: gauge
+    tag_to_attribute:
+      lpar_type: senhub.aix.lpar.type
+      lpar_mode: senhub.aix.lpar.mode
+
+  - name: "cpu_lpar_pool_size"
+    platforms: ["aix"]
+    channel: "cpu_lpar_pool_size"
+    display_name: "LPAR Shared Pool Size"
+    unit: "#"
+    category: "lpar"
+    description: "Physical processors in the shared pool"
+    otel:
+      name: senhub.aix.lpar.cpu.pool.size
+      unit: "{cpu}"
+      type: gauge
+    tag_to_attribute:
+      lpar_type: senhub.aix.lpar.type
+      lpar_mode: senhub.aix.lpar.mode
+
+  - name: "cpu_lpar_vcpus"
+    platforms: ["aix"]
+    channel: "cpu_lpar_vcpus"
+    display_name: "LPAR Online Virtual Processors"
+    unit: "#"
+    category: "lpar"
+    description: "Online virtual processors reported by lparstat -i"
+    otel:
+      name: senhub.aix.lpar.cpu.virtual
+      unit: "{cpu}"
+      type: gauge
+    tag_to_attribute:
+      lpar_type: senhub.aix.lpar.type
+      lpar_mode: senhub.aix.lpar.mode
+
+  - name: "cpu_lpar_smt"
+    platforms: ["aix"]
+    channel: "cpu_lpar_smt"
+    display_name: "LPAR SMT Threads per Processor"
+    unit: "#"
+    category: "lpar"
+    description: "Simultaneous multithreading threads per processor"
+    otel:
+      name: senhub.aix.lpar.cpu.smt
+      unit: "{thread}"
+      type: gauge
+    tag_to_attribute:
+      lpar_type: senhub.aix.lpar.type
+      lpar_mode: senhub.aix.lpar.mode
+
 tag_metadata:
   clock_source:
     type: category
     label: "Clock Source"
+  lpar_type:
+    type: category
+    label: "LPAR Type"
+  lpar_mode:
+    type: category
+    label: "LPAR Mode"
   core:
     type: resource
     label: "CPU Core"

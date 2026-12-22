@@ -635,6 +635,7 @@ var freeTierProbes = map[string]bool{
 	"network":          true,
 	"linux_logs":       true,
 	"windows_eventlog": true,
+	"errpt":            true,
 	"filetail":         true,
 	"kubernetes_logs":  true,
 	"kubelet_stats":    true,

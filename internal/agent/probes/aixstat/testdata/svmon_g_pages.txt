@@ -1,0 +1,10 @@
+               size       inuse        free         pin     virtual   mmode
+memory      1048576      917504      131072      262144      524288     Ded
+pg space     524288        2048
+
+               work        pers        clnt       other
+pin          196608           0           0       65536
+in use       524288       65536      327680
+
+PageSize   PoolSize       inuse        pgsp         pin     virtual
+s    4 KB         -      917504        2048      262144      524288
