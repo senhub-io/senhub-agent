@@ -22,7 +22,7 @@ The `opamp:` block of `agent.yaml` configures the client.
 | `opamp.overlay.signing_keys` | empty | Pinned ed25519 public keys. Each entry has `id` and `public_key`. A key never arrives over OpAMP. |
 | `opamp.overlay.managed_probe_types` | empty | Probe types the server may create as managed probes. Empty means every type except `exec`. |
 | `opamp.license_from_server` | `false` | Receives the licence and the revocation list from the fleet server. While it is `true`, `license activate` and `license remove` refuse: the server is the only writer of the licence. See [Licence delivered by the server](#licence-delivered-by-the-server). |
-| `opamp.remote_actions` | every action except `detach` | Actions the agent accepts from the fleet server: `restart`, `diagnostics`, `probe_test`, `debug_window`, `detach`. A list replaces the default; `[]` accepts none. An action left out is not announced to the server, and a request for it is refused. `config check` reports an unknown name as an error; the running agent ignores it and logs a warning. `detach` has no effect in this version. |
+| `opamp.remote_actions` | every action except `detach` | Actions the agent accepts from the fleet server: `restart`, `diagnostics`, `probe_test`, `debug_window`, `detach`. A list replaces the default; `[]` accepts none. An action left out is not announced to the server, and a request for it is refused. `config check` reports an unknown name as an error; the running agent ignores it and logs a warning. |
 
 Minimal example:
 
@@ -59,7 +59,7 @@ The local file wins. A probe disabled locally stays disabled. Every change is ve
 
 ## Managed probes (v2)
 
-The agent publishes its catalogue of probe types and parameters. The server can only create types in that catalogue. `exec` is never in the catalogue unless the operator lists it in `opamp.overlay.managed_probe_types`. When that list is set, only its types can be managed. Managed outputs are not supported in this version.
+The agent publishes its catalogue of probe types and parameters. The server can only create types in that catalogue. `exec` is never in the catalogue unless the operator lists it in `opamp.overlay.managed_probe_types`. When that list is set, only its types can be managed. Managed outputs are described below.
 
 ## Catalogue v2
 
@@ -163,7 +163,7 @@ Adoption lets the server take over an output that is already defined locally. Th
 
 The agent announces `io.senhub.adopt/v2` beside `adopt/v1`. Under it, a server may put `adopts` on an element of `managed_outputs`. The element names the local output and keeps its type. Adoption with `adopt/v1` stays for probes, and an older agent never receives an output adoption.
 
-The agent reports its local outputs in the effective configuration under `senhub.local_outputs`: `status`, `truncated` and `outputs`. Each output has `name`, its key in the `strategies.d` file, which is its type for a local output, plus `type`, `enabled`, `env_defined`, `hash`, masked `params`, `target_params`, `local_secret_params`, `file` and `file_probes`. The hash is its own fingerprint, separate from the probes'. `file_probes` is 1 for a `strategies.d` file. The report is capped at 200 outputs.
+The agent reports its local outputs in the effective configuration under `senhub.local_outputs`: `status`, `truncated` and `outputs`. Each output has `name`, its key in the `strategies.d` file, which is its type for a local output, plus `type`, `enabled`, `env_defined`, `hash`, masked `params`, `target_params`, `local_secret_params`, `file` and `file_probes`. The hash is its own fingerprint, separate from the probes'. `file_probes` is the number of outputs the file defines. The report is capped at 200 outputs.
 
 The overlay merges key by key. A list or a block is replaced whole. Empty parameters keep the local values.
 
@@ -171,7 +171,7 @@ What an overlay may change is declared in each output's catalogue entry. Anythin
 
 - `adopt_overridable` parameters cover delivery tuning: cadence, timeouts, batch and buffer sizes, retries and compression. They may change while the output keeps a local secret.
 - `destination` parameters cover endpoints at any depth, headers, TLS and verification, protocol and tenant. They may change only when every local secret is replaced by a sealed one.
-- `inbound` parameters cover the listener of the http output, the Zabbix passive listener and the admin key. These parameters and parameters naming a file or directory on the host are never set or changed (`param_file_only`).
+- `inbound` parameters cover the listener of the http output, the Zabbix passive listener and the admin key. These parameters, and those naming a file or directory on the host, stay under the control of the local file. An adoption may repeat the local value. A different value is refused at load (`param_file_only`), and the element is inert. While the adopting element is disabled, they are not checked because nothing listens. The local file is the reference again when the element is enabled.
 - A secret is accepted only when sealed (`secret_not_sealed` otherwise).
 
 The agent runs one output per type. A second element of a type already configured, locally or in the overlay, is refused with `output_singleton`. An output element may carry the name of a probe. The two name spaces are separate.
@@ -181,6 +181,8 @@ With `enabled: false`, the output is not instantiated. It opens no connection an
 A disabled element is exempt from `allowed_destinations`. An element without `enabled`, or with `enabled: true`, is checked. The last output cannot be disabled: the configuration needs at least one output. If the overlay tries it, the overlay is reverted as `invalid`.
 
 An adoption that the local files no longer allow at load is not applied. The agent logs `OpAMP managed output not applied: the local configuration does not allow it`. The output is listed in `inert_outputs` of `senhub.overlay.applied`. The existing `inert` list stays for probes.
+
+An adopting element identical to the one in the overlay in force never makes a later revision fail because its local file has changed since. If the file was removed, now holds another type, or points at another destination while it keeps a local secret, the element is inert. The local value is kept, and the rest of the revision applies. A new or changed element is still refused with `adopt_target_missing`, `adopt_type_mismatch` or `adopt_retarget_with_local_secret`.
 
 ## Detaching an adopted element (v2)
 
@@ -194,10 +196,12 @@ The agent announces the capability `io.senhub.element-detach/v1` only when `opam
 
 The agent checks these refusals when it applies the revision, even if the server checked first:
 
-- `detach_not_possible:<name>`: the configuration is monolithic, the element is written in `agent.yaml`, it is defined by environment variables, or no local element has that name.
+- `detach_not_possible:<name>`: the configuration is monolithic, the element is written in `agent.yaml`, it is defined by environment variables, no local element has that name, or the element has another type.
 - `detach_shared_file:<file>`: the file defines several elements, such as several probes in `probes.d` or several outputs in `strategies.d`. A file set aside always holds exactly one element. Split it first, one element per file, as `agent config migrate` writes them.
 - `detach_incomplete:<param>`: a local parameter that holds a secret is not replaced by a fleet secret, `{"secret":"<name>"}`, in the managed element.
 - `detach_not_writable:<dir>`: the agent cannot create and rename a file in `probes.d` or `strategies.d`, for example on a read-only mount or in a container image. On a host installed from the Debian or RPM package, the service may rename in `/etc/senhub-agent/probes.d`.
+- `param_file_only:<name>`: a detached output changes a listening or file-only parameter. See below.
+- `detach_already_set_aside:<name>`: a local file for that output runs again and an earlier `.detached` file of the same output still exists. Nothing is renamed. To keep the new file, delete the old `.detached` file and detach again. To go back to the old one, remove the new file and the managed element, then reattach. A reattach alone is refused with `reattach_name_taken` while the new file exists.
 
 An output read by a poller, the HTTP output that PRTG, Nagios or Prometheus read, `mode: pull` in the catalogue, is only detached when the operator confirms on the server that the poller loses it. A managed output with `enabled: false` is not started at all: it opens no connection and is exempt from `allowed_destinations`, detached or not. An OTLP output's disk queue is kept until its maximum age. It is never replayed while the output is disabled and never wiped by the detach.
 
@@ -215,6 +219,21 @@ A bare `detach` message is refused. A detach always comes with a signed revision
 In the local report, each entry of `senhub.local_probes` now gives `file`, the file that defines the probe relative to the configuration directory, and `file_probes`, how many probes that file defines. The report has a `detached` list, and `senhub.local_outputs` carries the `detached` list of outputs. Each entry is `{name, type, file, at}`. `file` is the `.detached` file relative to the configuration directory. `at` is the time of the rename by the agent in UTC, RFC 3339, and is left out when unknown, for example for a file renamed by hand. A `.detached` file that cannot be read gives an entry containing only `file` and `reason: "unreadable"`.
 
 No parameter is reported. These fields stay outside the fingerprints of the local probes, so detaching does not change the fingerprint of the others. A file renamed by hand to `.detached` is listed the same way and can be put back with a reattach. The loader does not read `*.detached` files.
+
+### Listening parameters of a detached output
+
+The local file set aside keeps the last word on the listening address, port, admin key, console and host paths of a detached output. The rules are:
+
+- When the output is detached, even disabled, each such parameter the element carries must equal its value in the local file. A disabled element may leave some out. To add one later, remove the element from the overlay, then add it again. A secret such as the admin key is carried sealed.
+- Afterwards, changing, adding or removing one of them is refused, whether the output is enabled or not.
+- To start the output, or to change anything in an output that runs, the `.detached` file must be readable. The element must carry every such parameter that the file holds, with the same value. Neither may hold an admin key, a console block or another file-only parameter. To use those, reattach the output.
+- An element identical to the one in force always passes. An output already running keeps running after a restart even if the `.detached` file was edited or deleted since.
+- An element removed from the overlay and added again is new. Another name, or leaving out `detach`, does not avoid the check while the `.detached` file exists.
+- If a new file for a detached output is written in `strategies.d`, that file runs and the managed element is inert. The managed element is listed in `inert_outputs`. The agent never sets this file aside on its own. A revision that leaves the element unchanged still applies. To hand control back to the server, adopt the output. The adoption is compared with the new file.
+
+The agent adds an `admin_key` to an HTTP output that has none when it starts. An HTTP output can therefore usually be detached only while disabled, with the key sealed.
+
+The refusal is `param_file_only:<name>`, with the name of the element. The agent log gives the parameter. Values are compared as written: a value written with `${env:...}` in the file never equals a literal one.
 
 ## Sealed secrets (v2)
 
@@ -464,16 +483,17 @@ The key pair, with the previous key while a rotation waits for the server, is ke
 | `op_not_allowed:<op>` | The operation is not allowed in this overlay version. |
 | `not_licensed:<probe>` | The change enables a probe the licence does not cover. |
 | `revision (applied N)` | The revision is not above the last one applied (N), in v1 or v2. |
-| `adopt_target_missing:<probe>` | The overlay adopts a probe that does not exist in the local file (v2). |
-| `adopt_type_mismatch:<probe>` | The adopting probe has another type than the local probe (v2). |
+| `adopt_target_missing:<probe>` | The overlay adopts a probe or output that does not exist in the local file (v2). |
+| `adopt_type_mismatch:<probe>` | The adopting probe or output has a different type from the local one (v2). |
 | `adopt_env_defined:<probe>` | The local probe is defined by environment variables and cannot be adopted (v2). |
 | `adopt_retarget_with_local_secret:<probe>` | The adoption changes the target of a probe that holds a local secret the overlay does not replace (v2). |
 | `output_singleton` | A second output of a type already configured, locally or in the overlay, is refused (v2). |
-| `param_file_only` | The core refuses an inbound parameter or a parameter naming a host file or directory at load; the element is then inert (v2). |
+| `param_file_only` | An adopting or managed output sets a parameter only the local file may change: it is inert (v2). `param_file_only:<output>` refuses the revision for a detached output. See [Listening parameters of a detached output](#listening-parameters-of-a-detached-output). |
+| `detach_already_set_aside:<output>` | A local file for that output runs again and an earlier `.detached` file still exists. See [Detaching an adopted element (v2)](#detaching-an-adopted-element-v2). |
 | `secret_not_sealed` | The core refuses an unsealed secret at load; the element is then inert (v2). |
 | `adopt_retarget_with_local_secret:<output>` | The output adoption changes a destination while the local output keeps a secret the overlay does not replace (v2). |
 | `name_conflict` | A managed probe has the name of a local probe (v2). |
-| `param_invalid` | A managed probe or output has a type absent from the catalogue, an unknown parameter or a parameter of the wrong type (v2). Every managed output is refused this way in this version. |
+| `param_invalid` | A managed probe or output has a type absent from the catalogue, an unknown parameter or a parameter of the wrong type (v2). |
 | `type_not_licensed` | A managed probe has a type the licence does not cover (v2). |
 | `destination_not_allowed` | A managed output sends to a host outside the signed `allowed_destinations` (v2). |
 | `package_invalid` | The `package` block is malformed (v2). |
