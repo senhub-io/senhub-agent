@@ -2,7 +2,7 @@ SenHub Agent for Linux
 ======================
 
 This archive holds the senhub-agent binary. Full documentation:
-https://agent.senhub.io/docs/installation/
+https://agent.senhub.io/docs/latest/installation/
 
 On Debian, Ubuntu, RHEL and SUSE, prefer the .deb or .rpm package of the
 same release, or the apt / dnf / zypper repository at

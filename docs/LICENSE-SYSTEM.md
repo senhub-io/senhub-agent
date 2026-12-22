@@ -124,6 +124,7 @@ Source of truth: the `paidProbes` map in `internal/agent/services/license/probe_
 - **ibmi** - IBM i / Power Systems monitoring (JT400 JDBC bridge, senhub.ibmi.* semconv) — **Linux-only** agent runtime
 - **mssql_ha** - Deep SQL Server monitoring (Always On availability groups, HA topology) beyond the free `mssql` engine probe
 - **oracle_enterprise** - Deep Oracle monitoring (RAC, Data Guard, ASM, per-SQL) beyond the free `oracle` instance probe
+- **oracle_adr** - Oracle ADR diagnostic files read on the database host (alert log, ASM alert log, listener log, audit directory): typed ORA- error records and listener connection counts, no database account needed
 - **hyperv_ha** - Hyper-V cluster / failover monitoring beyond the free host-local `hyperv` probe
 - **vsphere_ha** - VMware vSphere cluster / HA monitoring
 - **ad_hybrid** - Active Directory hybrid-identity monitoring

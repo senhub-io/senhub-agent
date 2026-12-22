@@ -2037,6 +2037,17 @@ snake_case ids on the probe side, declared by the transformer
 | `senhub.oracle_enterprise.rac.network.io` | Counter `By` | `senhub.oracle_enterprise.rac.instance` | Cumulative SQL*Net bytes, per RAC instance |
 | `senhub.oracle_enterprise.rac.gc.blocks_received` | Counter `{block}` | `senhub.oracle_enterprise.rac.instance` | Global-cache CR blocks received (cumulative), per instance |
 | `senhub.oracle_enterprise.dataguard.apply_lag` / `transport_lag` | Gauge `s` | — | Standby apply / transport lag (v$dataguard_stats) |
+| `senhub.oracle_enterprise.sessions.active` | Gauge `{session}` | `senhub.oracle_enterprise.wait_class`, `senhub.oracle_enterprise.rac.instance` | Average active sessions over the interval, sampled by the agent from v$session/gv$session (no pack); on CPU counts as `CPU` |
+| `senhub.oracle_enterprise.sessions.active_by_event` / `_by_sql` / `_by_service` / `_by_module` / `_by_machine` / `_by_container` | Gauge `{session}` | `senhub.oracle_enterprise.event` / `.sql_id` / `.service_name` / `.module` / `.machine` / `.con_id`, plus `…rac.instance` | Same samples by one dimension, top N per dimension, remainder as `other` |
+| `senhub.oracle_enterprise.sessions.blocked` | Gauge `{session}` | `…rac.instance` | Average sessions waiting on another session |
+| `senhub.oracle_enterprise.sessions.blocking_chains` | Gauge `{chain}` | — | Most root blockers seen in one sample |
+| `senhub.oracle_enterprise.session_sampling.samples` / `.period` / `.skipped` | Gauge `{sample}` / Gauge `s` / Counter `{sample}` | — | Samples in the interval, effective period after back-off, cumulative lost samples |
+| `senhub.oracle_enterprise.top_sql.elapsed_time` / `.cpu_time` | Gauge `s` | `…sql_id`, `…plan_hash_value`, `…con_id`, `…rac.instance` | Delta over `top_sql_interval` from v$sqlstats/gv$sqlstats (no pack), top N by elapsed and by CPU |
+| `senhub.oracle_enterprise.top_sql.executions` / `.buffer_gets` / `.disk_reads` / `.rows_processed` | Gauge `{execution}` / `{get}` / `{read}` / `{row}` | same | Deltas for the same statements |
+| `senhub.oracle_enterprise.top_sql.cursors` | Gauge `{cursor}` | — | Rows read from v$sqlstats in the last reading |
+| `senhub.oracle_enterprise.collector.query.duration` | Gauge `s` | `senhub.oracle_enterprise.collector.query`, `…collector.family` | Last run of each probe query, fetch included; `ping` for the connection check |
+| `senhub.oracle_enterprise.collector.query.runs` / `.errors` / `.timeouts` | Counter `{run}` / `{error}` / `{timeout}` | same | Cumulative per query; a timeout also counts as an error |
+| `senhub.oracle_enterprise.collector.session.cpu_time` / `.logical_reads` / `.hard_parses` / `.executions` / `.network.sent` | Counter `s` / `{read}` / `{parse}` / `{execution}` / `By` | — | Cost of the probe's own session (v$mystat); resets when the session reconnects |
 
 ### 4.42 Probe `vsphere_ha` (VMware vSphere HA — vSAN + NSX-T)
 
@@ -2159,6 +2170,68 @@ per-name aggregate, hence `senhub.process.group.*`; `process.count`
 keeps the name the probe has always used for the count.
 
 The machine-wide values the probe also reports are in 4.44.
+
+### 4.46 Probe `oracle_adr` (Oracle ADR diagnostic files)
+
+The `oracle_adr` probe reads database, ASM and listener diagnostic logs on the database host and can read the audit directory. Alert and ASM records become OTLP log records with FATAL, ERROR, WARN or INFO severity derived from the ADR level, with selected incident and ORA errors raised to ERROR. Failed listener connections and TNS errors are emitted as ERROR records, successful listener connections are counted instead of logged individually, and privileged audit sessions use `oracle.audit.session` with WARN severity for a nonzero status. Counters are cumulative since the agent started, and every metric datapoint also has `metric_type=oracle_adr`.
+
+| Metric | Type / unit | Attributes | Notes |
+|---|---|---|---|
+| `senhub.oracle.adr.records` | Counter / `{record}` | `oracle.adr.source`, `oracle.adr.home`, `oracle.adr.severity` | OTLP log records emitted; source is `alert`, `asm`, `listener` or `audit` |
+| `senhub.oracle.adr.errors` | Counter / `{error}` | `oracle.adr.source`, `oracle.adr.home`, `oracle.error.code` | ORA or TNS code; at most 200 distinct codes, then `other` |
+| `senhub.oracle.listener.connections` | Counter / `{connection}` | `oracle.adr.home`, `oracle.service.name`, `client.address`, `oracle.client.program`, `oracle.listener.result` | Result is `success` or `failure`; combinations beyond `listener_max_clients` per home use `other` |
+| `senhub.oracle.adr.read` | Counter / `By` | `log.file.path` | Bytes read from the followed file |
+| `senhub.oracle.adr.rotations` | Counter / `{rotation}` | `log.file.path` | Rotations detected for the followed file |
+| `senhub.oracle.adr.truncations` | Counter / `{truncation}` | `log.file.path` | Truncations detected for the followed file |
+| `senhub.oracle.adr.decode_errors` | Counter / `{error}` | `log.file.path` | Record decoding errors for the followed file |
+| `senhub.oracle.adr.files` | Gauge / `{file}` | `oracle.adr.source` | Current number of followed alert, ASM or listener files |
+| `senhub.oracle.audit.files` | Gauge / `{file}` | `oracle.audit.dest` | Current number of files found in the audit directory |
+| `senhub.oracle.audit.size` | Gauge / `By` | `oracle.audit.dest` | Current total size of files found in the audit directory |
+| `senhub.oracle.audit.oldest.age` | Gauge / `s` | `oracle.audit.dest` | Age of the oldest file found in the audit directory |
+| `senhub.oracle.audit.anomalies` | Counter / `{anomaly}` | `oracle.audit.dest`, `oracle.audit.anomaly` | Audit files or records not readable as declared (length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error) |
+
+| Attribute | Type | Source | Notes |
+|---|---|---|---|
+| `oracle.adr.source` | string | Probe | `alert`, `asm`, `listener` or `audit` |
+| `oracle.adr.home` | string | Probe | ADR home associated with the record, for example `diag/rdbms/orcl/ORCL` |
+| `log.file.path` | string | File reader | Full path of the file containing the record |
+| `log.file.name` | string | File reader | Base name of the file containing the record |
+| `oracle.adr.org_id` | string | ADR XML record | ADR organization identifier |
+| `oracle.adr.comp_id` | string | ADR XML record | ADR component identifier |
+| `oracle.adr.msg_id` | string | ADR XML record | ADR message identifier |
+| `oracle.adr.msg_type` | string | ADR XML record | ADR message type, including `INCIDENT_ERROR` when present |
+| `oracle.adr.msg_group` | string | ADR XML record | ADR message group |
+| `oracle.adr.level` | int | ADR XML record | Numeric ADR severity level |
+| `host.name` | string | ADR XML record | Copied from ADR `host_id` |
+| `process.pid` | int | ADR XML record | Process identifier written by Oracle |
+| `oracle.pdb.name` | string | ADR XML record | Copied from ADR `con_name` |
+| `oracle.con_id` | int | ADR XML record | Container identifier |
+| `oracle.con_uid` | string | ADR XML record | Container unique identifier |
+| `oracle.incident.problem_key` | string | ADR XML record | Incident problem key |
+| `oracle.error.codes` | string | Probe | Comma-separated ORA or TNS codes extracted from the record |
+| `oracle.error.code` | string | Probe | First extracted code, for example `ORA-00600` |
+| `oracle.trace.file` | string | ADR XML record | Trace file associated with the record |
+| `oracle.incident.id` | int | ADR XML record | Incident identifier |
+| `EventName` | string | Probe | `oracle.adr.incident` for INCIDENT_ERROR records |
+| `oracle.listener.command` | string | Listener record | Listener command associated with the connection or request |
+| `oracle.service.name` | string | Listener record | Service named by the listener record |
+| `client.address` | string | Listener record | Client address |
+| `oracle.client.program` | string | Listener record | Client program |
+| `oracle.client.host` | string | Listener record | Client host |
+| `oracle.client.user` | string | Listener record | Client user |
+| `oracle.listener.rc` | int | Listener record | Listener return code |
+| `oracle.audit.action` | string | Audit record | Audited action |
+| `oracle.audit.db_user` | string | Audit record | Database user |
+| `oracle.audit.privilege` | string | Audit record | Privilege used by the session |
+| `oracle.audit.os_user` | string | Audit record | Operating-system user |
+| `oracle.audit.terminal` | string | Audit record | Terminal associated with the session |
+| `oracle.audit.userhost` | string | Audit record | User host associated with the session |
+| `oracle.audit.status` | int | Audit record | Audit return status; nonzero produces WARN severity |
+| `oracle.audit.anomaly` | string | Audit anomaly record | length_mismatch, oversized, future_mtime, read_error, duplicate_field or xml_error; event name `oracle.audit.anomaly` |
+| `oracle.audit.dbid` | string | Audit record | Database identifier written in the audit record |
+| `oracle.audit.session_id` | string | Audit record | Session identifier written in the audit record |
+
+The log-record timestamp is the time written by Oracle. The observed timestamp is the time at which the probe read the record.
 
 ## 6. Process for adding a convention
 

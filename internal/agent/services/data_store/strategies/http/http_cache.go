@@ -209,8 +209,21 @@ var DiscriminantTagsRegistry = map[string][]string{
 		"database", // per availability database
 	},
 	"oracle_enterprise": {
-		"wait_class", // ASH active sessions per wait class
-		"inst_id",    // per RAC instance
+		"wait_class",      // ASH and sampled active sessions per wait class
+		"inst_id",         // per RAC instance
+		"event",           // sampled active sessions per wait event
+		"sql_id",          // sampled active sessions and top SQL per statement
+		"plan_hash_value", // top SQL per execution plan
+		"con_id",          // per container (CDB/PDB)
+		"service_name",    // sampled active sessions per database service
+		"module",          // sampled active sessions per client module
+		"machine",         // sampled active sessions per client machine
+		"query",           // collector self-measurement per query
+	},
+	"oracle_adr": {
+		"log.file.path", "oracle.adr.source", "oracle.adr.home", "oracle.adr.severity",
+		"oracle.error.code", "oracle.service.name", "client.address", "oracle.client.program",
+		"oracle.listener.result", "oracle.audit.dest", "oracle.audit.anomaly",
 	},
 	"vsphere_ha": {
 		"metric_type",     // category filtering
