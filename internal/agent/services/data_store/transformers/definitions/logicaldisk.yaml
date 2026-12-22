@@ -288,7 +288,7 @@ metrics:
     unit: "bytes"
     multi_instance_labels: ["device"]
     category: "performance"
-    platforms: ["linux"]
+    platforms: ["linux", "aix"]
     description: "Bytes transferred by the block device since boot, by direction"
     otel:
       name: system.disk.io
@@ -305,7 +305,7 @@ metrics:
     unit: "bytes"
     multi_instance_labels: ["device"]
     category: "performance"
-    platforms: ["linux"]
+    platforms: ["linux", "aix"]
     description: "Bytes transferred by the block device since boot, by direction"
     otel:
       name: system.disk.io

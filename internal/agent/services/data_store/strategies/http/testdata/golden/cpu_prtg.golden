@@ -160,6 +160,54 @@
     "unit": "Count"
   },
   {
+    "channel": "LPAR Entitled Capacity Consumed",
+    "value": 99.5,
+    "float": 1,
+    "unit": "Percent"
+  },
+  {
+    "channel": "LPAR Entitled Processing Capacity",
+    "value": 53.5,
+    "float": 1,
+    "unit": "Count"
+  },
+  {
+    "channel": "LPAR Logical Processors Busy",
+    "value": 111,
+    "float": 1,
+    "unit": "Percent"
+  },
+  {
+    "channel": "LPAR Online Virtual Processors",
+    "value": 76.5,
+    "float": 1,
+    "unit": "Count"
+  },
+  {
+    "channel": "LPAR Physical Processors Consumed",
+    "value": 88,
+    "float": 1,
+    "unit": "Count"
+  },
+  {
+    "channel": "LPAR SMT Threads per Processor",
+    "value": 88,
+    "float": 1,
+    "unit": "Count"
+  },
+  {
+    "channel": "LPAR Shared Pool Idle Processors",
+    "value": 42,
+    "float": 1,
+    "unit": "Count"
+  },
+  {
+    "channel": "LPAR Shared Pool Size",
+    "value": 65,
+    "float": 1,
+    "unit": "Count"
+  },
+  {
     "channel": "Processes Running",
     "value": 111,
     "float": 1,

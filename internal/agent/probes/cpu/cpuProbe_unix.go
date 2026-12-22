@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !aix
 
 // internal/agent/probes/host/cpuProbe_unix.go
 package cpu

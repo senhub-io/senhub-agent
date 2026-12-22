@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !aix
 
 // internal/agent/probes/host/memoryProbe_unix.go
 package memory

@@ -1,0 +1,6 @@
+
+System configuration: type=Shared mode=Uncapped smt=4 lcpu=16 mem=32768MB psize=24 ent=2.00 
+
+%user  %sys  %wait  %idle physc %entc  lbusy   app  vcsw phint
+----- ----- ------ ------ ----- ----- ------ ----- ----- -----
+ 12.4   4.1    0.8   82.7  0.61  30.5    9.8 18.42  2214     3

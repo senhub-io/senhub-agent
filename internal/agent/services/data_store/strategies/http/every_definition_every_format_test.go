@@ -104,7 +104,7 @@ func TestEveryDefinitionRendersOnEveryOutput(t *testing.T) {
 			}
 			all := (&cacheAdapter{cache: cache, registry: registry}).GetAll()
 			resolved := map[string]bool{}
-			for _, goos := range []string{"linux", "windows", "darwin"} {
+			for _, goos := range []string{"linux", "windows", "darwin", "aix"} {
 				seenSeries := map[string]string{}
 				for _, cm := range all {
 					if md, ok := byName[cm.MetricName]; ok && !md.RunsOn(goos) {

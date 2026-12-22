@@ -5,6 +5,9 @@
 
 # Process Monitor
 
+!!! note "AIX"
+    On AIX the probe reads `ps` and the start time from `/proc/<pid>/psinfo`; open file counts are not reported. See [AIX support](../aix.md).
+
 The `process` probe monitors the local process table, reporting per-process
 CPU utilization, memory usage, thread count, open file descriptors and uptime,
 plus a roll-up over the processes sharing a name. Equivalent to PRTG's "Top

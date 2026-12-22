@@ -243,6 +243,7 @@ var DiscriminantTagsRegistry = map[string][]string{
 	"linux_logs":       {},
 	"kubernetes_logs":  {},
 	"windows_eventlog": {},
+	"errpt":            {"errpt_class", "errpt_type"},
 	"snmp_trap":        {},
 
 	// Active checks (Pro): one URL per instance, split by url like their
