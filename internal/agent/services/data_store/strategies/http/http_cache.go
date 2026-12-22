@@ -626,7 +626,8 @@ type CachedMetric struct {
 	MetricName string
 	Tags       map[string]string
 
-	// PRTGChannel carries the probe-chosen name from private prtg_metric_id without exposing it in Tags.
+	// PRTGChannel is the exact name a probe pins with the private
+	// prtg_channel_exact tag; prtg_metric_id stays a push-only override.
 	PRTGChannel string
 
 	// Histogram is the native distribution payload for OTLP-ingested
@@ -895,8 +896,11 @@ func (c *MetricCache) AddDataPointsWithTransformer(dataPoints []datapoint.DataPo
 		var prtgChannel string
 		for _, tag := range dp.Tags {
 			if tag.Private {
-				if tag.Key == "prtg_metric_id" {
-					prtgChannel = strings.ReplaceAll(tag.Value, "[name]", dp.Name)
+				// prtg_metric_id is deliberately ignored here: the pull
+				// endpoint has always rendered transformer names, and
+				// PRTG keys channel history by name.
+				if tag.Key == "prtg_channel_exact" {
+					prtgChannel = tag.Value
 				}
 				continue
 			}

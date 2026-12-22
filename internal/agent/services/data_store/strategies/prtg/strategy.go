@@ -214,9 +214,16 @@ func filter[T any](ss []T, test func(T) bool) (ret []T) {
 }
 
 func metricId(p datapoint.DataPoint) string {
-	// Find a tag named "metric_id"
+	// An exact channel name wins over everything: the probe has pinned
+	// the channel byte for byte.
 	for _, t := range p.Tags {
-		if t.Key == "prtg_metric_id" {
+		if t.Key == prtgChannelExactTag {
+			return t.Value
+		}
+	}
+
+	for _, t := range p.Tags {
+		if t.Key == prtgMetricIDTag {
 			return strings.Replace(t.Value, "[name]", p.Name, -1)
 		}
 	}
@@ -279,10 +286,14 @@ func (s *SyncStrategyPrtg) DoSync() error {
 	return nil
 }
 
-// prtgMetricIDTag is the per-probe override of the channel name. Kept in
-// sync with data_store.PrtgTagName; duplicated rather than imported to
-// avoid a strategy depending on its parent package.
-const prtgMetricIDTag = "prtg_metric_id"
+// prtgMetricIDTag and prtgChannelExactTag are the per-probe overrides of
+// the channel name. Kept in sync with data_store.PrtgTagName and
+// data_store.PrtgChannelExactTagName; duplicated rather than imported
+// to avoid a strategy depending on its parent package.
+const (
+	prtgMetricIDTag     = "prtg_metric_id"
+	prtgChannelExactTag = "prtg_channel_exact"
+)
 
 type PrtgResult struct {
 	Channel string  `json:"channel"`
@@ -375,12 +386,17 @@ func (s *SyncStrategyPrtg) withoutPRTGSkipped(data []datapoint.DataPoint) []data
 // what the pull endpoint has always done. The push path used to emit the
 // raw internal metric id instead, so the same device showed
 // "cpu_core_usage" when the agent pushed and "CPU Core 0 Usage" when PRTG
-// pulled — one device, two channel sets, depending only on transport
-// (#293).
+// pulled — one device, two channel sets, depending only on transport (#293).
 //
-// An explicit prtg_metric_id tag still wins: a probe that sets it is
-// naming its own channel on purpose.
+// An explicit prtg_channel_exact or prtg_metric_id tag still wins: a
+// probe that sets one is naming its own channel on purpose.
 func (s *SyncStrategyPrtg) channelName(p datapoint.DataPoint) string {
+	for _, t := range p.Tags {
+		if t.Key == prtgChannelExactTag {
+			return t.Value
+		}
+	}
+
 	for _, t := range p.Tags {
 		if t.Key == prtgMetricIDTag {
 			return strings.ReplaceAll(t.Value, "[name]", p.Name)

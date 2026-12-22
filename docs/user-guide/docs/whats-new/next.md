@@ -10,7 +10,7 @@
 
 ## PRTG output
 
-- **The PRTG pull endpoint (`/api/{agentkey}/prtg/metrics/{probe}`) uses the channel name a probe chooses for a measurement, as the PRTG push output already did.** Before, the pull endpoint fell back to a generic name for such a measurement, so one device could show two channel sets depending on the transport.
+- **A probe can pin the exact name of a PRTG channel, both on the pull endpoint and in the push output.** In this version, only `azure_monitor` with `legacy_channels: true` does so. Every other probe keeps the channel names it had. In particular, the differing pull and push names of `ping_gateway`, `ping_webapp`, and `load_webapp` are unchanged.
 
 ## OTLP output
 
