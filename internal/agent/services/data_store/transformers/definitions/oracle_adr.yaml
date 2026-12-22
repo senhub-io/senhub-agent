@@ -15,7 +15,7 @@ metrics:
     unit: "#"
     category: "status"
     multi_instance_labels: ["oracle.adr.source", "oracle.adr.home", "oracle.adr.severity"]
-    description: "Cumulative count of OTLP log records emitted by the Oracle ADR probe"
+    description: "Cumulative count of log records exported by the Oracle ADR probe, plus the entries of a text listener log, which are counted without being exported"
     otel:
       name: senhub.oracle.adr.records
       unit: "{record}"
@@ -31,7 +31,7 @@ metrics:
     unit: "#"
     category: "status"
     multi_instance_labels: ["oracle.adr.source", "oracle.adr.home", "oracle.error.code"]
-    description: "Cumulative count of ORA and TNS error codes found in followed records, with codes beyond 200 distinct values grouped under other"
+    description: "Cumulative count of ORA error codes found in alert and ASM records, with codes beyond 200 distinct values grouped under other"
     otel:
       name: senhub.oracle.adr.errors
       unit: "{error}"
@@ -41,23 +41,20 @@ metrics:
       oracle.adr.home: oracle.adr.home
       oracle.error.code: oracle.error.code
 
-  - name: "senhub.oracle.listener.connections"
-    channel: "oracle_listener_connections_{oracle.adr.home}_{oracle.service.name}_{client.address}_{oracle.client.program}_{oracle.listener.result}"
-    display_name: "Oracle Listener Connections {oracle.adr.home} {oracle.service.name} {client.address} {oracle.client.program} {oracle.listener.result}"
+  - name: "senhub.oracle.listener.entries"
+    channel: "oracle_listener_entries_{oracle.adr.home}_{oracle.listener.rc}"
+    display_name: "Oracle Listener Entries {oracle.adr.home} {oracle.listener.rc}"
     unit: "#"
     category: "status"
-    multi_instance_labels: ["oracle.adr.home", "oracle.service.name", "client.address", "oracle.client.program", "oracle.listener.result"]
-    description: "Cumulative count of listener connections by home, service, client address, client program and result"
+    multi_instance_labels: ["oracle.adr.home", "oracle.listener.rc"]
+    description: "Cumulative count of XML listener log entries by return code, 0 included; unknown when the code cannot be read"
     otel:
-      name: senhub.oracle.listener.connections
-      unit: "{connection}"
+      name: senhub.oracle.listener.entries
+      unit: "{entry}"
       type: counter
     tag_to_attribute:
       oracle.adr.home: oracle.adr.home
-      oracle.service.name: oracle.service.name
-      client.address: client.address
-      oracle.client.program: oracle.client.program
-      oracle.listener.result: oracle.listener.result
+      oracle.listener.rc: oracle.listener.rc
 
   - name: "senhub.oracle.adr.read"
     channel: "oracle_adr_read_{log.file.path}"
