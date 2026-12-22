@@ -40,6 +40,10 @@ type (
 	OverlayTarget  = iextension.OverlayTarget
 	OverlayProbe   = iextension.OverlayProbe
 	EntitySwitches = iextension.EntitySwitches
+	// OverlayOutput is one local output; DetachedFile one file set aside
+	// as <file>.detached.
+	OverlayOutput = iextension.OverlayOutput
+	DetachedFile  = iextension.DetachedFile
 	// ManagedProbe is a whole probe an overlay adds; CatalogProbe and
 	// CatalogParam describe the probe types the agent can run.
 	ManagedProbe = iextension.ManagedProbe

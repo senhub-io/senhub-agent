@@ -69,6 +69,7 @@ func (t *overlayTarget) Probes() []extension.OverlayProbe {
 	}
 	envDefined := EnvProbeSources(names)
 	reported, secretBearing, _ := reportedProbes(t.configPath)
+	files := probeSourceFiles(t.configPath)
 	out := make([]extension.OverlayProbe, 0, len(t.cfg.Probes))
 	for _, p := range t.cfg.Probes {
 		seconds, _ := wholeSeconds(p.Params["interval"])
@@ -83,7 +84,7 @@ func (t *overlayTarget) Probes() []extension.OverlayProbe {
 		} else {
 			targetParams = nil
 		}
-		out = append(out, extension.OverlayProbe{
+		probe := extension.OverlayProbe{
 			Name:            p.Name,
 			Type:            p.Type,
 			DisabledLocally: p.Enabled != nil && !*p.Enabled,
@@ -92,6 +93,28 @@ func (t *overlayTarget) Probes() []extension.OverlayProbe {
 			Params:          reported[p.Name],
 			SecretParams:    secretBearing[p.Name],
 			TargetParams:    targetParams,
+		}
+		if len(envDefined[p.Name]) == 0 {
+			if f, ok := files[p.Name]; ok {
+				probe.File = f.File
+				probe.FileProbes = f.Count
+			}
+		}
+		out = append(out, probe)
+	}
+	return out
+}
+
+// Outputs lists the outputs of the loaded configuration with the
+// strategies.d file of each; an output written in the main file has none.
+func (t *overlayTarget) Outputs() []extension.OverlayOutput {
+	files := outputSourceFiles(t.configPath)
+	out := make([]extension.OverlayOutput, 0, len(t.cfg.Storage))
+	for _, s := range t.cfg.Storage {
+		out = append(out, extension.OverlayOutput{
+			Name: s.Name,
+			Type: s.Name,
+			File: files[s.Name],
 		})
 	}
 	return out
