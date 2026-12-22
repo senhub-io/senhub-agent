@@ -12,7 +12,7 @@ and by area. Later notes open with a short summary of the release instead.
 | Version | Date | Headline |
 |---|---|---|
 | [**Next (unreleased)**](next.md) | in progress | — |
-| [**0.7.4**](0.7.4.md) | 2026-12-21 | Fleet sees each probe's last collection and each output's last delivery, asks for a diagnostics report and restarts the agent; more robust updates and rollbacks on Linux and Windows; ping out of the box on Debian and Ubuntu; large SNMP devices stay on the map |
+| [**0.7.4**](0.7.4.md) | 2026-12-21 | A fleet management server sees each probe's last collection and each output's last delivery, asks for a diagnostics report and restarts the agent; more robust updates and rollbacks on Linux and Windows; ping out of the box on Debian and Ubuntu; large SNMP devices stay on the map |
 | [**0.7.3**](0.7.3.md) | 2026-12-07 | Standard entity attribute names (Toise 0.27.0 required); SNMP links only toward mapped ports; no key-migration notice on a fresh install; `monitors` links expire with a silent target; tail through an unterminated last line; Fleet reconnection no longer taken for a copied machine |
 | [**0.7.2**](0.7.2.md) | 2026-12-02 | Steadier SNMP topology (no deletion on a missed sweep, stable keys with LLDP, CDP links); metrics, traces and events kept across outages; OpAMP adoption, sealed secrets, licences and updates (Enterprise); bounded IBM i reads; installed software in the topology |
 | [**0.7.1**](0.7.1.md) | 2026-11-12 | OpAMP remote management (Enterprise); parallel probe scheduling with offsets and collect_timeout; PRTG/Nagios first-read wait; delegated licence keys; broader log masking; OTLP JSON support; subcommand help; OCI labels |
