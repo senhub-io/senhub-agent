@@ -109,6 +109,15 @@ type ParamSpec struct {
 	// or adopted probe: a filter, an include or exclude list, a timeout, a
 	// metric selection. Anything else keeps its local value; refuse by default.
 	TestOverridable bool `json:"test_overridable,omitempty"`
+	// AdoptOverridable marks an output parameter a fleet overlay may change
+	// when it adopts the output while a local secret stays behind: delivery
+	// tuning such as a cadence, a timeout, a batch or buffer size, retries,
+	// compression. Anything else keeps its local value; refuse by default.
+	AdoptOverridable bool `json:"adopt_overridable,omitempty"`
+	// Inbound marks a listener setting of an output a poller reads (bind
+	// address, port, served endpoints, the key that opens the console): an
+	// overlay never sets or changes it.
+	Inbound bool `json:"inbound,omitempty"`
 }
 
 // Condition is one "sibling key has one of these values" test.

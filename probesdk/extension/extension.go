@@ -31,6 +31,7 @@ type (
 	Health       = iextension.Health
 	ProbeHealth  = iextension.ProbeHealth
 	OutputHealth = iextension.OutputHealth
+	OutputQueue  = iextension.OutputQueue
 	ConfigFile   = iextension.ConfigFile
 	CheckLine    = iextension.CheckLine
 	DoctorInput  = iextension.DoctorInput
@@ -44,11 +45,13 @@ type (
 	// as <file>.detached.
 	OverlayOutput = iextension.OverlayOutput
 	DetachedFile  = iextension.DetachedFile
-	// ManagedProbe is a whole probe an overlay adds; CatalogProbe and
-	// CatalogParam describe the probe types the agent can run.
-	ManagedProbe = iextension.ManagedProbe
-	CatalogProbe = iextension.CatalogProbe
-	CatalogParam = iextension.CatalogParam
+	// ManagedProbe and ManagedOutput are whole elements an overlay adds
+	// or adopts; CatalogProbe and CatalogParam describe the probe types
+	// the agent can run.
+	ManagedProbe  = iextension.ManagedProbe
+	ManagedOutput = iextension.ManagedOutput
+	CatalogProbe  = iextension.CatalogProbe
+	CatalogParam  = iextension.CatalogParam
 	// FullCatalog and CatalogOutput carry the whole parameter description
 	// of every probe and output type (Host.FullCatalog).
 	FullCatalog   = iextension.FullCatalog
@@ -69,6 +72,8 @@ type (
 
 	// DebugWindowHost is the optional Host side of a temporary debug log level.
 	DebugWindowHost = iextension.DebugWindowHost
+	// DetachedOutputHost is the optional Host side for comparing a managed output with the file it replaces.
+	DetachedOutputHost = iextension.DetachedOutputHost
 )
 
 // ProbeTestMaxSample bounds the point sample returned by a probe test.

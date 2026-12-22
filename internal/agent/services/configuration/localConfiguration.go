@@ -24,12 +24,15 @@ import (
 
 // LocalConfigurationData represents the YAML configuration structure
 type LocalConfigurationData struct {
-	ConfigVersion int               `yaml:"config_version"` // Configuration format version
-	Agent         LocalAgentConfig  `yaml:"agent"`
-	Storage       []StorageConfig   `yaml:"storage"`
-	Probes        []ProbeConfig     `yaml:"probes"`
-	AutoUpdate    *AutoUpdateConfig `yaml:"auto_update,omitempty"`
-	Cache         *CacheConfig      `yaml:"cache,omitempty"`
+	ConfigVersion int              `yaml:"config_version"` // Configuration format version
+	Agent         LocalAgentConfig `yaml:"agent"`
+	Storage       []StorageConfig  `yaml:"storage"`
+	// DisabledOutputs are the outputs an overlay disabled: never
+	// instantiated, kept so the health can report them.
+	DisabledOutputs []StorageConfig   `yaml:"-"`
+	Probes          []ProbeConfig     `yaml:"probes"`
+	AutoUpdate      *AutoUpdateConfig `yaml:"auto_update,omitempty"`
+	Cache           *CacheConfig      `yaml:"cache,omitempty"`
 	// Logs holds the settings of the agent's log rail. Absent, the
 	// default masking preset applies.
 	Logs *LogsConfig `yaml:"logs,omitempty"`
@@ -392,8 +395,9 @@ func (lc *LocalConfiguration) GetConfiguration() ConfigurationData {
 
 	// Convert local config format to remote config format
 	return ConfigurationData{
-		StorageConfig: lc.snapshot().Storage,
-		Probes:        lc.snapshot().Probes,
+		StorageConfig:   lc.snapshot().Storage,
+		DisabledStorage: lc.snapshot().DisabledOutputs,
+		Probes:          lc.snapshot().Probes,
 		Agent: AgentConfig{
 			RegistryUrl:        autoUpdate.URL,
 			Version:            updateVersion,
