@@ -3,6 +3,7 @@ package otlp
 import (
 	"context"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -185,7 +186,7 @@ func TestLocalEndpointFormsAreDialled(t *testing.T) {
 				name:     "http URL escaped zone",
 				protocol: "http",
 				endpoint: func(port string) string {
-					return "http://[" + ipText + "%25" + zone + "]:" + port
+					return "http://[" + ipText + "%25" + url.PathEscape(zone) + "]:" + port
 				},
 			},
 		} {
