@@ -25,11 +25,12 @@ const minMaskedLen = 4
 var substituted = &substitutedValues{}
 
 type substitutedValues struct {
-	mu   sync.RWMutex
-	cur  map[string]struct{}
-	prev map[string]struct{}
-	// ordered is the union of both generations, longest first, so a value
-	// that contains another is masked whole.
+	mu        sync.RWMutex
+	cur       map[string]struct{}
+	prev      map[string]struct{}
+	transient map[string]int
+	// ordered is the union of both generations and the transient values,
+	// longest first, so a value that contains another is masked whole.
 	ordered []string
 }
 
@@ -62,11 +63,14 @@ func (s *substitutedValues) rotate(next map[string]struct{}) {
 }
 
 func (s *substitutedValues) rebuild() {
-	union := make(map[string]struct{}, len(s.cur)+len(s.prev))
+	union := make(map[string]struct{}, len(s.cur)+len(s.prev)+len(s.transient))
 	for v := range s.cur {
 		union[v] = struct{}{}
 	}
 	for v := range s.prev {
+		union[v] = struct{}{}
+	}
+	for v := range s.transient {
 		union[v] = struct{}{}
 	}
 	s.ordered = s.ordered[:0]
@@ -108,6 +112,43 @@ func RecordSubstituted(values ...string) {
 		}
 	}
 	substituted.rebuild()
+}
+
+// MaskTransient makes the log sanitizers mask values until release is
+// called, for secrets that live only for one operation and are never part
+// of a configuration load. Values shorter than minMaskedLen are ignored.
+// release is safe to call more than once.
+func MaskTransient(values ...string) (release func()) {
+	substituted.mu.Lock()
+	if substituted.transient == nil {
+		substituted.transient = map[string]int{}
+	}
+	for _, v := range values {
+		if len(v) >= minMaskedLen {
+			substituted.transient[v]++
+		}
+	}
+	substituted.rebuild()
+	substituted.mu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			substituted.mu.Lock()
+			defer substituted.mu.Unlock()
+			for _, v := range values {
+				if len(v) < minMaskedLen {
+					continue
+				}
+				if substituted.transient[v] <= 1 {
+					delete(substituted.transient, v)
+				} else {
+					substituted.transient[v]--
+				}
+			}
+			substituted.rebuild()
+		})
+	}
 }
 
 func maskSubstituted(in string) string { return substituted.mask(in) }
