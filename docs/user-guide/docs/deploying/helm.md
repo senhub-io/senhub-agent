@@ -86,7 +86,7 @@ image that holds the paid probes.
 
 ## Licence
 
-The free tier needs none. For the paid probes (with `edition: full`), the
+The Core offer needs none. For the paid probes (with `edition: full`), the
 token is a key of the same Secret, as an environment variable:
 
 ```bash

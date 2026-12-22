@@ -1,0 +1,13 @@
+Unit: KB
+--------------------------------------------------------------------------------------
+               size       inuse        free         pin     virtual  available   mmode
+memory     33554432    32069540     1484892     6013700    14318212   18221036     Ded
+pg space    8388608       84724
+
+               work        pers        clnt       other
+pin         4703020           0           0     1310680
+in use     14318212           0    17751328
+
+PageSize   PoolSize       inuse        pgsp         pin     virtual
+s    4 KB         -    22106276       84724     3412388    12354948
+m   64 KB         -     9963264           0     2601312     1963264

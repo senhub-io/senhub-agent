@@ -1,0 +1,26 @@
+             12586405 total address trans. faults
+               102380 page ins
+               523871 page outs
+                   17 paging space page ins
+                   42 paging space page outs
+                    0 total reclaims
+              6612009 zero filled pages faults
+                31023 executable filled pages faults
+                    0 pages examined by clock
+                    0 revolutions of the clock hand
+                    0 pages freed by the clock
+                 9014 backtracks
+                    0 free frame waits
+                    0 extend XPT waits
+                30271 pending I/O waits
+               626251 start I/Os
+               322107 iodones
+            381026874 cpu context switches
+             27740110 device interrupts
+              1950322 software interrupts
+             58190245 decrementer interrupts
+                10321 mpc-sent interrupts
+                10321 mpc-receive interrupts
+                65511 phantom interrupts
+                    0 traps
+            702418236 syscalls

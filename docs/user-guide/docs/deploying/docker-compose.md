@@ -104,13 +104,13 @@ docker buildx imagetools inspect ghcr.io/senhub-io/senhub-agent-oss:0.7.4 | grep
     image: ghcr.io/senhub-io/senhub-agent-oss@sha256:<digest>
 ```
 
-`senhub-agent-oss` is the open source image, which holds the free probes
+`senhub-agent-oss` is the open source image, which holds the Core probes
 only; `senhub-agent` is the full one. Switching from one to the other is an
 edit of the `image` line.
 
 ## Licence
 
-The free tier needs none. For the paid probes, add the licence as a secret
+The Core offer needs none. For the paid probes, add the licence as a secret
 file, the same way as the token:
 
 ```yaml

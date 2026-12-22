@@ -125,7 +125,7 @@ func TestEveryRegisteredMetricProbeHasATemplate(t *testing.T) {
 				emits = true
 			}
 		}
-		if !emits {
+		if !emits || !runsOnSupportedPlatform(name) {
 			continue
 		}
 		declared := false
@@ -283,4 +283,20 @@ func TestTheImportAsksForTheTemplateDashboards(t *testing.T) {
 			t.Errorf("hostGroupsOnly=%v: rules = %v, want templateDashboards created and updated", hostGroupsOnly, rules)
 		}
 	}
+}
+
+// runsOnSupportedPlatform is false for a probe that only runs on an
+// operating system the agent is not published for (errpt on AIX): no
+// server template set exists for it yet.
+func runsOnSupportedPlatform(probeType string) bool {
+	s, ok := probes.ProbeSpecFor(probeType)
+	if !ok {
+		return true
+	}
+	for _, p := range supportedPlatforms {
+		if s.RunsOn(p) {
+			return true
+		}
+	}
+	return false
 }

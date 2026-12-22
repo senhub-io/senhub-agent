@@ -72,7 +72,7 @@ func probeSourceFiles(configPath string) map[string]elementFile {
 	return out
 }
 
-func outputSourceFiles(configPath string) map[string]string {
+func outputSourceFiles(configPath string) map[string]elementFile {
 	root, ok := multiFileDir(configPath)
 	if !ok {
 		return nil
@@ -83,7 +83,7 @@ func outputSourceFiles(configPath string) map[string]string {
 		return nil
 	}
 
-	out := make(map[string]string)
+	out := make(map[string]elementFile)
 	for _, file := range files {
 		// #nosec G304 - path is under the configuration directory
 		raw, err := os.ReadFile(file)
@@ -96,9 +96,9 @@ func outputSourceFiles(configPath string) map[string]string {
 			continue
 		}
 
-		source := "strategies.d/" + filepath.Base(file)
+		base := filepath.Base(file)
 		for name := range outputs {
-			out[name] = source
+			out[name] = elementFile{File: "strategies.d/" + base, Count: len(outputs)}
 		}
 	}
 

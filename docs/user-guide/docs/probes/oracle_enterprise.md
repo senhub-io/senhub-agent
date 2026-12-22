@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/oracle_enterprise.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro**: requires a Pro or Enterprise license.
+    **License: Enterprise**: requires an Enterprise license.
 
 # Oracle Database (Enterprise)
 
@@ -18,7 +18,7 @@ One probe instance monitors one Oracle service (SID / PDB); add more instances f
     database licensed for the pack. Session sampling and Top SQL are separate
     features: they read `v$session` and `v$sqlstats`, not ASH or AWR, and need no
     Oracle pack. The `awr.*` metrics come from `v$sysmetric`, not from AWR, and
-    also need no pack. For a Standard Edition instance, the Free
+    also need no pack. For a Standard Edition instance, the Core
     [Oracle Database](oracle.md) probe also works.
 
 ## Oracle licensing: which view needs which pack

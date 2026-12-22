@@ -428,12 +428,12 @@
     function renderLicense(lic, catalog, configured) {
         lic = lic || {};
         const tier = (lic.tier || 'free').toLowerCase();
-        const tierLabel = tier.charAt(0).toUpperCase() + tier.slice(1);
+        const tierLabel = tier === 'free' ? 'Core' : 'Enterprise';
         let p;
         if (lic.status === 'expired') p = pill('err', 'expired');
         else if (lic.status === 'grace_period') p = pill('warn', tierLabel + ', grace period');
         else if (lic.status === 'active') p = pill('pro', tierLabel);
-        else p = pill('off', 'Free');
+        else p = pill('off', 'Core');
         $('lic-pill').innerHTML = p;
         const sum = catalog ? LicenceView.summarise(catalog.probes, configured) : null;
         const licensed = lic.status === 'active' || lic.status === 'grace_period';
@@ -447,9 +447,9 @@
             ['Expires', expires]
         ];
         if (sum && licensed) {
-            rows.push(['Covered by this licence', '<span title="' + esc(sum.covered.join(', ')) + '">' + plural(sum.covered.length, 'Pro probe type') + '</span> <a class="small" href="' + WEB + 'probes?new=1&cat=pro#picker">list</a>']);
+            rows.push(['Covered by this licence', '<span title="' + esc(sum.covered.join(', ')) + '">' + plural(sum.covered.length, 'Enterprise probe type') + '</span> <a class="small" href="' + WEB + 'probes?new=1&cat=pro#picker">list</a>']);
         } else if (sum) {
-            rows.push(['Free tier', plural(sum.freeCount, 'probe type')]);
+            rows.push(['Core', plural(sum.freeCount, 'probe type')]);
         } else {
             rows.push(['Covered by this licence', '-']);
         }
@@ -458,7 +458,7 @@
                 const kind = u.state === 'running' ? 'ok' : (u.state === 'failing' || u.state === 'not covered' ? 'err' : 'off');
                 return '<div class="lic-use" title="' + esc(u.reason || u.name) + '"><code>' + esc(u.type) + '</code> ' + pill(kind, u.state) + '</div>';
             });
-            rows.push(['In use', items.length ? items.join('') : '<span class="muted">no Pro probe configured</span>']);
+            rows.push(['In use', items.length ? items.join('') : '<span class="muted">no Enterprise probe configured</span>']);
         }
         rows.push(['Agent key', '<span title="' + esc(READ_KEY) + '">' + esc(shortKey(READ_KEY)) + '</span><button type="button" class="btn sm" id="copy-key">Copy</button><span class="copied hide" id="copied">copied</span>']);
         $('lic-kv').innerHTML = rows.map(r => '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>').join('');

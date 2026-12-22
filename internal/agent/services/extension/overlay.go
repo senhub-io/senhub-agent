@@ -126,6 +126,10 @@ type OverlayOutput struct {
 	// TargetParams are the sorted names of the reported parameters that say
 	// where the output connects (IsTargetParam).
 	TargetParams []string
+	// FileOutputs is how many outputs File defines; 0 when File is empty.
+	// The loader refuses more than one, but a server must not set aside a
+	// file whose other outputs it would take down with it.
+	FileOutputs int
 }
 
 // DetachedFile is a configuration file the agent set aside as

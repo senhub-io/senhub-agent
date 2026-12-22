@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/ad_hybrid.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro**: requires a Pro or Enterprise license.
+    **License: Enterprise**: requires an Enterprise license.
 
 # Azure AD Connect Health
 

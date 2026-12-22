@@ -37,6 +37,8 @@ import (
 // matching `journalctl` defaults.
 const DefaultPriority = 7
 
+var errStopped = errors.New("linux_logs: stop requested before the journal reader started")
+
 // Respawn backoff bounds for the journalctl supervisor. When the subprocess
 // dies unexpectedly the supervisor waits, then respawns it, doubling the wait
 // on each consecutive fast failure up to the max so a crash-looping journalctl
@@ -226,7 +228,8 @@ func (p *LinuxLogsProbe) Collect() ([]data_store.DataPoint, error) {
 // goroutine, then starts a supervisor that respawns the subprocess if it
 // dies unexpectedly (journald restart, OOM-kill, crash) so log collection
 // resumes without an agent restart. quitChannel is honored: when closed, the
-// active subprocess is terminated and the supervisor returns.
+// active subprocess is terminated and the supervisor returns. A quit during
+// the catch-up run kills that run; no reader or supervisor starts.
 func (p *LinuxLogsProbe) OnStart(quitChannel chan struct{}) error {
 	p.moduleLogger.Info().
 		Strs("units", p.config.Units).
@@ -243,7 +246,11 @@ func (p *LinuxLogsProbe) OnStart(quitChannel chan struct{}) error {
 	}
 	go p.saveCursorsLoop(quitChannel)
 
-	reader, err := newJournalReader(p.config, p.moduleLogger, p.GetName(), p.LogTargets(), &p.emitted, p.cursors)
+	reader, err := newJournalReader(quitChannel, p.config, p.moduleLogger, p.GetName(), p.LogTargets(), &p.emitted, p.cursors)
+	if errors.Is(err, errStopped) {
+		p.moduleLogger.Info().Msg("Stop requested while catching up the journal; not following")
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("start journal reader: %w", err)
 	}
@@ -318,7 +325,10 @@ func (p *LinuxLogsProbe) respawn(quitChannel chan struct{}, dead *journalReader,
 		case <-time.After(*backoff):
 		}
 
-		reader, err := newJournalReader(p.config, p.moduleLogger, p.GetName(), p.LogTargets(), &p.emitted, p.cursors)
+		reader, err := newJournalReader(quitChannel, p.config, p.moduleLogger, p.GetName(), p.LogTargets(), &p.emitted, p.cursors)
+		if errors.Is(err, errStopped) {
+			return nil
+		}
 		if err != nil {
 			p.moduleLogger.Error().
 				Err(err).
@@ -336,10 +346,14 @@ func (p *LinuxLogsProbe) respawn(quitChannel chan struct{}, dead *journalReader,
 // OnShutdown is the explicit shutdown entry point used by the agent's
 // probe lifecycle manager. Honors the supplied deadline. The stop marks the
 // exit expected, so the supervisor treats it as a requested stop and returns
-// without respawning.
+// without respawning. A start interrupted during the catch-up left no reader,
+// and the position it reached is still saved so it is not read again.
 func (p *LinuxLogsProbe) OnShutdown(ctx context.Context) error {
 	reader := p.currentReader()
 	if reader == nil {
+		if p.cursors != nil {
+			return p.cursors.flush()
+		}
 		return nil
 	}
 	err := reader.stop(ctx)

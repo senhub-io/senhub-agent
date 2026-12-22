@@ -157,6 +157,24 @@ type Host interface {
 	ElementDirWritable(dir string) error
 }
 
+// DebugWindowHost is implemented by a Host that can raise the log level for a
+// while above the level in force and put it back. It is separate from Host so
+// existing Host implementations keep compiling.
+type DebugWindowHost interface {
+	// OpenDebugWindow logs every module at debug, or only the modules of the
+	// named probe types, until CloseDebugWindow, replacing a window already
+	// open. A probe type must match ^[a-z0-9_]{1,64}$.
+	OpenDebugWindow(probeTypes []string) error
+
+	// CloseDebugWindow puts back the levels in force before the window.
+	CloseDebugWindow()
+
+	// DebugWindowExcludedModules returns the module prefixes a window never
+	// raises, because their debug lines can carry what log masking cannot
+	// recognise.
+	DebugWindowExcludedModules() []string
+}
+
 // ErrUnavailable says the host has no such source, such as a log file.
 var ErrUnavailable = errors.New("not available on this host")
 

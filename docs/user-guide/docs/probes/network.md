@@ -1,9 +1,12 @@
 <img src="../../assets/probe-logos/network.svg" alt="" class="probe-page-logo probe-page-logo-mdi">
 
 !!! info
-    **License: Free**: part of the universal collection tier.
+    **License: Core** — part of the universal collection.
 
 # Network
+
+!!! note "AIX"
+    On AIX the interface counters come from `netstat -idn`, which has no byte columns: packets, errors and drops are reported, bytes are not. See [AIX support](../aix.md).
 
 The `network` probe reports traffic, packets, errors and discards per network
 interface on Linux and Windows, along with host-wide TCP counters such

@@ -50,6 +50,7 @@ Host-local observability — probes that watch the machine the agent runs on, no
 - **network** - Network interface statistics
 - **linux_logs** - Local systemd journal log shipping (Linux only)
 - **windows_eventlog** - Local Windows Event Log shipping (Windows only) — the host-local OS log rail counterpart to linux_logs
+- **errpt** - Local AIX error log shipping (AIX only): new errpt entries as logs, with counters by class and type
 - **filetail** - Generic flat-file log tailing (regex/JSON/logfmt parsing, rotation-aware), cross-platform — feeds VictoriaLogs alongside linux_logs/windows_eventlog
 - **event** - HTTP receiver for custom JSON events, forwarded as OTLP logs (universal collection)
 - **otlp_receiver** - Embedded OTLP gRPC/HTTP receiver; the agent acts as an edge collector ingesting OTLP metric streams from other instrumented sources (universal collection wedge)

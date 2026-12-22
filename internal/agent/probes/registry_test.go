@@ -283,6 +283,7 @@ func TestProbeRegistry(t *testing.T) {
 		"prometheus_scrape",
 		"tcp_dial",
 		"windows_eventlog",
+		"errpt",
 	}
 
 	for _, probeName := range expectedProbes {
