@@ -212,6 +212,7 @@ alias DetachedFile = senhub-agent.go/internal/agent/services/extension.DetachedF
   field Unreadable bool
 alias DetachedOutputHost = senhub-agent.go/internal/agent/services/extension.DetachedOutputHost
   imethod DetachedOutputRefusal(o senhub-agent.go/internal/agent/services/extension.ManagedOutput, file string, previous *senhub-agent.go/internal/agent/services/extension.ManagedOutput) string
+  imethod DetachedOutputSecretParams(file string, outputType string) ([]string, error)
 const DoctorFail untyped string = "fail"
 alias DoctorInput = senhub-agent.go/internal/agent/services/extension.DoctorInput
   field AgentAnswered bool

@@ -198,7 +198,7 @@ The agent checks these refusals when it applies the revision, even if the server
 
 - `detach_not_possible:<name>`: the configuration is monolithic, the element is written in `agent.yaml`, it is defined by environment variables, no local element has that name, or the element has another type.
 - `detach_shared_file:<file>`: the file defines several elements, such as several probes in `probes.d` or several outputs in `strategies.d`. A file set aside always holds exactly one element. Split it first, one element per file, as `agent config migrate` writes them.
-- `detach_incomplete:<param>`: a local parameter that holds a secret is not replaced by a fleet secret, `{"secret":"<name>"}`, in the managed element.
+- `detach_incomplete:<param>`: an output with `enabled: true` or no `enabled` value does not carry every secret of its local file as a sealed fleet secret, `{"secret":"<name>"}`. This applies at detach and whenever the output is enabled or changed, with or without `detach`. Nothing changes on the host. An output detached with `enabled: false` may omit these secrets. Probes still need every secret at detach.
 - `detach_not_writable:<dir>`: the agent cannot create and rename a file in `probes.d` or `strategies.d`, for example on a read-only mount or in a container image. On a host installed from the Debian or RPM package, the service may rename in `/etc/senhub-agent/probes.d`.
 - `param_file_only:<name>`: a detached output changes a listening or file-only parameter. See below.
 - `detach_already_set_aside:<name>`: a local file for that output runs again and an earlier `.detached` file of the same output still exists. Nothing is renamed. To keep the new file, delete the old `.detached` file and detach again. To go back to the old one, remove the new file and the managed element, then reattach. A reattach alone is refused with `reattach_name_taken` while the new file exists.
@@ -224,14 +224,14 @@ No parameter is reported. These fields stay outside the fingerprints of the loca
 
 The local file set aside keeps the last word on the listening address, port, admin key, console and host paths of a detached output. The rules are:
 
-- When the output is detached, even disabled, each such parameter the element carries must equal its value in the local file. A disabled element may leave some out. To add one later, remove the element from the overlay, then add it again. A secret such as the admin key is carried sealed.
+- When the output is detached, even disabled, each such parameter the element carries must equal its value in the local file. A disabled element may leave some out. To add one later, remove the element from the overlay, then add it again. A disabled element may also leave out the admin key. If carried, it is sealed.
 - Afterwards, changing, adding or removing one of them is refused, whether the output is enabled or not.
 - To start the output, or to change anything in an output that runs, the `.detached` file must be readable. The element must carry every such parameter that the file holds, with the same value. Neither may hold an admin key, a console block or another file-only parameter. To use those, reattach the output.
 - An element identical to the one in force always passes. An output already running keeps running after a restart even if the `.detached` file was edited or deleted since.
 - An element removed from the overlay and added again is new. Another name, or leaving out `detach`, does not avoid the check while the `.detached` file exists.
 - If a new file for a detached output is written in `strategies.d`, that file runs and the managed element is inert. The managed element is listed in `inert_outputs`. The agent never sets this file aside on its own. A revision that leaves the element unchanged still applies. To hand control back to the server, adopt the output. The adoption is compared with the new file.
 
-The agent adds an `admin_key` to an HTTP output that has none when it starts. An HTTP output can therefore usually be detached only while disabled, with the key sealed.
+The agent adds an `admin_key` to an HTTP output that has none when it starts. Detach the output while it is disabled. The key need not be sent then. A detached HTTP output whose file holds an admin key is refused with `param_file_only` when enabled. Reattach it to run it.
 
 The refusal is `param_file_only:<name>`, with the name of the element. The agent log gives the parameter. Values are compared as written: a value written with `${env:...}` in the file never equals a literal one.
 

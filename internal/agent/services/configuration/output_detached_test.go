@@ -2,6 +2,7 @@ package configuration
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"senhub-agent.go/internal/agent/services/extension"
@@ -682,4 +683,129 @@ func TestDisabledOutputIgnoresProtectedSettings(t *testing.T) {
 			t.Fatalf("Storage changed: got %#v, want %#v", cfg.Storage, before)
 		}
 	})
+}
+
+func TestDetachedOutputSecretParams(t *testing.T) {
+	const secret = "local-value-7431"
+
+	liveContents := "otlp:\n" +
+		"  endpoint: http://127.0.0.1:4318\n" +
+		"  headers: {Authorization: " + secret + "}\n"
+	detachedContents := "otlp:\n" +
+		"  admin_key: " + secret + "\n" +
+		"  compression: none\n" +
+		"  endpoint: \"${env:OTLP_ENDPOINT}\"\n"
+
+	tests := []struct {
+		name      string
+		writePath string
+		contents  string
+		file      string
+		want      []string
+		wantErr   bool
+	}{
+		{
+			name:      "live file with secret in headers block",
+			writePath: "strategies.d/20-otlp.yaml",
+			contents:  liveContents,
+			file:      "strategies.d/20-otlp.yaml",
+			want:      []string{"headers"},
+		},
+		{
+			name:      "detached file with secret in headers block",
+			writePath: "strategies.d/20-otlp.yaml.detached",
+			contents:  liveContents,
+			file:      "strategies.d/20-otlp.yaml.detached",
+			want:      []string{"headers"},
+		},
+		{
+			name:      "secret-like key and reference value",
+			writePath: "strategies.d/20-otlp.yaml.detached",
+			contents:  detachedContents,
+			file:      "strategies.d/20-otlp.yaml.detached",
+			want:      []string{"admin_key", "endpoint"},
+		},
+		{
+			name:      "no secret parameters",
+			writePath: "strategies.d/20-otlp.yaml",
+			contents:  "otlp:\n  endpoint: http://127.0.0.1:4318\n",
+			file:      "strategies.d/20-otlp.yaml",
+			want:      []string{},
+		},
+		{
+			name:    "missing file",
+			file:    "strategies.d/missing.yaml",
+			wantErr: true,
+		},
+		{
+			name:      "unparsable YAML",
+			writePath: "strategies.d/20-otlp.yaml.detached",
+			contents:  "otlp: [" + secret + "\n",
+			file:      "strategies.d/20-otlp.yaml.detached",
+			wantErr:   true,
+		},
+		{
+			name:      "value where a block is expected",
+			writePath: "strategies.d/20-otlp.yaml.detached",
+			contents:  "otlp: " + secret + "\n",
+			file:      "strategies.d/20-otlp.yaml.detached",
+			wantErr:   true,
+		},
+		{
+			name:      "file holds another output type",
+			writePath: "strategies.d/20-http.yaml",
+			contents:  "http:\n  admin_key: " + secret + "\n",
+			file:      "strategies.d/20-http.yaml",
+			wantErr:   true,
+		},
+		{
+			name:      "file outside strategies.d",
+			writePath: "probes.d/20-otlp.yaml",
+			contents:  liveContents,
+			file:      "probes.d/20-otlp.yaml",
+			wantErr:   true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var files map[string]string
+			if tc.writePath != "" {
+				files = map[string]string{tc.writePath: tc.contents}
+			}
+			configPath := writeOutputsTestConfig(t, files)
+
+			got, err := DetachedOutputSecretParams(configPath, tc.file, "otlp")
+
+			for _, name := range got {
+				if strings.Contains(name, secret) {
+					t.Fatal("returned parameter name disclosed the secret value")
+				}
+			}
+			if err != nil && strings.Contains(err.Error(), secret[:7]) {
+				t.Fatal("returned error disclosed the secret value")
+			}
+			if err != nil && got != nil {
+				t.Fatal("returned non-nil names together with an error")
+			}
+
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("returned nil error, want an error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal("returned an unexpected error")
+			}
+
+			// Both nil and empty slices represent no names.
+			if len(tc.want) == 0 && len(got) == 0 {
+				return
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("DetachedOutputSecretParams() names = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }

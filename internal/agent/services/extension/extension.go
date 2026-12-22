@@ -190,6 +190,11 @@ type DebugWindowHost interface {
 // "strategies.d/00-http.yaml.detached". It is empty when there is no file.
 type DetachedOutputHost interface {
 	DetachedOutputRefusal(o ManagedOutput, file string, previous *ManagedOutput) string
+
+	// DetachedOutputSecretParams names the top-level parameters of file that
+	// hold a secret, never their values. An unreadable or missing file is an
+	// error; file is as in DetachedOutputRefusal.
+	DetachedOutputSecretParams(file, outputType string) ([]string, error)
 }
 
 // ErrUnavailable says the host has no such source, such as a log file.
