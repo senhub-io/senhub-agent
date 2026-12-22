@@ -1,9 +1,12 @@
 <img src="../../assets/probe-logos/process.svg" alt="" class="probe-page-logo probe-page-logo-mdi">
 
 !!! info
-    **License: Free** — part of the universal collection tier.
+    **License: Core** — part of the universal collection.
 
 # Process Monitor
+
+!!! note "AIX"
+    On AIX the probe reads `ps` and the start time from `/proc/<pid>/psinfo`; open file counts are not reported. See [AIX support](../aix.md).
 
 The `process` probe monitors the local process table, reporting per-process
 CPU utilization, memory usage, thread count, open file descriptors and uptime,

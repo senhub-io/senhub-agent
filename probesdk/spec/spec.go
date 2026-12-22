@@ -55,3 +55,6 @@ func ProbeEntryV2(p Probe, licensed bool) CatalogProbeV2 {
 
 // IsTargetParam reports whether a parameter key says where a probe connects.
 func IsTargetParam(key string) bool { return ispec.IsTargetParam(key) }
+
+// Ambient returns a pointer to v, for Probe.AmbientCredentials.
+func Ambient(v bool) *bool { return ispec.Ambient(v) }

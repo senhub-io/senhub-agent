@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "nvidia", DisplayName: "NVIDIA GPU", Category: "host",
+		AmbientCredentials: probes.Ambient(false),
+		Type:               "nvidia", DisplayName: "NVIDIA GPU", Category: "host",
 		Summary:  "Utilization, memory, temperature, power and fan of the host's NVIDIA GPUs through nvidia-smi.",
 		DocsPath: "docs/user-guide/docs/probes/nvidia.md", MultiInstance: false, DefaultInterval: 30,
 		Params: []probes.ParamSpec{

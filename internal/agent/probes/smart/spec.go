@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "smart", DisplayName: "S.M.A.R.T. Disk Health", Category: "host",
+		AmbientCredentials: probes.Ambient(false),
+		Type:               "smart", DisplayName: "S.M.A.R.T. Disk Health", Category: "host",
 		Summary:  "Disk health attributes through smartctl.",
 		DocsPath: "docs/user-guide/docs/probes/smart.md", MultiInstance: false, DefaultInterval: 300,
 		Params: []probes.ParamSpec{

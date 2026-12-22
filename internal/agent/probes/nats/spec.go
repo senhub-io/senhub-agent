@@ -4,7 +4,9 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "nats", DisplayName: "NATS", Category: "messaging",
+		Testable:           true,
+		AmbientCredentials: probes.Ambient(false),
+		Type:               "nats", DisplayName: "NATS", Category: "messaging",
 		Summary:  "Connections, subscriptions, message and byte throughput, routes and JetStream usage of a NATS server through its monitoring API; one instance per server.",
 		DocsPath: "docs/user-guide/docs/probes/nats.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

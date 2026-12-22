@@ -1,5 +1,11 @@
 package logparse
 
+// Record is one logical record and whether the cap cut it.
+type Record struct {
+	Text      string
+	Truncated bool
+}
+
 // Assembler folds physical lines into logical records per the
 // MultilineConfig. It is stateful per file: a partial record may span
 // several Append calls. Not safe for concurrent use — one assembler per
@@ -49,16 +55,23 @@ func (a *Assembler) matches(line string) bool {
 	return m
 }
 
-// Append feeds one physical line. It returns the set of completed
-// logical records produced by this line (usually zero or one). The
-// records are already truncated to maxLen.
+// Append feeds one physical line and returns the text of the completed
+// logical records produced by this line.
 func (a *Assembler) Append(line string) []string {
+	return recordTexts(a.AppendRecords(line))
+}
+
+// AppendRecords feeds one physical line. It returns the set of completed
+// logical records produced by this line (usually zero or one). The
+// records are already truncated to maxLen, and Truncated reports whether
+// the cap cut the record's text.
+func (a *Assembler) AppendRecords(line string) []Record {
 	if !a.enabled() {
-		return []string{Truncate(line, a.maxLen)}
+		return []Record{a.cut(line)}
 	}
 
 	if a.cfg.Match == "before" {
-		var out []string
+		var out []Record
 		if a.full(line) {
 			out = a.flush()
 		}
@@ -102,9 +115,16 @@ func (a *Assembler) full(line string) bool {
 // that carries per-record metadata knows which line opened it.
 func (a *Assembler) Pending() bool { return len(a.pending) > 0 }
 
-// Flush returns any record still being assembled. Called when the file
-// goes idle / on shutdown so a trailing partial message is not lost.
+// Flush returns the text of any record still being assembled. Called when
+// the file goes idle / on shutdown so a trailing partial message is not lost.
 func (a *Assembler) Flush() []string {
+	return recordTexts(a.FlushRecords())
+}
+
+// FlushRecords returns any record still being assembled, including whether
+// the cap cut its text. Called when the file goes idle / on shutdown so a
+// trailing partial message is not lost.
+func (a *Assembler) FlushRecords() []Record {
 	if !a.enabled() {
 		return nil
 	}
@@ -116,14 +136,32 @@ func (a *Assembler) push(line string) {
 	a.curLen += len(line) + 1 // +1 for the joining newline
 }
 
-func (a *Assembler) flush() []string {
+func (a *Assembler) flush() []Record {
 	if len(a.pending) == 0 {
 		return nil
 	}
 	joined := joinLines(a.pending)
 	a.pending = a.pending[:0]
 	a.curLen = 0
-	return []string{Truncate(joined, a.maxLen)}
+	return []Record{a.cut(joined)}
+}
+
+func (a *Assembler) cut(s string) Record {
+	return Record{
+		Text:      Truncate(s, a.maxLen),
+		Truncated: a.maxLen > 0 && len(s) > a.maxLen,
+	}
+}
+
+func recordTexts(records []Record) []string {
+	if len(records) == 0 {
+		return nil
+	}
+	out := make([]string, len(records))
+	for i, record := range records {
+		out[i] = record.Text
+	}
+	return out
 }
 
 func joinLines(lines []string) string {

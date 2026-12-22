@@ -22,7 +22,7 @@ The `opamp:` block of `agent.yaml` configures the client.
 | `opamp.overlay.signing_keys` | empty | Pinned ed25519 public keys. Each entry has `id` and `public_key`. A key never arrives over OpAMP. |
 | `opamp.overlay.managed_probe_types` | empty | Probe types the server may create as managed probes. Empty means every type except `exec`. |
 | `opamp.license_from_server` | `false` | Receives the licence and the revocation list from the fleet server. While it is `true`, `license activate` and `license remove` refuse: the server is the only writer of the licence. See [Licence delivered by the server](#licence-delivered-by-the-server). |
-| `opamp.remote_actions` | every action except `detach` | Actions the agent accepts from the fleet server: `restart`, `diagnostics`, `probe_test`, `debug_window`, `detach`. A list replaces the default; `[]` accepts none. An action left out is not announced to the server, and a request for it is refused. `config check` reports an unknown name as an error; the running agent ignores it and logs a warning. `probe_test`, `debug_window` and `detach` have no effect in this version. |
+| `opamp.remote_actions` | every action except `detach` | Actions the agent accepts from the fleet server: `restart`, `diagnostics`, `probe_test`, `debug_window`, `detach`. A list replaces the default; `[]` accepts none. An action left out is not announced to the server, and a request for it is refused. `config check` reports an unknown name as an error; the running agent ignores it and logs a warning. `detach` has no effect in this version. |
 
 Minimal example:
 
@@ -270,7 +270,7 @@ The agent also logs the key at each start and after a rotation, at INFO level: `
 With `opamp.license_from_server: true`, the agent announces the `io.senhub.license/v1` capability and accepts two messages from the server, independently of the overlay: an agent that does not accept the overlay still receives its licence.
 
 - **A licence.** The agent checks it completely before writing anything: the signature, the tier, the binding to this agent (a licence bound to another agent's key or `service.instance.id` is refused), the expiry beyond the grace period, and the revocation list it holds. A valid licence is written to `license.jwt` next to `agent.yaml` and takes effect without a restart. A licence identical to the one in force is accepted without writing anything.
-- **A signed revocation list.** Its signature and its type are checked, and a list whose version is not newer than the one held is refused, so an old list cannot be sent again to lift a revocation. It is written to `license.revocations.jwt` next to `license.jwt`. When the licence in force is listed, the agent drops to the Free tier at once, without grace, stops the paid probes that were running, and logs it.
+- **A signed revocation list.** Its signature and its type are checked, and a list whose version is not newer than the one held is refused, so an old list cannot be sent again to lift a revocation. It is written to `license.revocations.jwt` next to `license.jwt`. When the licence in force is listed, the agent drops to the Core offer at once, without grace, stops the paid probes that were running, and logs it.
 
 The agent answers each message with `applied` or `failed` and a reason: `signature`, `schema`, `tier`, `binding`, `expired`, `revoked`, `wrong_type`, `stale`, `write`, or `disabled` when `license_from_server` is off. Its description carries `senhub.license.source` (`server` or `local`), `senhub.license.state` (`valid`, `grace`, `expired`, `revoked`, `invalid` or `none`) and, when a list is held, `senhub.license.revocations.version`.
 
@@ -323,6 +323,94 @@ A server can ask for a diagnostics report through the custom capability `io.senh
 - On Windows, `log_tail` reads the agent's log file only, not the event log.
 
 The agent announces the capability when `opamp.remote_actions` permits `diagnostics`, which it does by default. Without `diagnostics` in the list, the capability is not announced, and a request that arrives anyway is answered with an error report, code `not_permitted`, without any section.
+
+### Sample of what the agent sends (v2)
+
+The agent also announces `io.senhub.diagnostics/v2`, adding `sample`: the last points each probe handed to the outputs, letting the fleet server show what the agent sends without a time-series database.
+
+- A `sample` request requires v2; v1 refuses it as an unknown section (`bad_request`). The report uses the request's capability.
+- Memory only: the last 50 points per probe, at most 10 per metric name, after unit corrections and configured tags, just before output. Nothing reaches disk; restart starts empty and stopped probes' points are dropped. Answering starts no collection.
+- `sample_probe` selects one probe, or all if omitted; `sample_points` selects 1 to 50 points per probe, default 20. Either field without `sample` is refused.
+- Each point contains `metric` (the agent's name), `otel_name` (its OpenTelemetry name when defined), `attributes`, `value`, `unit`, `ts`, and `outputs` (routing destinations). Routing is not delivery proof; `health` keeps each output's last delivery as `last_sent`.
+- Private tags are omitted; secret-like attribute names become `***`, and credentials in URL user info, query tokens, and `password=` pairs are masked. Values are cut at 1 KiB; report masking also applies.
+- Over 256 KiB, halve points per probe until the report fits, then remove probes. The section and report are marked `truncated`. Omission order places `sample` after `doctor` and before `status` and `health`.
+- `sample` requires `diagnostics` in `opamp.remote_actions`; without it, neither capability is announced and sample requests get `not_permitted`.
+
+## Probe test
+
+A fleet server can ask the agent to test a probe definition before sending it through the custom capability `io.senhub.probe-test/v1`. The agent runs one collection of the probe and returns what came out.
+
+The request is a compact JWS signed with EdDSA. It is signed with the same key as the overlay revisions. Its header type is `senhub-probe-test+jwt`. The agent verifies it with its pinned overlay keys. These are the current key and, during a rotation, the next key. The agent also checks that the request names this agent by instance uid and, once the agent has applied a verified overlay revision, the tenant of that revision. It checks that the request has not expired. Clock skew of up to 60 seconds is allowed. A request lives at most its deadline plus 60 seconds. An unsigned request is refused.
+
+The definition is either a complete managed probe or a local probe with a few parameters changed. Changed parameters are merged key by key, as in an adoption.
+
+- The probe is built apart from the running probes. It is not scheduled, nothing is sent to any output, no entity is created, and health and self-metrics are unchanged. A running probe with the same name continues unchanged.
+- Nothing is written on disk. A secret needed by the definition arrives sealed for this test only: kind `test`, the request id as name, revision 0 and version 0. The agent opens it in memory and masks it in its own logs while the test runs. It forgets it when the test ends. The secret is never written to the secret store.
+- The agent runs one collection within the deadline given by the server. The deadline is at most 30 seconds. Only one test runs at a time, and a request that arrives during a test is refused with `busy`. A request id seen again with the same definition returns the report already built. The test does not run again. The same request id with another definition is refused with `replayed`. Request ids are remembered in memory, at most 256. The report is kept for 10 minutes.
+- The report contains the status (`ok`, `failed`, `timeout`, `refused`), the duration, the probe's error, the number of points, and a sample of at most 20 points. Each sample point has a name, attributes, value, unit and time. The error and sample are masked as in the diagnostics report. They are also masked with the secret values of the probe that ran. Opened secrets are masked in plain, base64 and URL-escaped forms. These values stay masked in the agent's own log until the collection has fully finished. The report is kept under 256 KiB.
+
+What a test may change is declared in each probe's catalogue entry. It is refused by default. A test that starts from a local probe may change only the parameters the probe declares test-overridable (filters, include and exclude lists, timeouts, metric selections), plus its secrets sent sealed. Anything else is refused with `param_not_overridable`. A test never runs with a secret it did not receive sealed. When the test starts from a local probe, every secret of that probe must be sent sealed in the request. This includes secrets from the local file and secrets supplied by the applied overlay. Otherwise, the request is refused with `retarget_local_secret`. A test that changes the target of a local probe also follows the adoption rule and is refused with `retarget_local_secret`.
+
+A parameter that names a file or a socket on the host (a certificate, a CA bundle, a key, a kubeconfig, a socket path) is refused when the test sets or changes it. A Windows UNC path (`\\server\share`) is always refused. Both cases are refused with `param_not_overridable`. A probe whose catalogue entry says it can authenticate with credentials of the host (a service-account token, a local socket, integrated authentication, a password file or environment read by its client library) cannot be tested from a complete definition. The request is refused with `ambient_credentials`. Such a probe can still be tested from its local probe, changing only test-overridable parameters.
+
+Only probe types whose catalogue entry is `testable` can be tested. These are probes that query a target: HTTP, TCP, ping, DNS, NTP, databases, brokers, web servers, and application and container APIs. A probe that runs a command, listens on a port, keeps a read position on disk, or measures a difference between two cycles is not testable.
+
+The agent announces the capability when `opamp.remote_actions` permits `probe_test`, which it does by default, and the signed overlay is enabled.
+
+A refused test returns one of exactly these 14 reasons, the closed list agreed with the fleet server:
+
+| Reason | Meaning |
+|---|---|
+| `unsigned` | The request is not signed. |
+| `bad_signature` | The signature, key, header or payload type is invalid. |
+| `expired` | The request has expired. |
+| `wrong_agent` | The request names another agent or another tenant. |
+| `replayed` | The request id was already used with another definition. |
+| `retarget_local_secret` | A secret of a local probe would be used without being sent sealed, or a local secret would follow a changed target. |
+| `param_not_overridable` | The test changes a parameter the probe does not declare test-overridable, names a host file or socket, or holds a UNC path. |
+| `ambient_credentials` | The probe can authenticate with host credentials and the test is a complete definition. |
+| `type_not_licensed` | The licence does not cover the type. |
+| `unknown_type` | The agent has no probe of that type. |
+| `not_testable` | The type cannot be tested here (not testable, not supported by this build or this operating system). |
+| `busy` | Another test is running. |
+| `not_permitted` | The local configuration does not allow it (`opamp.remote_actions`, the signed overlay, `opamp.overlay.managed_probe_types`, a local probe disabled or defined by environment variables). |
+| `bad_request` | The request cannot be used (unreadable, wrong parameters, a sealed secret that does not open, a name already taken locally). |
+
+`timeout` and `failed` are statuses of a test that ran, not refusal reasons.
+
+## Debug logs for a limited time
+
+The custom capability `io.senhub.debug-window/v1` lets a server ask the agent to log at debug level for up to 30 minutes. The window can cover the whole agent or only some probe types. The agent restores its levels on its own when the time is up. The window does not create any file on disk.
+
+- **Duration:** The request gives minutes. The agent caps the duration at 30 minutes, whatever the server asks, and refuses less than one minute.
+- **Scope:** An empty probe type list covers every module of the agent, except those listed under **Modules never raised** below. A list such as `mysql`, `postgresql` raises only the log modules of those types, such as `probe.mysql` and `probe.mysql.*`. Two probes of the same type share their log module, so the window covers every probe of a listed type. A type the agent does not know, or one of the probe types above, is refused.
+- **Replace and close:** A new request while a window is open replaces it, with a new scope and a new end at most 30 minutes from now. The server can close the window early. A request repeated with the same `request_id` returns the same answer and does not move the end.
+- **Above the level in force:** The window sits above the configured level and above a `log.level` set by an overlay. When it ends, the agent returns to the level in force at that moment.
+- **Modules never raised:** A window never raises the modules whose debug lines carry raw external content or secret material that log masking cannot recognise: `configuration`, `opamp`, `extension`, `server`, `data_store`, `transformer`, every output (`strategy.*`), and the probe types `exec`, `syslog`, `event`, `otlp_receiver`, `filetail`, `linux_logs`, `windows_eventlog`, `kubernetes_logs`, `snmp_trap`, `azure_container_apps`, `azure_container_app_jobs`, `citrix`, `netscaler` and `redfish`. Every other line is masked as at any other level.
+- **When it ends:** The window ends when the requested time expires, when the server closes it, when OpAMP is turned off or unlicensed, or when its block becomes invalid. It also ends when `debug_window` leaves `opamp.remote_actions`, and when the agent stops. A restart always starts at the normal level. The end does not depend on the server. An agent that loses its server still closes the window on time.
+
+Debug lines go to the agent log file and, under systemd, to the journal. They do not go through the outputs. The server reads them with a diagnostics report using `log_tail` with minimum level `debug`. The log file rotates at 10 MB with 5 archives. Thirty minutes do not fill the disk, but on a busy agent they can push the oldest archive out.
+
+While a window is open:
+
+- **Health:** The `debug_window` component is healthy, with status `active` and the opening time as its start time. It has two children: `debug_until`, whose time is the end of the window, and `scope`, with status `agent` or `probe_types:` followed by the comma-separated types. The component disappears when the window ends.
+- **Doctor and status:** `senhub-agent doctor` adds `debug logs until <time> (<scope>)` to the OpAMP line. `senhub-agent status --json` carries `debug_window_until` and `debug_window_scope` under the OpAMP extension.
+- **Logs:** The agent logs the opening and end at WARN, with `event` set to `agent.debug_window.open` or `agent.debug_window.close`. Close events include the reason: `request`, `expired`, `not_permitted`, `opamp_off` or `shutdown`.
+
+The server sends a request as a message of type `request`; a message of type `stop` always closes the window, whatever its content. A request to open a window for 15 minutes on MySQL probes, and a request to close it (sent as a `request` with `action: close`, or as a `stop`):
+
+```json
+{"request_id": "01JF8K2", "action": "open", "minutes": 15, "probe_types": ["mysql"]}
+{"request_id": "01JF8K3", "action": "close"}
+```
+
+The answer to the open request:
+
+```json
+{"request_id": "01JF8K2", "schema": "senhub.debug-window.report/v1", "agent_version": "0.7.5", "generated_at": "2026-12-22T10:00:00Z", "status": "active", "until": "2026-12-22T10:15:00Z", "minutes": 15, "probe_types": ["mysql"]}
+```
+
+When `action` is absent, it defaults to `open`. A refusal carries `error` with a code: `bad_request` for an unreadable request, a duration below one minute, or an invalid, unknown or excluded probe type; `not_permitted`; `unsupported`; or `failed`. The capability is announced when `opamp.remote_actions` permits `debug_window`, which it does by default. Otherwise it is not announced, and a request that arrives anyway is refused with `not_permitted`.
 
 ## State and persistence
 

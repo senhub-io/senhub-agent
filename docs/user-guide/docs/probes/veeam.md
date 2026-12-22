@@ -4,7 +4,7 @@
 
 Monitors Veeam Backup & Replication v13 via the REST API. Collects job status, repository capacity, license usage, proxy health, protected objects, and infrastructure server availability.
 
-**License**: Pro
+**License**: Enterprise
 
 ## Prerequisites
 

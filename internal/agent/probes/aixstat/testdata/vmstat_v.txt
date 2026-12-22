@@ -1,0 +1,22 @@
+              8388608 memory pages
+              8065184 lruable pages
+               371222 free pages
+                    2 memory pools
+              1503425 pinned pages
+                 90.0 maxpin percentage
+                  3.0 minperm percentage
+                 90.0 maxperm percentage
+                 38.6 numperm percentage
+              3114822 file pages
+                  0.0 compressed percentage
+                    0 compressed pages
+                 38.6 numclient percentage
+                 90.0 maxclient percentage
+              3114822 client pages
+                    0 remote pageouts scheduled
+                   12 pending disk I/Os blocked with no pbuf
+                    0 paging space I/Os blocked with no psbuf
+                 2228 filesystem I/Os blocked with no fsbuf
+                   47 client filesystem I/Os blocked with no fsbuf
+                 1903 external pager filesystem I/Os blocked with no fsbuf
+                 27.4 percentage of memory used for computational pages

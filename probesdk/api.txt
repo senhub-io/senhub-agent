@@ -77,6 +77,7 @@ alias DataPoint = senhub-agent.go/internal/agent/types/datapoint.DataPoint
   field Timestamp time.Time `json:"timestamp"`
   field Value float64 `json:"value"`
 == senhub-agent.go/probesdk/datastore (package data_store) ==
+func CreatePrtgChannelExactTag(channel string) senhub-agent.go/internal/agent/tags.Tag
 func CreatePrtgMetricIdTag(metricID string) senhub-agent.go/internal/agent/tags.Tag
 alias DataPoint = senhub-agent.go/internal/agent/types/datapoint.DataPoint
   field Histogram *senhub-agent.go/internal/agent/types/datapoint.HistogramValue `json:"histogram,omitempty"`
@@ -198,6 +199,10 @@ const CheckWarn untyped string = "warn"
 alias ConfigFile = senhub-agent.go/internal/agent/services/extension.ConfigFile
   field Body []byte
   field Name string
+alias DebugWindowHost = senhub-agent.go/internal/agent/services/extension.DebugWindowHost
+  imethod CloseDebugWindow()
+  imethod DebugWindowExcludedModules() []string
+  imethod OpenDebugWindow(probeTypes []string) error
 alias DetachedFile = senhub-agent.go/internal/agent/services/extension.DetachedFile
   field File string
   field Kind string
@@ -343,9 +348,46 @@ alias ProbeHealth = senhub-agent.go/internal/agent/services/extension.ProbeHealt
   field StartedAt time.Time
   field TargetDown bool
   field TargetError string
+alias ProbeTest = senhub-agent.go/internal/agent/services/extension.ProbeTest
+  field Adopts string
+  field Deadline time.Duration
+  field Interval int
+  field Name string
+  field Params map[string]any
+  field Secrets []string
+  field Type string
+const ProbeTestMaxSample untyped int = 20
+alias ProbeTestPoint = senhub-agent.go/internal/agent/services/extension.ProbeTestPoint
+  field Attributes map[string]string
+  field Metric string
+  field Timestamp time.Time
+  field Unit string
+  field Value float64
+alias ProbeTestResult = senhub-agent.go/internal/agent/services/extension.ProbeTestResult
+  field Duration time.Duration
+  field Error string
+  field Points int
+  field Reason string
+  field Sample []senhub-agent.go/internal/agent/services/extension.ProbeTestPoint
+  field Status string
+alias ProbeTester = senhub-agent.go/internal/agent/services/extension.ProbeTester
+  imethod TestProbe(ctx context.Context, t senhub-agent.go/internal/agent/services/extension.ProbeTest) senhub-agent.go/internal/agent/services/extension.ProbeTestResult
 func RedactSecrets(s string) string
 func Register(e senhub-agent.go/probesdk/extension.Extension)
 func RegisteredCatalog() senhub-agent.go/probesdk/extension.FullCatalog
+func Sample(probe string, points int) []senhub-agent.go/probesdk/extension.SampleProbe
+alias SamplePoint = senhub-agent.go/internal/agent/services/datasample.Point
+  field Attributes map[string]string `json:"attributes"`
+  field Metric string `json:"metric"`
+  field OtelName string `json:"otel_name,omitempty"`
+  field Outputs []string `json:"outputs"`
+  field TS time.Time `json:"ts"`
+  field Unit string `json:"unit,omitempty"`
+  field Value float64 `json:"value"`
+alias SampleProbe = senhub-agent.go/internal/agent/services/datasample.Probe
+  field Name string `json:"name"`
+  field Points []senhub-agent.go/internal/agent/services/datasample.Point `json:"points"`
+  field Type string `json:"type"`
 alias Service = senhub-agent.go/internal/agent/services/extension.Service
   imethod Shutdown(ctx context.Context) error
   imethod Start(ctx context.Context) error
@@ -419,7 +461,9 @@ func NewModuleLogger(base *senhub-agent.go/probesdk/logger.Logger, module string
 == senhub-agent.go/probesdk/logparse (package logparse) ==
 alias Assembler = senhub-agent.go/internal/agent/probes/logparse.Assembler
   method (*senhub-agent.go/internal/agent/probes/logparse.Assembler) Append(line string) []string
+  method (*senhub-agent.go/internal/agent/probes/logparse.Assembler) AppendRecords(line string) []senhub-agent.go/internal/agent/probes/logparse.Record
   method (*senhub-agent.go/internal/agent/probes/logparse.Assembler) Flush() []string
+  method (*senhub-agent.go/internal/agent/probes/logparse.Assembler) FlushRecords() []senhub-agent.go/internal/agent/probes/logparse.Record
   method (*senhub-agent.go/internal/agent/probes/logparse.Assembler) Pending() bool
 const DefaultMaxBytesPerLine untyped int = 1048576
 alias MultilineConfig = senhub-agent.go/internal/agent/probes/logparse.MultilineConfig
@@ -483,6 +527,7 @@ func EnumValue(name string, mapping map[string]float64) (float64, bool)
 func IsFinite(v float64) bool
 const MaxInt32 float64 = 2147483647
 == senhub-agent.go/probesdk/spec (package spec) ==
+func Ambient(v bool) *bool
 alias CatalogOutputV2 = senhub-agent.go/internal/agent/probes/spec.CatalogOutputV2
   field DisplayName string `json:"display_name"`
   field Mode string `json:"mode"`
@@ -543,8 +588,10 @@ alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field ScalarMeans string `json:"scalar_means,omitempty"`
   field Secret bool `json:"secret,omitempty"`
   field ShowWhen []senhub-agent.go/internal/agent/probes/spec.Condition `json:"show_when,omitempty"`
+  field TestOverridable bool `json:"test_overridable,omitempty"`
   field Unit string `json:"unit,omitempty"`
 alias Probe = senhub-agent.go/internal/agent/probes/spec.Probe
+  field AmbientCredentials *bool `json:"ambient_credentials,omitempty"`
   field Category string `json:"category,omitempty"`
   field DefaultInterval int `json:"default_interval,omitempty"`
   field DisplayName string `json:"display_name"`
@@ -559,9 +606,12 @@ alias Probe = senhub-agent.go/internal/agent/probes/spec.Probe
   method DeclaredKeys() map[string]struct{}
   method ExecutablePaths() map[string]string
   method HasStartSet() bool
+  method IsTarget(key string) bool
+  method Param(key string) (senhub-agent.go/internal/agent/probes/spec.ParamSpec, bool)
   method ReadableKeysAt(path string) []string
   method RunsOn(goos string) bool
   method SecretPaths() []string
+  method UsesAmbientCredentials() bool
 func ProbeEntryV2(p senhub-agent.go/probesdk/spec.Probe, licensed bool) senhub-agent.go/probesdk/spec.CatalogProbeV2
 func Register(p senhub-agent.go/probesdk/spec.Probe)
 func Registered() []senhub-agent.go/probesdk/spec.Probe
@@ -633,6 +683,9 @@ type senhub-agent.go/internal/agent/probes/logparse.ParserConfig struct
   method Compiled() bool
 type senhub-agent.go/internal/agent/probes/logparse.ParserType string
   underlying string
+type senhub-agent.go/internal/agent/probes/logparse.Record struct
+  field Text string
+  field Truncated bool
 type senhub-agent.go/internal/agent/probes/spec.ParamKind string
   underlying string
 type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
@@ -661,8 +714,10 @@ type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
   field ScalarMeans string `json:"scalar_means,omitempty"`
   field Secret bool `json:"secret,omitempty"`
   field ShowWhen []senhub-agent.go/internal/agent/probes/spec.Condition `json:"show_when,omitempty"`
+  field TestOverridable bool `json:"test_overridable,omitempty"`
   field Unit string `json:"unit,omitempty"`
 type senhub-agent.go/internal/agent/probes/spec.Probe struct
+  field AmbientCredentials *bool `json:"ambient_credentials,omitempty"`
   field Category string `json:"category,omitempty"`
   field DefaultInterval int `json:"default_interval,omitempty"`
   field DisplayName string `json:"display_name"`
@@ -677,9 +732,12 @@ type senhub-agent.go/internal/agent/probes/spec.Probe struct
   method DeclaredKeys() map[string]struct{}
   method ExecutablePaths() map[string]string
   method HasStartSet() bool
+  method IsTarget(key string) bool
+  method Param(key string) (senhub-agent.go/internal/agent/probes/spec.ParamSpec, bool)
   method ReadableKeysAt(path string) []string
   method RunsOn(goos string) bool
   method SecretPaths() []string
+  method UsesAmbientCredentials() bool
 type senhub-agent.go/internal/agent/probes/spec.ProblemKind string
   underlying string
 type senhub-agent.go/internal/agent/probes/spec.SpecProblem struct
@@ -786,6 +844,10 @@ type senhub-agent.go/internal/agent/services/configuration.ShowMode int
 type senhub-agent.go/internal/agent/services/configuration.StorageConfig struct
   field Name string `json:"name"`
   field Params senhub-agent.go/internal/agent/services/configuration.StorageConfigParams `json:"params"`
+type senhub-agent.go/internal/agent/services/datasample.Probe struct
+  field Name string `json:"name"`
+  field Points []senhub-agent.go/internal/agent/services/datasample.Point `json:"points"`
+  field Type string `json:"type"`
 type senhub-agent.go/internal/agent/services/entity.Relation struct
   field Attributes map[string]any
   field FromID map[string]any

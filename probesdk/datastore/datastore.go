@@ -3,7 +3,7 @@
 // (senhub-agent.go/internal/agent/services/data_store). The bulk of the
 // data store (buffer, otelmapper, transformers, strategies) stays
 // internal — probes only need the datapoint type, the strategy router
-// interface, and the PRTG metric-id tag helper.
+// interface, and the PRTG tag helpers.
 package data_store
 
 import (
@@ -25,4 +25,13 @@ type (
 // metric channel.
 func CreatePrtgMetricIdTag(metricID string) itags.Tag {
 	return ids.CreatePrtgMetricIdTag(metricID)
+}
+
+// CreatePrtgChannelExactTag builds a tag whose value is used as the
+// exact PRTG channel name by both the pull and push PRTG outputs.
+// Unlike prtg_metric_id it is honoured by the pull endpoint too, so
+// only set it where channel names must match byte for byte; renaming a
+// channel this way loses its history in PRTG.
+func CreatePrtgChannelExactTag(channel string) itags.Tag {
+	return ids.CreatePrtgChannelExactTag(channel)
 }

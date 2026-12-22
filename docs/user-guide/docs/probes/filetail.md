@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/filetail.svg" alt="" class="probe-page-logo probe-page-logo-mdi">
 
 !!! info
-    **License: Free** — part of the universal collection tier.
+    **License: Core** — part of the universal collection.
 
 # File Tail Probe
 
@@ -124,8 +124,9 @@ that pauses, or set `0` to wait for the next message as before:
 A record that would pass `max_bytes_per_line` is sent as it stands and
 the line that did not fit starts the next one; no line is dropped. This
 covers folding only: one physical line longer than `max_bytes_per_line`
-is cut to that size, its end is lost, and nothing marks or counts the
-cut.
+is cut to that size and its end is lost. The cut record carries the attribute
+`senhub.log.truncated=true`, and the metric `senhub.filetail.records_truncated`
+counts the cut records of the probe.
 
 ### Structured parsing
 
@@ -300,6 +301,7 @@ series' tags.
 | Metric | Name | PRTG channel | Unit | Description |
 |---|---|---|---|---|
 | `senhub.filetail.records_emitted` | `senhub.filetail.records_emitted` | File Tail Records Emitted | # | Cumulative count of log records this file-tail probe has published to the log rail |
+| `senhub.filetail.records_truncated` | `senhub.filetail.records_truncated` | File Tail Records Truncated | # | Cumulative count of log records cut at max_bytes_per_line; each one carries senhub.log.truncated=true |
 | `senhub.filetail.file_records_emitted` | `senhub.filetail.file_records_emitted` | File Tail Records Emitted {log.file.path} | # | Cumulative count of log records published from one followed file; a file that stays flat while its size grows sends nothing |
 | `senhub.filetail.read_offset` | `senhub.filetail.read_offset` | File Tail Read Offset {log.file.path} | bytes | Byte offset the tail of a followed file has read up to |
 | `senhub.filetail.file_size` | `senhub.filetail.file_size` | File Tail File Size {log.file.path} | bytes | Current size in bytes of a followed file; a healthy tail has a read offset equal to it |
