@@ -171,6 +171,8 @@ func catchUpFromCursor(cfg LinuxLogsProbeConfig, log *logger.ModuleLogger, probe
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 
+	log.Debug().Strs("args", args).Msg("Reading the journal from the saved position")
+
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		log.Warn().Err(err).Strs("argv", args).Msg("journal catch-up: stdout pipe failed; continuing with --follow")
