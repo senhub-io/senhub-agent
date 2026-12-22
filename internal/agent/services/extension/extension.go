@@ -203,6 +203,18 @@ type DetachedOutputHost interface {
 	AdoptedOutputRefusal(o ManagedOutput) string
 }
 
+// DetachedProbeHost is implemented by a Host that can name the secrets of a
+// probes.d file the agent set aside. It is separate from Host so existing
+// Host implementations keep compiling.
+type DetachedProbeHost interface {
+	// DetachedProbeSecretParams names the parameters of the probe that carry
+	// or may carry a secret, as OverlayProbe.SecretParams does, never their
+	// values. file is relative to the configuration directory, such as
+	// "probes.d/20-redis.yaml.detached". A missing or unreadable file, or one
+	// that does not hold exactly that probe, is an error.
+	DetachedProbeSecretParams(file, name, probeType string) ([]string, error)
+}
+
 // ErrUnavailable says the host has no such source, such as a log file.
 var ErrUnavailable = errors.New("not available on this host")
 
