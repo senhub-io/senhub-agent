@@ -247,12 +247,17 @@ func (h *host) SetUpdateDirective(d *extension.UpdateDirective) {
 
 func (h *host) UpdateStatus() extension.UpdateStatus {
 	st := auto_update.CurrentStatus()
+	localEnabled := false
+	if h.deps.Config != nil {
+		localEnabled = h.deps.Config.GetConfiguration().Agent.UpdateEnabled
+	}
 	return extension.UpdateStatus{
-		State:       st.State,
-		Target:      st.Target,
-		Reason:      st.Reason,
-		InstallKind: auto_update.InstallKind(),
-		SelfReplace: auto_update.CanReplaceSelf(),
+		State:        st.State,
+		Target:       st.Target,
+		Reason:       st.Reason,
+		InstallKind:  auto_update.InstallKind(),
+		SelfReplace:  auto_update.CanReplaceSelf(),
+		LocalEnabled: localEnabled,
 	}
 }
 

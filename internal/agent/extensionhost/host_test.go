@@ -397,3 +397,36 @@ func TestLatestExportSuccess_TakesTheNewest(t *testing.T) {
 		t.Errorf("empty map: got %v, want zero time", got)
 	}
 }
+
+// TestUpdateStatusReportsTheLocalSetting verifies that update status
+// reflects the local configuration rather than directives.
+func TestUpdateStatusReportsTheLocalSetting(t *testing.T) {
+	cfg := &fakeConfig{}
+	cfg.data.Agent.UpdateEnabled = true
+	h := &host{deps: Deps{Logger: nopLogger(), Config: cfg}, name: "x"}
+	t.Cleanup(func() { auto_update.SetDirective(nil) })
+
+	if !h.UpdateStatus().LocalEnabled {
+		t.Error("UpdateStatus().LocalEnabled = false, want true")
+	}
+
+	h.SetUpdateDirective(&extension.UpdateDirective{Auto: false})
+	if !h.UpdateStatus().LocalEnabled {
+		t.Error("UpdateStatus().LocalEnabled = false with Auto false directive, want true")
+	}
+
+	cfg.data.Agent.UpdateEnabled = false
+	if h.UpdateStatus().LocalEnabled {
+		t.Error("UpdateStatus().LocalEnabled = true, want false")
+	}
+
+	h.SetUpdateDirective(&extension.UpdateDirective{Auto: true})
+	if h.UpdateStatus().LocalEnabled {
+		t.Error("UpdateStatus().LocalEnabled = true with Auto true directive, want false")
+	}
+
+	withoutConfig := &host{deps: Deps{Logger: nopLogger()}, name: "x"}
+	if withoutConfig.UpdateStatus().LocalEnabled {
+		t.Error("UpdateStatus().LocalEnabled = true without Config, want false")
+	}
+}

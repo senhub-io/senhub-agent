@@ -212,6 +212,9 @@ type UpdateStatus struct {
 	// SelfReplace reports whether this install can put a new version in
 	// place by itself, or through the privileged path registered for it.
 	SelfReplace bool
+	// LocalEnabled is auto_update.enabled of the local file, whatever a
+	// server directive or a pause makes of it.
+	LocalEnabled bool
 }
 
 // FleetSecretStore gives an extension access to the secrets a fleet server
