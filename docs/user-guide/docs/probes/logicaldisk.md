@@ -5,6 +5,9 @@
 
 # Logical Disk
 
+!!! note "AIX"
+    On AIX the probe lists file systems with `mount` and reads per-disk bytes read and written from `iostat -d`; operation counts and busy time are not reported there. See [AIX support](../aix.md).
+
 The `logicaldisk` probe reports free space and I/O per volume: filesystem capacity and usage per mount point, per-drive read and write rates and queue length, and block-device counters since boot. It runs on Linux and Windows, with filesystem data collected per mount point on Linux and per logical drive on Windows.
 
 ## Quick start

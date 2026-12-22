@@ -32,6 +32,7 @@ func TestOSSBuildRegistersOnlyPublicProbes(t *testing.T) {
 		"docker",
 		"envoy",
 		"elasticsearch",
+		"errpt",
 		"event",
 		"exec",
 		"filetail",

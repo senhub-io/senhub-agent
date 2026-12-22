@@ -92,6 +92,7 @@ func TestGetFreeTierProbes(t *testing.T) {
 		"network":              false,
 		"linux_logs":           false,
 		"windows_eventlog":     false,
+		"errpt":                false,
 		"filetail":             false,
 		"kubernetes_logs":      false,
 		"kubelet_stats":        false,

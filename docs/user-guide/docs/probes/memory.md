@@ -5,6 +5,9 @@
 
 # Memory
 
+!!! note "AIX"
+    On AIX the probe reads `svmon -G` (or `vmstat -v` and `lsps -s` without root); used memory excludes the file cache. See [AIX support](../aix.md).
+
 The `memory` probe reports physical memory and swap usage from the host, including used, free, cached and buffer memory, kernel pools on Windows, page fault and paging rates, and pagefile or swap utilisation. It runs on Linux and Windows.
 
 ## Quick start

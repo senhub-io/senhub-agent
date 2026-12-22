@@ -1,0 +1,8 @@
+
+System configuration: lcpu=16 drives=4 paths=8 vdisks=2
+
+Disks:                     % tm_act     Kbps      tps    Kb_read   Kb_wrtn
+hdisk0                          0.4      21.7       3.2   18233012   41290877
+hdisk1                          2.1     310.5      25.0  512339120  398812004
+hdisk2                          0.0       0.0       0.0       1024          0
+cd0                             0.0       0.0       0.0          0          0
