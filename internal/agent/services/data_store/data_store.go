@@ -24,6 +24,7 @@ import (
 	"senhub-agent.go/internal/agent/services/data_store/otelmapper"
 	"senhub-agent.go/internal/agent/services/data_store/outputspec"
 	"senhub-agent.go/internal/agent/services/data_store/transformers"
+	"senhub-agent.go/internal/agent/services/datasample"
 	"senhub-agent.go/internal/agent/services/logger"
 	"senhub-agent.go/internal/agent/tags"
 	"senhub-agent.go/internal/agent/types/datapoint"
@@ -126,6 +127,7 @@ func NewDataStore(
 	}
 	empty := make([]SyncStrategy, 0)
 	ds.strategies.Store(&empty)
+	datasample.Default().SetOtelNamer(ds.sampleOtelName)
 	moduleLogger.Debug().Msg("DataStore instance created successfully")
 	return ds
 }
@@ -203,6 +205,34 @@ func (d *dataStore) enrichWithConfiguredTags(data []datapoint.DataPoint) []datap
 	return data
 }
 
+// sampleOtelName is the OTel name the definition of probeType gives metric, "" when it declares none or skips it.
+func (d *dataStore) sampleOtelName(probeType, metric string) string {
+	def := d.transformerRegistry.GetProbeDefinition(probeType)
+	if def == nil {
+		return ""
+	}
+	for _, metricDefinition := range def.Metrics {
+		if metricDefinition.Name != metric {
+			continue
+		}
+		if metricDefinition.Otel == nil || metricDefinition.Otel.Skip {
+			return ""
+		}
+		return metricDefinition.Otel.Name
+	}
+	return ""
+}
+
+// routesTo reports whether a batch for targets goes to strategy.
+func routesTo(strategy SyncStrategy, targets []string) bool {
+	for _, target := range targets {
+		if target == strategy.GetStrategyName() {
+			return true
+		}
+	}
+	return consumesOtelMetrics(strategy) && targetsStrategy(targets, "otlp")
+}
+
 func (d *dataStore) GetCallback() AddCallback {
 	d.logger.Debug().Msg("GetCallback called")
 	return func(data []datapoint.DataPoint, probe StrategyRouter) error {
@@ -228,24 +258,21 @@ func (d *dataStore) GetCallback() AddCallback {
 		// custom_tags > global_tags > built-in probe tags.
 		correctedData = d.enrichWithConfiguredTags(correctedData)
 
+		targetStrategies := probe.GetTargetStrategies()
+		d.logger.Debug().
+			Strs("target_strategies", targetStrategies).
+			Msg("Target strategies")
+
+		routed := make([]string, 0, len(strategies))
 		for _, strategy := range strategies {
-			targetStrategies := probe.GetTargetStrategies()
-			d.logger.Debug().
-				Strs("target_strategies", targetStrategies).
-				Msg("Target strategies")
-
-			shouldSendToStrategy := false
-			for _, target := range targetStrategies {
-				if target == strategy.GetStrategyName() {
-					shouldSendToStrategy = true
-					break
-				}
+			if routesTo(strategy, targetStrategies) {
+				routed = append(routed, strategy.GetStrategyName())
 			}
-			if !shouldSendToStrategy && consumesOtelMetrics(strategy) && targetsStrategy(targetStrategies, "otlp") {
-				shouldSendToStrategy = true
-			}
+		}
+		datasample.Default().Record(correctedData, routed)
 
-			if !shouldSendToStrategy {
+		for _, strategy := range strategies {
+			if !routesTo(strategy, targetStrategies) {
 				// Skip strategies that are not in the target list
 				d.logger.Debug().
 					Str("strategy", strategy.GetStrategyName()).
@@ -560,6 +587,7 @@ func (d *dataStore) retireRemovedProbes(strategies []SyncStrategy) {
 		return
 	}
 	sort.Strings(retired)
+	datasample.Default().Forget(retired)
 	d.logger.Info().Strs("probes", retired).Msg("Dropping the last values of probes no longer running")
 	for _, strategy := range strategies {
 		if sink, ok := strategy.(ProbeRetireSink); ok {
