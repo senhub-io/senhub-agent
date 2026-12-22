@@ -76,18 +76,25 @@ func (p *runOnceContextProbe) CollectContext(ctx context.Context) ([]datapoint.D
 	return nil, ctx.Err()
 }
 
+var runOnceTestSpecs = map[string]spec.Probe{}
+
 func registerRunOnceProbe(t *testing.T, probeType string, testable bool, constructor ProbeConstructor) {
 	t.Helper()
 	probeConstructors[probeType] = constructor
-	spec.Register(spec.Probe{Type: probeType, Testable: testable})
+	runOnceTestSpecs[probeType] = spec.Probe{Type: probeType, Testable: testable}
 	t.Cleanup(func() {
 		delete(probeConstructors, probeType)
+		delete(runOnceTestSpecs, probeType)
 	})
 }
 
 func runOnceForTest(t *testing.T, req RunOnceRequest) RunOnceResult {
 	t.Helper()
-	return RunOnce(context.Background(), req, logger.NewLogger(&cliArgs.ParsedArgs{}))
+	lookupSpec := func(probeType string) (spec.Probe, bool) {
+		probeSpec, ok := runOnceTestSpecs[probeType]
+		return probeSpec, ok
+	}
+	return runOnceWith(context.Background(), req, logger.NewLogger(&cliArgs.ParsedArgs{}), lookupSpec)
 }
 
 func runOnceHasTag(point datapoint.DataPoint, key, value string) bool {
@@ -299,5 +306,49 @@ func TestRunOnceShutdownWaitsForBlockingCollect(t *testing.T) {
 	wantOrder := []string{"collect_start", "collect_end", "shutdown"}
 	if !slices.Equal(gotOrder, wantOrder) {
 		t.Fatalf("ordering = %v, want %v", gotOrder, wantOrder)
+	}
+}
+
+func TestRunOnceDoneClosesAfterTeardown(t *testing.T) {
+	probe := newRunOnceFakeProbe()
+	probe.collectFn = func() ([]datapoint.DataPoint, error) {
+		time.Sleep(300 * time.Millisecond)
+		return nil, nil
+	}
+
+	const probeType = "runonce_done_after_teardown"
+	registerRunOnceProbe(t, probeType, true, func(_ map[string]interface{}, _ *logger.Logger) (types.Probe, error) {
+		return probe, nil
+	})
+
+	result := runOnceForTest(t, RunOnceRequest{
+		Type:     probeType,
+		Deadline: 50 * time.Millisecond,
+	})
+	if result.Status != RunOnceTimeout {
+		t.Fatalf("RunOnce status = %q, want %q", result.Status, RunOnceTimeout)
+	}
+
+	select {
+	case <-result.Done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Done was not closed within 2 seconds")
+	}
+
+	if calls := probe.shutdownCalls.Load(); calls != 1 {
+		t.Fatalf("OnShutdown calls when Done closed = %d, want 1", calls)
+	}
+}
+
+func TestRunOnceDoneClosedOnRefusal(t *testing.T) {
+	result := runOnceForTest(t, RunOnceRequest{Type: "runonce_done_unknown_type"})
+	if result.Status != RunOnceRefused {
+		t.Fatalf("RunOnce status = %q, want %q", result.Status, RunOnceRefused)
+	}
+
+	select {
+	case <-result.Done:
+	default:
+		t.Fatal("Done is not closed on refusal")
 	}
 }

@@ -36,6 +36,11 @@ type RunOnceResult struct {
 	Error    string
 	Duration time.Duration
 	Points   []datapoint.DataPoint
+
+	// Done is closed once nothing of the test runs any more: the
+	// collection goroutine has returned and the teardown has finished.
+	// RunOnce may return before that when a probe ignores its deadline.
+	Done <-chan struct{}
 }
 
 type runOnceOutcome struct {
@@ -43,21 +48,31 @@ type runOnceOutcome struct {
 	err  error
 }
 
+func closedDone() <-chan struct{} {
+	done := make(chan struct{})
+	close(done)
+	return done
+}
+
 // RunOnce runs one testable probe synchronously and returns its result. It never schedules probes, provides an entity source, modifies agent state, or produces output.
-func RunOnce(ctx context.Context, req RunOnceRequest, baseLogger *logger.Logger) (result RunOnceResult) {
+func RunOnce(ctx context.Context, req RunOnceRequest, baseLogger *logger.Logger) RunOnceResult {
+	return runOnceWith(ctx, req, baseLogger, spec.For)
+}
+
+func runOnceWith(ctx context.Context, req RunOnceRequest, baseLogger *logger.Logger, lookupSpec func(string) (spec.Probe, bool)) (result RunOnceResult) {
 	log := logger.NewModuleLogger(baseLogger, "probe.test")
 
 	constructor, ok := LookupProbeConstructor(req.Type)
 	if !ok {
-		return RunOnceResult{Status: RunOnceRefused, Reason: RefusedUnknownType}
+		return RunOnceResult{Status: RunOnceRefused, Reason: RefusedUnknownType, Done: closedDone()}
 	}
 
-	probeSpec, ok := spec.For(req.Type)
+	probeSpec, ok := lookupSpec(req.Type)
 	if !ok || !probeSpec.Testable {
-		return RunOnceResult{Status: RunOnceRefused, Reason: RefusedNotTestable}
+		return RunOnceResult{Status: RunOnceRefused, Reason: RefusedNotTestable, Done: closedDone()}
 	}
 	if !probeSpec.RunsOn(runtime.GOOS) {
-		return RunOnceResult{Status: RunOnceRefused, Reason: RefusedPlatform}
+		return RunOnceResult{Status: RunOnceRefused, Reason: RefusedPlatform, Done: closedDone()}
 	}
 
 	started := time.Now()
@@ -84,10 +99,10 @@ func RunOnce(ctx context.Context, req RunOnceRequest, baseLogger *logger.Logger)
 		})
 	}()
 	if buildPanicked {
-		return RunOnceResult{Status: RunOnceFailed, Error: "the probe could not be built"}
+		return RunOnceResult{Status: RunOnceFailed, Error: "the probe could not be built", Done: closedDone()}
 	}
 	if constructorErr != nil {
-		return RunOnceResult{Status: RunOnceFailed, Error: constructorErr.Error()}
+		return RunOnceResult{Status: RunOnceFailed, Error: constructorErr.Error(), Done: closedDone()}
 	}
 
 	if named, ok := probe.(interface{ SetName(string) }); ok {
@@ -98,13 +113,13 @@ func RunOnce(ctx context.Context, req RunOnceRequest, baseLogger *logger.Logger)
 	}
 
 	if _, ok := probe.(types.ProbeWithCallback); ok {
-		return RunOnceResult{Status: RunOnceRefused, Reason: RefusedNotTestable}
+		return RunOnceResult{Status: RunOnceRefused, Reason: RefusedNotTestable, Done: closedDone()}
 	}
 	if _, ok := probe.(types.ListenerProbe); ok {
-		return RunOnceResult{Status: RunOnceRefused, Reason: RefusedNotTestable}
+		return RunOnceResult{Status: RunOnceRefused, Reason: RefusedNotTestable, Done: closedDone()}
 	}
 	if !probe.ShouldStart() {
-		return RunOnceResult{Status: RunOnceRefused, Reason: RefusedPlatform}
+		return RunOnceResult{Status: RunOnceRefused, Reason: RefusedPlatform, Done: closedDone()}
 	}
 
 	deadline := req.Deadline
@@ -117,6 +132,8 @@ func RunOnce(ctx context.Context, req RunOnceRequest, baseLogger *logger.Logger)
 	outcomes := make(chan runOnceOutcome, 1)
 	finished := make(chan struct{})
 	quit := make(chan struct{})
+	done := make(chan struct{})
+	result.Done = done
 
 	go func() {
 		defer close(finished)
@@ -164,16 +181,17 @@ func RunOnce(ctx context.Context, req RunOnceRequest, baseLogger *logger.Logger)
 		}
 	}
 
-	runOnceTeardown(probe, req.Type, quit, finished, log)
+	runOnceTeardown(probe, req.Type, quit, finished, done, log)
 	return result
 }
 
-func runOnceTeardown(probe types.Probe, probeType string, quit chan struct{}, finished chan struct{}, log *logger.ModuleLogger) {
+func runOnceTeardown(probe types.Probe, probeType string, quit chan struct{}, finished chan struct{}, done chan struct{}, log *logger.ModuleLogger) {
 	close(quit)
 
 	teardownDone := make(chan struct{})
 	go func() {
 		defer close(teardownDone)
+		defer close(done)
 		<-finished
 
 		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
