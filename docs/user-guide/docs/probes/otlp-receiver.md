@@ -9,7 +9,7 @@ The `otlp_receiver` probe turns the agent into an edge OTLP
 collector: applications and SDKs push OTLP metrics to it (gRPC or
 HTTP), and the ingested datapoints flow through the agent exactly
 like locally collected metrics — out to PRTG, Nagios, Prometheus,
-OTLP or the SenHub cloud, whichever storages are configured.
+Zabbix or OTLP, whichever storages are configured.
 
 Use it when instrumented applications run next to the agent and you
 want one egress point per host instead of a separate collector

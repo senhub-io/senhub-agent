@@ -5,7 +5,7 @@
 
 # Event Probe
 
-The Event probe exposes an HTTP endpoint that accepts custom events from applications, scripts, or external systems. Each event is validated, timestamped, and sent as one log record to the outputs that take logs: the `event` output and the [OTLP output](../otlp.md) (`signals.logs`). See [Where events go](#where-events-go).
+The Event probe exposes an HTTP endpoint that accepts custom events from applications, scripts, or external systems. Each event is validated, timestamped, and sent as one log record to the [OTLP output](../otlp.md) (`signals.logs`). See [Where events go](#where-events-go).
 
 Use cases:
 - Application lifecycle events (deployment, restart, upgrade)
@@ -125,35 +125,20 @@ curl -X POST http://localhost:5656/event \
 
 ## Where events go
 
-An event is a log record. It goes to every log output configured on the agent, `event` and `otlp`, unless the probe entry names its outputs with `log_strategies`:
+An event is a log record. It goes to every OTLP output configured on the agent with the logs signal, unless the probe entry names its outputs with `log_strategies`:
 
 ```yaml
 # probes.d/10-event.yaml
 - name: event
   type: event
-  log_strategies: [event, otlp]   # both outputs; [otlp] for OTLP only, [event] for the event output only
+  log_strategies: [otlp]
   params:
     port: 5656
 ```
 
-With both outputs listed, each event is received once and delivered to each of them, so the two destinations can be compared event for event while moving from the `event` output to OTLP logs. Removing `event` from the list then sends the events to OTLP only. The same setting can come from the environment: `SENHUB_PROBE_<NAME>_LOG_STRATEGIES=event,otlp`.
+The same setting can come from the environment: `SENHUB_PROBE_<NAME>_LOG_STRATEGIES=otlp`. Only outputs that take logs are accepted: `agent config check` refuses any other value (`prometheus`, `prtg`, `http`) instead of letting the events go nowhere.
 
-Only outputs that take logs are accepted. `agent config check` reports `logs routed to event, otlp` for the example above, and refuses any other value (`prometheus`, `prtg`, `http`) instead of letting the events go nowhere.
-
-### On the `event` output
-
-The record is sent to the intake as one JSON object per event:
-
-| Field | Source | Description |
-|-------|--------|-------------|
-| `host` | request body | Source host (required field) |
-| `severity` | agent | `notice` for every event: this output does not carry the severity sent, OTLP does |
-| `message` | request body | Event message (required field) |
-| `timestamp` | request body or agent clock | Event time |
-| `<custom>` | request body | Any additional field sent in the JSON body |
-| `senhub_event_id` | agent | Random identifier set once when the event is queued, kept on every resend so the intake can recognise a copy |
-
-Arrays and nested objects keep their structure.
+The `event` output, which pushed these records to an event intake, was removed in 0.7.5. A `log_strategies` that still names `event` has that name ignored with a warning; see [What's new](../whats-new/next.md).
 
 ### On the OTLP output
 
@@ -170,7 +155,7 @@ The record follows the agent's [log conventions](../otlp.md):
 | `senhub.event.<key>` | each custom field, as a string |
 | `senhub.probe.name`, `senhub.probe.type` | the probe instance name and `event` |
 
-The agent's own host is on the resource (`host.name`, `host.id`), not on the record. `senhub_event_id` belongs to the `event` output's delivery and is not sent on OTLP.
+The agent's own host is on the resource (`host.name`, `host.id`), not on the record.
 
 ## HTTP Responses
 

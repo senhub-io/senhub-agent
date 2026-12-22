@@ -475,21 +475,16 @@ alerts:
 
 ### Storage Strategy
 
-**SIEM Integration**:
-```yaml
-# strategies.d/30-event.yaml — one strategy per file, keyed by strategy name
-event:
-  endpoint: "https://siem.company.com/api/events"
-  auth_token: ${secret:event.auth_token}   # auto-sealed on install
-  batch_size: 100
-```
+Events are log records and leave through an OTLP output with the logs
+signal (the `event` output was removed in 0.7.5):
 
-**Database Storage**:
 ```yaml
-# strategies.d/40-http.yaml
-http:
-  endpoint: "https://events.company.com/ingest"
-  buffer_size: 1000
+# strategies.d/10-otlp.yaml — one strategy per file, keyed by strategy name
+otlp:
+  endpoint: "collector.example.com:4317"
+  signals:
+    logs:
+      enabled: true
 ```
 
 ### Performance Tuning

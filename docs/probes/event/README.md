@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Event probe provides a custom HTTP endpoint for receiving application events. Applications can POST JSON events to the agent, which processes and forwards them to configured storage strategies.
+The Event probe provides a custom HTTP endpoint for receiving application events. Applications can POST JSON events to the agent, which processes and forwards them as log records to the OTLP outputs.
 
 ## Quick Start
 

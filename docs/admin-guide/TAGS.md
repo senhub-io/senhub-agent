@@ -10,7 +10,7 @@ Two levels are available:
   datapoints only.
 
 Both apply uniformly across all outputs (PRTG, Nagios, Prometheus, OTLP,
-SenHub cloud) — there is no per-output configuration.
+Zabbix) — there is no per-output configuration.
 
 > **OTLP placement.** On the OTLP output, `global_tags` are emitted as
 > **Resource attributes** (they describe the agent/host as a whole, so

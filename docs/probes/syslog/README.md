@@ -206,9 +206,12 @@ Collect logs from multiple sources into a single location:
 ```
 
 ```yaml
-# strategies.d/30-event.yaml
-event:
-  targets: ["senhub", "local_storage", "siem"]
+# strategies.d/10-otlp.yaml
+otlp:
+  endpoint: "collector.example.com:4317"
+  signals:
+    logs:
+      enabled: true
 ```
 
 ### Security Monitoring (SIEM Integration)

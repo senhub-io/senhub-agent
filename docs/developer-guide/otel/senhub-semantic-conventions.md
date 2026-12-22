@@ -364,7 +364,7 @@ A full extension under the `senhub.system.network.wifi.*` namespace.
 
 ### 4.8 `syslog` and `event` probes (log conduits)
 
-**Nature:** these probes are **log conduits** — they collect and forward — not metric collectors. They receive events and logs and relay them to consumers (the SenHub cloud, OTLP log export, and so on). They are not sources of Prometheus signals.
+**Nature:** these probes are **log conduits** — they collect and forward — not metric collectors. They receive events and logs and relay them to consumers (OTLP log export). They are not sources of Prometheus signals.
 
 > **Note, 2026-05-12:** the `otel` probe (OTLP reception) was removed from the registry — a stub implementation that was never finished. A full reimplementation (a real OTLP gRPC/HTTP server) is required before it comes back.
 

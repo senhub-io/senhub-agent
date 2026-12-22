@@ -4,7 +4,7 @@ The `otlp_receiver` probe turns the agent into a small **edge collector**:
 it runs an embedded OTLP receiver (gRPC or HTTP) that accepts incoming
 OTLP **metrics**, **logs** and **traces** from other instrumented
 devices and applications, and routes them to every configured sink
-(OTLP re-export, Prometheus pull, PRTG, SenHub cloud, ...). Part of the
+(OTLP re-export, Prometheus pull, PRTG, Zabbix, ...). Part of the
 **Free tier** (universal collection).
 
 Two things must line up for a signal to arrive somewhere:

@@ -194,7 +194,7 @@ Each output is one file under `strategies.d`. The list shows, per output, its st
 | failing | The last delivery failed, or the output could not start; the reason is on the line. |
 | disabled | The file is renamed `.disabled`; nothing is lost. |
 
-Add an output picks a type: OTLP push, PRTG push, SenHub cloud, or events. The HTTP output exists once per agent and is created by the installer; PRTG pull, Nagios and Prometheus are endpoints of that one output.
+Add an output picks a type: OTLP push, PRTG push or Zabbix. The HTTP output exists once per agent and is created by the installer; PRTG pull, Nagios and Prometheus are endpoints of that one output.
 
 The switch at the top of the editor, Starts as soon as saved, can be turned off before the first save: the file is then written as `.disabled` from the start, so an output can be prepared before its collector exists and enabled later from the list.
 

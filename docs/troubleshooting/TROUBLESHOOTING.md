@@ -438,7 +438,7 @@ storage:
     params:
       port: 8080
       bind_address: "127.0.0.1"
-      endpoints: ["prtg", "senhub", "web", "nagios"]
+      endpoints: ["prtg", "web", "nagios"]
 ```
 
 ### 🖥️ System-Specific Issues

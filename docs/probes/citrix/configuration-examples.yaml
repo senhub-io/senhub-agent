@@ -21,7 +21,7 @@ storage:
     params:
       port: 8080
       bind_address: "0.0.0.0"
-      endpoints: ["prtg", "senhub", "web", "nagios"]
+      endpoints: ["prtg", "web", "nagios"]
       cache:
         retention_minutes: 45
 
@@ -118,7 +118,7 @@ probes:
 #   - name: http
 #     params:
 #       port: 8080
-#       endpoints: ["prtg", "senhub", "nagios"]
+#       endpoints: ["prtg", "nagios"]
 #
 # probes:
 #   # Primary Citrix site
@@ -232,7 +232,7 @@ probes:
 #   - name: http
 #     params:
 #       port: 8080
-#       endpoints: ["prtg", "senhub"]
+#       endpoints: ["prtg"]
 #
 # probes:
 #   - name: citrix

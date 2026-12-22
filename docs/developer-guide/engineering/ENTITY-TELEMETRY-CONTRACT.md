@@ -259,8 +259,6 @@ The three keys hold on the OTLP rail and nowhere else:
 |---|---|---|---|
 | OTLP (metrics, logs, own traces) | yes | yes | one shared `*resource.Resource`, built once (`otlp/strategy.go:211`) |
 | Prometheus / PRTG / Nagios | **no** | **no** | these paths never see a Resource; the agent key appears only in the URL |
-| senhub cloud | **no** | **no** | payload has no slot; the key is the transport credential |
-| `/event/insert` logs | **no** | **no** | its `host` field is the *syslog-reported* hostname, a different fact |
 | relayed traces | under another key | under another key | `telemetry.relay.host.id` / `.instance.id` |
 
 PRTG and Nagios are display formats with no label slot; they are out of
