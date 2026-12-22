@@ -92,6 +92,11 @@ func registerTestOutputSpecs() {
 									AdoptOverridable: true,
 								},
 								{
+									Key:    "bearer",
+									Kind:   spec.KindString,
+									Secret: true,
+								},
+								{
 									Key:         "endpoint",
 									Kind:        spec.KindString,
 									Destination: true,

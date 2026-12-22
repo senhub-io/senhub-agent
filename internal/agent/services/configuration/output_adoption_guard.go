@@ -241,26 +241,21 @@ func OutputAdoptionRefusal(local *StorageConfig, o extension.ManagedOutput, conf
 			}
 		}
 
-		for _, param := range out.Params {
-			if !param.Secret {
-				continue
-			}
-			value, present := local.Params[param.Key]
-			if !present || value == nil {
-				continue
-			}
-			if _, supplied := o.Params[param.Key]; !supplied {
-				retained = true
-				break
-			}
+		if retainedLocalSecret(out.Params, localParams, o.Params) {
+			retained = true
 		}
 	}
 
 	if retained {
 		for _, path := range changed {
 			class := classifyOutputPath(out.Params, path)
-			if class.secret {
+			// Only a sealed reference supplied at the path, or above it, replaces a
+			// local secret; a secret removed or written in clear is a protected change.
+			if class.secret && sealedAt(o.Params, path) {
 				continue
+			}
+			if class.secret {
+				return AdoptRefusedRetargetSecret
 			}
 			if !class.overridable {
 				return AdoptRefusedRetargetSecret
@@ -269,4 +264,65 @@ func OutputAdoptionRefusal(local *StorageConfig, o extension.ManagedOutput, conf
 	}
 
 	return ""
+}
+
+// sealedAt reports whether the managed parameters hold a sealed fleet
+// reference at path or at one of its ancestors: the subtree is then
+// replaced by a secret the overlay supplies.
+func sealedAt(params map[string]any, path []string) bool {
+	var current any = params
+	for _, segment := range path {
+		m, ok := current.(map[string]any)
+		if !ok {
+			return false
+		}
+		value, ok := m[segment]
+		if !ok {
+			return false
+		}
+		if text, isString := value.(string); isString && fleetSecretRefPattern.MatchString(text) {
+			return true
+		}
+		current = value
+	}
+	return false
+}
+
+// retainedLocalSecret reports whether the local parameters hold a non-nil
+// value at a secret path, at any depth, under a top-level key the overlay
+// does not supply: that secret stays in use after the adoption.
+func retainedLocalSecret(specParams []spec.ParamSpec, local map[string]any, managed map[string]any) bool {
+	var walk func(path []string, value any) bool
+	walk = func(path []string, value any) bool {
+		if value == nil {
+			return false
+		}
+		if classifyOutputPath(specParams, path).secret {
+			return true
+		}
+		switch typed := value.(type) {
+		case map[string]any:
+			for _, key := range adoptionSortedKeys(typed) {
+				if walk(adoptionPathWith(path, key), typed[key]) {
+					return true
+				}
+			}
+		case []any:
+			for _, item := range typed {
+				if walk(path, item) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, key := range adoptionSortedKeys(local) {
+		if _, supplied := managed[key]; supplied {
+			continue
+		}
+		if walk([]string{key}, local[key]) {
+			return true
+		}
+	}
+	return false
 }
