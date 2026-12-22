@@ -62,8 +62,9 @@ type Host interface {
 	// other than a mapping gives a nil map and true. Only a block an
 	// extension declared as its ConfigBlock is kept by the loader.
 	ConfigBlock(name string) (map[string]any, bool)
-	// OnConfigChange registers fn, called after each configuration
-	// reload that changed something.
+	// OnConfigChange registers fn, called after each configuration reload that
+	// changed something and after each change of the licence in force, including
+	// one caused by time alone. Calls may overlap.
 	OnConfigChange(fn func())
 	// Identity returns what the agent is.
 	Identity() Identity
