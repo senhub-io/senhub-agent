@@ -77,6 +77,7 @@ type RemovedOutput struct {
 	Probe       string `json:"probe,omitempty"`
 	RemovedIn   string `json:"removed_in"`
 	Replacement string `json:"replacement"`
+	NoLogOutput bool   `json:"no_log_output,omitempty"`
 }
 
 // StrategyFailure is one configured output that failed to start, as

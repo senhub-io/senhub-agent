@@ -39,7 +39,18 @@ func TestConfigCheckEventProbeLogStrategies(t *testing.T) {
 `,
 			wantZeroErrors:  true,
 			wantLoadSuccess: true,
-			wantOutput:      `log_strategies names "event", removed in 0.7.5`,
+			wantOutput:      `log_strategies names "event", removed in 0.7.5; the name is ignored`,
+		},
+		{
+			name: "only removed event output routes nowhere",
+			probes: `probes:
+  - name: event
+    type: event
+    log_strategies: [event]
+`,
+			wantZeroErrors:  true,
+			wantLoadSuccess: true,
+			wantOutput:      "logs now go to no output until you set log_strategies",
 		},
 		{
 			name: "prometheus refused",

@@ -206,6 +206,8 @@ func (f *CLIFormatter) formatRemovedOutputs(removed []RemovedOutput) string {
 	for _, entry := range removed {
 		if entry.File != "" {
 			output.WriteString(fmt.Sprintf("%-8s %s (removed in %s)\n", entry.Output, entry.File, entry.RemovedIn))
+		} else if entry.NoLogOutput {
+			output.WriteString(fmt.Sprintf("%-8s log_strategies of probe %q (removed in %s): its logs go to no output\n", entry.Output, entry.Probe, entry.RemovedIn))
 		} else {
 			output.WriteString(fmt.Sprintf("%-8s log_strategies of probe %q (removed in %s)\n", entry.Output, entry.Probe, entry.RemovedIn))
 		}

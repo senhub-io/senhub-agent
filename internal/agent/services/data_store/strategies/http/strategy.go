@@ -425,6 +425,7 @@ type RemovedOutputInfo struct {
 	Probe       string `json:"probe,omitempty"`
 	RemovedIn   string `json:"removed_in"`
 	Replacement string `json:"replacement"`
+	NoLogOutput bool   `json:"no_log_output,omitempty"`
 }
 
 type OTLPInfoResponse struct {

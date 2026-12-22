@@ -178,8 +178,8 @@ probes:
 		switch got.Probes[i].Name {
 		case "ev":
 			evFound = true
-			if got.Probes[i].LogStrategies != nil {
-				t.Errorf("ev LogStrategies = %#v, want nil", got.Probes[i].LogStrategies)
+			if want := []string{"event"}; !reflect.DeepEqual(got.Probes[i].LogStrategies, want) {
+				t.Errorf("ev LogStrategies = %#v, want %#v", got.Probes[i].LogStrategies, want)
 			}
 		case "mixed":
 			mixedFound = true
@@ -194,6 +194,18 @@ probes:
 
 	if len(notices) != 2 {
 		t.Fatalf("notices = %#v, want two probe notices", notices)
+	}
+	for _, notice := range notices {
+		switch notice.Probe {
+		case "ev":
+			if !notice.NoLogOutput {
+				t.Errorf("ev notice NoLogOutput = false, want true")
+			}
+		case "mixed":
+			if notice.NoLogOutput {
+				t.Errorf("mixed notice NoLogOutput = true, want false")
+			}
+		}
 	}
 	seen := map[string]bool{}
 	for _, notice := range notices {

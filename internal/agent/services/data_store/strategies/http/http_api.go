@@ -932,6 +932,7 @@ func removedOutputsInfo() []RemovedOutputInfo {
 			Probe:       removed.Probe,
 			RemovedIn:   removed.RemovedIn,
 			Replacement: removed.Replacement,
+			NoLogOutput: removed.NoLogOutput,
 		})
 	}
 	return infos

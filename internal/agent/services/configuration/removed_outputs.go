@@ -41,6 +41,7 @@ type RemovedOutputNotice struct {
 	Probe       string
 	RemovedIn   string
 	Replacement string
+	NoLogOutput bool
 }
 
 // The loader runs repeatedly during start and reload; each distinct removal
@@ -108,6 +109,14 @@ func dropRemovedLogStrategies(probes []ProbeConfig, log *logger.ModuleLogger) []
 			continue
 		}
 
+		noLogOutput := true
+		for _, name := range strategies {
+			if _, removed := LookupRemovedOutput(name); !removed {
+				noLogOutput = false
+				break
+			}
+		}
+
 		filtered := make([]string, 0, len(strategies))
 		seenRemoved := map[string]struct{}{}
 		changed := false
@@ -129,26 +138,27 @@ func dropRemovedLogStrategies(probes []ProbeConfig, log *logger.ModuleLogger) []
 				Probe:       probes[i].Name,
 				RemovedIn:   info.RemovedIn,
 				Replacement: info.Replacement,
+				NoLogOutput: noLogOutput,
 			})
 
 			if log != nil && firstRemovedOutputWarning("probe", "", probes[i].Name, name) {
-				log.Warn().
+				warning := log.Warn().
 					Str("probe", probes[i].Name).
 					Str("output", name).
 					Str("removed_in", info.RemovedIn).
-					Str("replacement", info.Replacement).
-					Msg("log_strategies names an output removed from this agent version; the name is ignored.")
+					Str("replacement", info.Replacement)
+				if noLogOutput {
+					warning.Msg("log_strategies names only outputs removed from this agent version; this probe's logs now go to no output until you set log_strategies.")
+				} else {
+					warning.Msg("log_strategies names an output removed from this agent version; the name is ignored.")
+				}
 			}
 		}
 
-		if !changed {
+		if !changed || len(filtered) == 0 {
 			continue
 		}
-		if len(filtered) == 0 {
-			probes[i].LogStrategies = nil
-		} else {
-			probes[i].LogStrategies = filtered
-		}
+		probes[i].LogStrategies = filtered
 	}
 
 	return notices
@@ -167,6 +177,7 @@ func ToAgentState(notices []RemovedOutputNotice) []agentstate.RemovedOutput {
 			Probe:       notice.Probe,
 			RemovedIn:   notice.RemovedIn,
 			Replacement: notice.Replacement,
+			NoLogOutput: notice.NoLogOutput,
 		}
 	}
 	return out

@@ -586,7 +586,12 @@ func checkConfig(configPath string) checkOutcome {
 			// would never read the log rail. Refuse the value instead of
 			// letting the operator discover it as missing data (#836).
 			badRouting := false
+			onlyRemovedOutputs := len(p.LogStrategies) > 0
 			for _, target := range p.LogStrategies {
+				if _, removed := configuration.LookupRemovedOutput(target); removed {
+					continue
+				}
+				onlyRemovedOutputs = false
 				if !configuration.IsLogCapableStrategy(target) {
 					fmt.Printf("  [ERROR] Probe %q: log_strategies names %q, which cannot receive logs (accepted: %s)\n",
 						p.Name, target, strings.Join(configuration.LogCapableStrategies, ", "))
@@ -603,6 +608,8 @@ func checkConfig(configPath string) checkOutcome {
 
 			if !p.IsEnabled() {
 				fmt.Printf("  [OFF]  Probe %q (type: %s) - disabled, will not collect\n", p.Name, p.Type)
+			} else if onlyRemovedOutputs {
+				fmt.Printf("  [OK]   Probe %q (type: %s), logs routed to no output\n", p.Name, p.Type)
 			} else if len(p.LogStrategies) > 0 {
 				fmt.Printf("  [OK]   Probe %q (type: %s), logs routed to %s\n",
 					p.Name, p.Type, strings.Join(p.LogStrategies, ", "))
@@ -637,8 +644,11 @@ func checkConfig(configPath string) checkOutcome {
 		if notice.File != "" {
 			fmt.Printf("  [WARN] Output %q in %s was removed in %s and is ignored; the other outputs run. Replace it with %s, then delete the entry\n",
 				notice.Output, notice.File, notice.RemovedIn, notice.Replacement)
+		} else if notice.NoLogOutput {
+			fmt.Printf("  [WARN] Probe %q: log_strategies names only %q, removed in %s; this probe's logs now go to no output until you set log_strategies (for example [otlp])\n",
+				notice.Probe, notice.Output, notice.RemovedIn)
 		} else {
-			fmt.Printf("  [WARN] Probe %q: log_strategies names %q, removed in %s; the name is ignored and the probe's logs go to every log output left. Remove it from log_strategies\n",
+			fmt.Printf("  [WARN] Probe %q: log_strategies names %q, removed in %s; the name is ignored and the probe's logs go to the other outputs listed\n",
 				notice.Probe, notice.Output, notice.RemovedIn)
 		}
 		warnings++

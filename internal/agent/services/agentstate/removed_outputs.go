@@ -13,6 +13,7 @@ type RemovedOutput struct {
 	Probe       string
 	RemovedIn   string
 	Replacement string
+	NoLogOutput bool
 }
 
 var removedOutputsState = struct {
@@ -65,6 +66,9 @@ func SetRemovedOutputs(list []RemovedOutput) {
 			location = "probe " + entry.Probe
 		}
 		message := "removed in " + entry.RemovedIn + ", ignored (" + location + "); use " + entry.Replacement
+		if entry.NoLogOutput {
+			message = "removed in " + entry.RemovedIn + "; probe " + entry.Probe + " now sends its logs to no output until log_strategies is set; use " + entry.Replacement
+		}
 		RecordEvent(EventWarn, EventKindOutput, entry.Output, message)
 	}
 }

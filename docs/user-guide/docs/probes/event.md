@@ -138,7 +138,7 @@ An event is a log record. It goes to every OTLP output configured on the agent w
 
 The same setting can come from the environment: `SENHUB_PROBE_<NAME>_LOG_STRATEGIES=otlp`. Only outputs that take logs are accepted: `agent config check` refuses any other value (`prometheus`, `prtg`, `http`) instead of letting the events go nowhere.
 
-The `event` output, which pushed these records to an event intake, was removed in 0.7.5. A `log_strategies` that still names `event` has that name ignored with a warning; see [What's new](../whats-new/next.md).
+The `event` output, which pushed these records to an event intake, was removed in 0.7.5. A `log_strategies` that still names `event` has that name ignored with a warning. When `event` was the only name, the probe's events go to no output until `log_strategies` is set again, for example to `[otlp]`; see [What's new](../whats-new/next.md).
 
 ### On the OTLP output
 

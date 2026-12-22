@@ -222,6 +222,7 @@ func Snapshot(svc *status.StatusService) status.SystemStatus {
 			Probe:       removed.Probe,
 			RemovedIn:   removed.RemovedIn,
 			Replacement: removed.Replacement,
+			NoLogOutput: removed.NoLogOutput,
 		})
 	}
 	if s, ok := agentstate.GetUpdateSetting(); ok {
