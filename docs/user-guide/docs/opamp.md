@@ -185,7 +185,7 @@ An adopting probe identical to the one in the overlay in force (name, type, enab
 
 A parameter the revision sends replaces the local one whole, blocks included. A new or changed adoption whose block leaves out a secret of the local block is refused with `adopt_retarget_with_local_secret:<path>`, for example `adopt_retarget_with_local_secret:v3.auth_passphrase`. A reference such as `${env:NAME}` counts as a secret.
 
-A managed probe that adopts nothing cannot take the name of a local probe (`name_conflict`). If a local probe with its name is written later, the local one runs, the managed one is listed in `inert`, and later revisions that leave it unchanged still apply. A managed probe with `enabled: false` is not started, and the agent does not wait for it.
+A managed probe that adopts nothing cannot take the name of a local probe (`name_conflict`). If a local probe with its name is written later, the local one runs, the managed one is listed in `inert`, and later revisions that leave it unchanged still apply. A managed probe with `enabled: false` is not started, and the agent does not wait for it. The agent also does not wait for a local probe that a `probe.enabled` operation turns off. Later revisions may keep that operation.
 
 ## Adopting a local output (v2)
 
@@ -205,6 +205,8 @@ What an overlay may change is declared in each output's catalogue entry. Anythin
 - A secret is accepted only when sealed (`secret_not_sealed` otherwise). For a header, the refusal names the header, as in `secret_not_sealed:headers.Authorization`. The same rule applies to the headers of a signal.
 
 The agent runs one output per type. A second element of a type already configured, locally or in the overlay, is refused with `output_singleton`. An output element may carry the name of a probe. The two name spaces are separate.
+
+A managed output that adopts nothing and is not detached is refused when it is new or changed and a local output has its name (`name_conflict`) or its type (`output_singleton`). If such a local output is written later, the local one runs. The managed one is not started, sends nothing and is listed in `inert_outputs`. Later revisions that leave it unchanged still apply, and the overlay is kept at restart. It starts again at the first reload after the local file is removed. Two elements of one type in the overlay are always refused.
 
 With `enabled: false`, the output is not instantiated. It opens no connection and replays nothing. Its OTLP disk queue stays on disk. The agent does not replay it while the output is disabled and never wipes it. Items past `*_queue_max_age` are purged when the output starts again, before any replay.
 
@@ -536,12 +538,12 @@ The key pair, with the previous key while a rotation waits for the server, is ke
 | `adopt_type_mismatch:<probe>` | The adopting probe or output has a different type from the local one (v2). |
 | `adopt_env_defined:<probe>` | The local probe is defined by environment variables and cannot be adopted (v2). |
 | `adopt_retarget_with_local_secret:<probe>` | The adoption changes the target of a probe that holds a local secret the overlay does not replace (v2). |
-| `output_singleton` | A second output of a type already configured, locally or in the overlay, is refused (v2). |
+| `output_singleton` | A new or changed output of a type already configured locally is refused. Two outputs of one type in the overlay are also refused (v2). |
 | `param_file_only` | An adopting or managed output sets a parameter only the local file may change: it is inert (v2). `param_file_only:<output>` refuses the revision for a detached output. See [Listening parameters of a detached output](#listening-parameters-of-a-detached-output). |
 | `detach_already_set_aside:<name>` | A local file for that probe or output runs again and an earlier `.detached` file still exists. See [Detaching an adopted element (v2)](#detaching-an-adopted-element-v2). |
 | `secret_not_sealed` | The core refuses an unsealed secret at load; the element is then inert (v2). `secret_not_sealed:<path>` refuses the revision for a header sent in clear. |
 | `adopt_retarget_with_local_secret:<path>` | An output adoption changes a parameter that is not `adopt_overridable` while the local output keeps a secret the overlay does not replace. A probe adoption's block leaves out a local secret. The path names the kept secret (v2). |
-| `name_conflict` | A new or changed managed probe has the name of a local probe (v2). |
+| `name_conflict` | A new or changed managed probe or output with the name of a local one is refused (v2). |
 | `param_invalid` | A managed probe or output has a type absent from the catalogue, an unknown parameter or a parameter of the wrong type (v2). It also refuses one reference for a whole header map, duplicate header names that differ only by case, an empty header value, a control character, or a sealed reference inside a probe block or list. The code carries the path, as in `param_invalid:headers` or `param_invalid:<path>` (v2). |
 | `type_not_licensed` | A managed probe has a type the licence does not cover (v2). |
 | `destination_not_allowed` | A managed output sends to a host outside the signed `allowed_destinations` (v2). |
