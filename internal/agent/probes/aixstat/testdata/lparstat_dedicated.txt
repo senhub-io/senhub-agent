@@ -1,0 +1,6 @@
+
+System configuration: type=Dedicated mode=Capped smt=8 lcpu=32 mem=65536MB
+
+%user  %sys  %wait  %idle
+----- ----- ------ ------
+  3.2   1.0    0.1   95.7

@@ -88,7 +88,7 @@ v2 carries the description the local console renders its forms from, so a fleet 
 
 - `probes` lists the probe types the overlay may manage, with the same rule as v1: `exec` only when `opamp.overlay.managed_probe_types` names it. `licensed` is the licence verdict for this agent, and `platforms` lists the systems a type runs on when it does not run everywhere.
 - `outputs` lists every output type the agent can run. Managed outputs are still not supported in this version.
-- `params` is an ordered list. Each entry keeps its own kind (`duration`, `block`, `map`, `block_list` are not merged), and carries, when it has them: `default`, `description`, `enum`, `group`, `example`, nested `fields`, `essential_when`, `label`, `min` and `max`, `pattern` (a full-match regular expression), `unit`, `show_when` (the field is shown, sent and required only while its conditions hold), `order`, and `destination`. `destination` marks a field that says where the agent connects: when it changes, a stored credential must be entered again, as the agent refuses to send a kept secret to a new target.
+- `params` is an ordered list, sorted by `order`, lower first; a missing `order` counts as 0, and entries with equal values keep their declaration order, at every level of `fields`. Each entry keeps its own kind (`duration`, `block`, `map`, `block_list` are not merged), and carries, when it has them: `default`, `description`, `enum`, `group`, `example`, nested `fields`, `essential_when`, `label`, `min` and `max`, `pattern` (a full-match regular expression), `unit`, `show_when` (the field is shown, sent and required only while its conditions hold), `order`, and `destination`. `destination` marks a field that says where the agent connects: when it changes, a stored credential must be entered again, as the agent refuses to send a kept secret to a new target.
 - `schema_version` changes only when a reader would misread the new shape.
 
 The agent checks the declared `min`, `max` and `pattern` itself when it validates a configuration. With every probe and output type of the agent, the v2 document is about 150 KB. A v2 document over 1 MiB, or one that cannot be built, is not sent; v1 still is. The console's `/catalog/probes` and `/catalog/outputs` answers carry the same `schema_version` and `group_labels`.
@@ -288,6 +288,18 @@ A server can ask for a diagnostics report through the custom capability `io.senh
 - On Windows, `log_tail` reads the agent's log file only, not the event log.
 
 The agent announces the capability when `opamp.remote_actions` permits `diagnostics`, which it does by default. Without `diagnostics` in the list, the capability is not announced, and a request that arrives anyway is answered with an error report, code `not_permitted`, without any section.
+
+### Sample of what the agent sends (v2)
+
+The agent also announces `io.senhub.diagnostics/v2`, adding `sample`: the last points each probe handed to the outputs, letting the fleet server show what the agent sends without a time-series database.
+
+- A `sample` request requires v2; v1 refuses it as an unknown section (`bad_request`). The report uses the request's capability.
+- Memory only: the last 50 points per probe, at most 10 per metric name, after unit corrections and configured tags, just before output. Nothing reaches disk; restart starts empty and stopped probes' points are dropped. Answering starts no collection.
+- `sample_probe` selects one probe, or all if omitted; `sample_points` selects 1 to 50 points per probe, default 20. Either field without `sample` is refused.
+- Each point contains `metric` (the agent's name), `otel_name` (its OpenTelemetry name when defined), `attributes`, `value`, `unit`, `ts`, and `outputs` (routing destinations). Routing is not delivery proof; `health` keeps each output's last delivery as `last_sent`.
+- Private tags are omitted; secret-like attribute names become `***`, and credentials in URL user info, query tokens, and `password=` pairs are masked. Values are cut at 1 KiB; report masking also applies.
+- Over 256 KiB, halve points per probe until the report fits, then remove probes. The section and report are marked `truncated`. Omission order places `sample` after `doctor` and before `status` and `health`.
+- `sample` requires `diagnostics` in `opamp.remote_actions`; without it, neither capability is announced and sample requests get `not_permitted`.
 
 ## Debug logs for a limited time
 

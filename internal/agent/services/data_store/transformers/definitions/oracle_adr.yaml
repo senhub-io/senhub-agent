@@ -1,0 +1,187 @@
+probe_name: "oracle_adr"
+friendly_name: "Oracle ADR"
+version: "1.0.0"
+host_level: false
+
+# oracle_adr is a log conduit: alert, listener and audit records ride the
+# OTLP log rail (agentstate.PublishLog) and are NOT mapped here. Collect()
+# emits only the probe's counters and gauges. Every datapoint also carries
+# the fixed tag metric_type=oracle_adr, which does not distinguish series.
+
+metrics:
+  - name: "senhub.oracle.adr.records"
+    channel: "oracle_adr_records_{oracle.adr.source}_{oracle.adr.home}_{oracle.adr.severity}"
+    display_name: "Oracle ADR Records {oracle.adr.source} {oracle.adr.home} {oracle.adr.severity}"
+    unit: "#"
+    category: "status"
+    multi_instance_labels: ["oracle.adr.source", "oracle.adr.home", "oracle.adr.severity"]
+    description: "Cumulative count of OTLP log records emitted by the Oracle ADR probe"
+    otel:
+      name: senhub.oracle.adr.records
+      unit: "{record}"
+      type: counter
+    tag_to_attribute:
+      oracle.adr.source: oracle.adr.source
+      oracle.adr.home: oracle.adr.home
+      oracle.adr.severity: oracle.adr.severity
+
+  - name: "senhub.oracle.adr.errors"
+    channel: "oracle_adr_errors_{oracle.adr.source}_{oracle.adr.home}_{oracle.error.code}"
+    display_name: "Oracle ADR Errors {oracle.adr.source} {oracle.adr.home} {oracle.error.code}"
+    unit: "#"
+    category: "status"
+    multi_instance_labels: ["oracle.adr.source", "oracle.adr.home", "oracle.error.code"]
+    description: "Cumulative count of ORA and TNS error codes found in followed records, with codes beyond 200 distinct values grouped under other"
+    otel:
+      name: senhub.oracle.adr.errors
+      unit: "{error}"
+      type: counter
+    tag_to_attribute:
+      oracle.adr.source: oracle.adr.source
+      oracle.adr.home: oracle.adr.home
+      oracle.error.code: oracle.error.code
+
+  - name: "senhub.oracle.listener.connections"
+    channel: "oracle_listener_connections_{oracle.adr.home}_{oracle.service.name}_{client.address}_{oracle.client.program}_{oracle.listener.result}"
+    display_name: "Oracle Listener Connections {oracle.adr.home} {oracle.service.name} {client.address} {oracle.client.program} {oracle.listener.result}"
+    unit: "#"
+    category: "status"
+    multi_instance_labels: ["oracle.adr.home", "oracle.service.name", "client.address", "oracle.client.program", "oracle.listener.result"]
+    description: "Cumulative count of listener connections by home, service, client address, client program and result"
+    otel:
+      name: senhub.oracle.listener.connections
+      unit: "{connection}"
+      type: counter
+    tag_to_attribute:
+      oracle.adr.home: oracle.adr.home
+      oracle.service.name: oracle.service.name
+      client.address: client.address
+      oracle.client.program: oracle.client.program
+      oracle.listener.result: oracle.listener.result
+
+  - name: "senhub.oracle.adr.read"
+    channel: "oracle_adr_read_{log.file.path}"
+    display_name: "Oracle ADR Bytes Read {log.file.path}"
+    unit: "bytes"
+    category: "status"
+    multi_instance_labels: ["log.file.path"]
+    description: "Cumulative number of bytes read from a followed file"
+    otel:
+      name: senhub.oracle.adr.read
+      unit: "By"
+      type: counter
+    tag_to_attribute:
+      log.file.path: log.file.path
+
+  - name: "senhub.oracle.adr.rotations"
+    channel: "oracle_adr_rotations_{log.file.path}"
+    display_name: "Oracle ADR Rotations {log.file.path}"
+    unit: "#"
+    category: "status"
+    multi_instance_labels: ["log.file.path"]
+    description: "Cumulative count of rotations detected for a followed file"
+    otel:
+      name: senhub.oracle.adr.rotations
+      unit: "{rotation}"
+      type: counter
+    tag_to_attribute:
+      log.file.path: log.file.path
+
+  - name: "senhub.oracle.adr.truncations"
+    channel: "oracle_adr_truncations_{log.file.path}"
+    display_name: "Oracle ADR Truncations {log.file.path}"
+    unit: "#"
+    category: "status"
+    multi_instance_labels: ["log.file.path"]
+    description: "Cumulative count of truncations detected for a followed file"
+    otel:
+      name: senhub.oracle.adr.truncations
+      unit: "{truncation}"
+      type: counter
+    tag_to_attribute:
+      log.file.path: log.file.path
+
+  - name: "senhub.oracle.adr.decode_errors"
+    channel: "oracle_adr_decode_errors_{log.file.path}"
+    display_name: "Oracle ADR Decode Errors {log.file.path}"
+    unit: "#"
+    category: "status"
+    multi_instance_labels: ["log.file.path"]
+    description: "Cumulative count of record decoding errors in a followed file"
+    otel:
+      name: senhub.oracle.adr.decode_errors
+      unit: "{error}"
+      type: counter
+    tag_to_attribute:
+      log.file.path: log.file.path
+
+  - name: "senhub.oracle.adr.files"
+    channel: "oracle_adr_files_{oracle.adr.source}"
+    display_name: "Oracle ADR Files {oracle.adr.source}"
+    unit: "#"
+    category: "status"
+    multi_instance_labels: ["oracle.adr.source"]
+    description: "Current number of alert, ASM or listener files followed by the probe"
+    otel:
+      name: senhub.oracle.adr.files
+      unit: "{file}"
+      type: gauge
+    tag_to_attribute:
+      oracle.adr.source: oracle.adr.source
+
+  - name: "senhub.oracle.audit.files"
+    channel: "oracle_audit_files_{oracle.audit.dest}"
+    display_name: "Oracle Audit Files {oracle.audit.dest}"
+    unit: "#"
+    category: "status"
+    multi_instance_labels: ["oracle.audit.dest"]
+    description: "Current number of audit files found in an audit directory"
+    otel:
+      name: senhub.oracle.audit.files
+      unit: "{file}"
+      type: gauge
+    tag_to_attribute:
+      oracle.audit.dest: oracle.audit.dest
+
+  - name: "senhub.oracle.audit.size"
+    channel: "oracle_audit_size_{oracle.audit.dest}"
+    display_name: "Oracle Audit Size {oracle.audit.dest}"
+    unit: "bytes"
+    category: "status"
+    multi_instance_labels: ["oracle.audit.dest"]
+    description: "Current total size in bytes of audit files found in an audit directory"
+    otel:
+      name: senhub.oracle.audit.size
+      unit: "By"
+      type: gauge
+    tag_to_attribute:
+      oracle.audit.dest: oracle.audit.dest
+
+  - name: "senhub.oracle.audit.oldest.age"
+    channel: "oracle_audit_oldest_age_{oracle.audit.dest}"
+    display_name: "Oracle Audit Oldest File Age {oracle.audit.dest}"
+    unit: "s"
+    category: "status"
+    multi_instance_labels: ["oracle.audit.dest"]
+    description: "Current age in seconds of the oldest audit file found in an audit directory"
+    otel:
+      name: senhub.oracle.audit.oldest.age
+      unit: "s"
+      type: gauge
+    tag_to_attribute:
+      oracle.audit.dest: oracle.audit.dest
+
+  - name: "senhub.oracle.audit.anomalies"
+    channel: "oracle_audit_anomalies_{oracle.audit.dest}_{oracle.audit.anomaly}"
+    display_name: "Oracle Audit Anomalies {oracle.audit.dest} {oracle.audit.anomaly}"
+    unit: "#"
+    category: "status"
+    multi_instance_labels: ["oracle.audit.dest", "oracle.audit.anomaly"]
+    description: "Cumulative count of audit files or records the probe could not read as declared: length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error"
+    otel:
+      name: senhub.oracle.audit.anomalies
+      unit: "{anomaly}"
+      type: counter
+    tag_to_attribute:
+      oracle.audit.dest: oracle.audit.dest
+      oracle.audit.anomaly: oracle.audit.anomaly
