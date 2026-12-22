@@ -22,10 +22,10 @@ import (
 )
 
 const probeTestFakeType = "probetest_fake_x"
-const probeTestKubeletType = "kubelet_stats"
+const probeTestAmbientType = "probetest_ambient_x"
 
 var probeTestFakeRegistration sync.Once
-var probeTestKubeletRegistration sync.Once
+var probeTestAmbientRegistration sync.Once
 
 var probeTestFakeState struct {
 	sync.Mutex
@@ -45,22 +45,37 @@ func registerProbeTestFake() {
 	probeTestFakeRegistration.Do(func() {
 		probes.RegisterProbe(probeTestFakeType, newProbeTestFake)
 		spec.Register(spec.Probe{
-			Type:     probeTestFakeType,
-			Testable: true,
+			Type:               probeTestFakeType,
+			Testable:           true,
+			AmbientCredentials: spec.Ambient(false),
 			Params: []spec.ParamSpec{
+				{Key: "host", Destination: true},
+				{Key: "port"},
 				{Key: "password", Secret: true},
+				{Key: "timeout", TestOverridable: true},
+				{Key: "include", TestOverridable: true},
+				{Key: "ca_file"},
+				{Key: "insecure_skip_verify"},
+				{Key: "brokers"},
+				{Key: "uri"},
 			},
 		})
 	})
 }
 
-func registerProbeTestKubeletFake() {
-	probeTestKubeletRegistration.Do(func() {
-		if _, exists := probes.LookupProbeConstructor(probeTestKubeletType); exists {
-			return
-		}
-		probes.RegisterProbe(probeTestKubeletType, newProbeTestKubeletFake)
-		spec.Register(spec.Probe{Type: probeTestKubeletType, Testable: true})
+func registerProbeTestAmbientFake() {
+	probeTestAmbientRegistration.Do(func() {
+		probes.RegisterProbe(probeTestAmbientType, newProbeTestAmbientFake)
+		spec.Register(spec.Probe{
+			Type:               probeTestAmbientType,
+			Testable:           true,
+			AmbientCredentials: spec.Ambient(true),
+			Params: []spec.ParamSpec{
+				{Key: "host", Destination: true},
+				{Key: "password", Secret: true},
+				{Key: "uri"},
+			},
+		})
 	})
 }
 
@@ -68,8 +83,8 @@ func newProbeTestFake(params map[string]interface{}, log *logger.Logger) (probet
 	return newProbeTestFakeOfType(probeTestFakeType, params, log)
 }
 
-func newProbeTestKubeletFake(params map[string]interface{}, log *logger.Logger) (probetypes.Probe, error) {
-	return newProbeTestFakeOfType(probeTestKubeletType, params, log)
+func newProbeTestAmbientFake(params map[string]interface{}, log *logger.Logger) (probetypes.Probe, error) {
+	return newProbeTestFakeOfType(probeTestAmbientType, params, log)
 }
 
 func newProbeTestFakeOfType(probeType string, params map[string]interface{}, _ *logger.Logger) (probetypes.Probe, error) {
@@ -175,6 +190,24 @@ func newProbeTestHost(cfg *fakeConfig) *host {
 
 func probeTestEnabled(enabled bool) *bool { return &enabled }
 
+func requireProbeTestRefusal(t *testing.T, result extension.ProbeTestResult, reason string) {
+	t.Helper()
+	if result.Status != probes.RunOnceRefused || result.Reason != reason {
+		t.Fatalf("unexpected result: status %q, reason %q", result.Status, result.Reason)
+	}
+}
+
+func requireProbeTestNotRun(t *testing.T) {
+	t.Helper()
+	if calls := probeTestFakeCalls(); calls != 0 {
+		t.Fatalf("constructor ran %d times for a refused test", calls)
+	}
+}
+
+func probeTestRetargetRefusal(reason string) bool {
+	return reason == "adopt_retarget_with_local_secret" || reason == "retarget_local_secret"
+}
+
 func newProbeTestAdoptConfig(t *testing.T) (*fakeConfig, map[string]interface{}) {
 	t.Helper()
 
@@ -228,12 +261,21 @@ func TestProbeTestNotLicensed(t *testing.T) {
 		Type:     probeTestFakeType,
 		Deadline: time.Second,
 	})
-	if result.Status != probes.RunOnceRefused || result.Reason != extension.ProbeTestNotLicensed {
-		t.Fatalf("unexpected result: status %q, reason %q", result.Status, result.Reason)
-	}
-	if calls := probeTestFakeCalls(); calls != 0 {
-		t.Fatalf("constructor ran %d times for a refused test", calls)
-	}
+	requireProbeTestRefusal(t, result, extension.ProbeTestNotLicensed)
+	requireProbeTestNotRun(t)
+}
+
+func TestProbeTestNotTestable(t *testing.T) {
+	resetProbeTestFake()
+	setProbeTestAuthorizer(t, true)
+
+	result := newProbeTestHost(&fakeConfig{}).TestProbe(context.Background(), extension.ProbeTest{
+		Name:     "not-testable",
+		Type:     "probetest_unregistered_x",
+		Deadline: time.Second,
+	})
+	requireProbeTestRefusal(t, result, "not_testable")
+	requireProbeTestNotRun(t)
 }
 
 func TestProbeTestOK(t *testing.T) {
@@ -285,15 +327,10 @@ func TestProbeTestAdopt(t *testing.T) {
 		Secrets:  []string{"s3cret-local"},
 		Deadline: time.Second,
 	})
-	if result.Status != probes.RunOnceRefused {
-		t.Fatalf("unexpected status %q, want refusal (reason %q)", result.Status, result.Reason)
+	if result.Status != probes.RunOnceRefused || !probeTestRetargetRefusal(result.Reason) {
+		t.Fatalf("unexpected result: status %q, reason %q", result.Status, result.Reason)
 	}
-	if result.Reason != "adopt_retarget_with_local_secret" && result.Reason != "retarget_local_secret" {
-		t.Fatalf("unexpected refusal reason %q", result.Reason)
-	}
-	if calls := probeTestFakeCalls(); calls != 0 {
-		t.Fatalf("constructor ran %d times for a refused test", calls)
-	}
+	requireProbeTestNotRun(t)
 
 	suppliedParams := map[string]interface{}{"host": "b", "password": "s3cret-supplied"}
 	result = newProbeTestHost(cfg).TestProbe(context.Background(), extension.ProbeTest{
@@ -305,23 +342,8 @@ func TestProbeTestAdopt(t *testing.T) {
 		Secrets:  []string{"s3cret-local", "s3cret-supplied"},
 		Deadline: time.Second,
 	})
-	if result.Status != probes.RunOnceOK {
-		t.Fatalf("unexpected status %q: reason %q, error %q", result.Status, result.Reason, result.Error)
-	}
-
-	received := probeTestFakeParams()
-	if received["host"] != "b" {
-		t.Fatalf("got host %#v, want b", received["host"])
-	}
-	if received["password"] != "s3cret-supplied" {
-		t.Fatalf("got password %#v, want supplied value", received["password"])
-	}
-	if received["port"] != 1 {
-		t.Fatalf("got port %#v, want 1", received["port"])
-	}
-	if received["interval"] != 30 {
-		t.Fatalf("got interval %#v, want 30", received["interval"])
-	}
+	requireProbeTestRefusal(t, result, probeTestParamNotOverridable)
+	requireProbeTestNotRun(t)
 
 	if configuredParams["host"] != "a" || configuredParams["password"] != "s3cret-local" || configuredParams["port"] != 1 {
 		t.Fatal("configuration parameters were modified")
@@ -340,6 +362,62 @@ func TestProbeTestAdopt(t *testing.T) {
 	}
 }
 
+func TestProbeTestAdoptAllowedOverrides(t *testing.T) {
+	registerProbeTestFake()
+	resetProbeTestFake()
+	setProbeTestAuthorizer(t, true)
+
+	cfg, configuredParams := newProbeTestAdoptConfig(t)
+	sentParams := map[string]interface{}{
+		"timeout":  5,
+		"include":  "all",
+		"password": "s3cret-supplied",
+	}
+
+	result := newProbeTestHost(cfg).TestProbe(context.Background(), extension.ProbeTest{
+		Name:     "adopted-overrides",
+		Type:     probeTestFakeType,
+		Params:   sentParams,
+		Adopts:   "local1",
+		Interval: 30,
+		Secrets:  []string{"s3cret-local", "s3cret-supplied"},
+		Deadline: time.Second,
+	})
+	if result.Status != probes.RunOnceOK {
+		t.Fatalf("unexpected status %q: reason %q, error %q", result.Status, result.Reason, result.Error)
+	}
+
+	received := probeTestFakeParams()
+	if received["host"] != "a" {
+		t.Fatalf("got host %#v, want inherited value a", received["host"])
+	}
+	if received["password"] != "s3cret-supplied" {
+		t.Fatalf("got password %#v, want supplied value", received["password"])
+	}
+	if received["port"] != 1 {
+		t.Fatalf("got port %#v, want 1", received["port"])
+	}
+	if received["timeout"] != 5 {
+		t.Fatalf("got timeout %#v, want 5", received["timeout"])
+	}
+	if received["include"] != "all" {
+		t.Fatalf("got include %#v, want all", received["include"])
+	}
+	if received["interval"] != 30 {
+		t.Fatalf("got interval %#v, want 30", received["interval"])
+	}
+
+	if configuredParams["host"] != "a" || configuredParams["password"] != "s3cret-local" || configuredParams["port"] != 1 {
+		t.Fatal("configuration parameters were modified")
+	}
+	if len(configuredParams) != 3 {
+		t.Fatalf("configuration parameters have %d keys, want 3", len(configuredParams))
+	}
+	if len(sentParams) != 3 || sentParams["timeout"] != 5 || sentParams["include"] != "all" || sentParams["password"] != "s3cret-supplied" {
+		t.Fatal("sent parameters were modified")
+	}
+}
+
 func TestProbeTestAdoptInheritedSecret(t *testing.T) {
 	registerProbeTestFake()
 	resetProbeTestFake()
@@ -352,12 +430,8 @@ func TestProbeTestAdoptInheritedSecret(t *testing.T) {
 		Adopts:   "local1",
 		Deadline: time.Second,
 	})
-	if result.Status != probes.RunOnceRefused || result.Reason != "retarget_local_secret" {
-		t.Fatalf("unexpected result: status %q, reason %q", result.Status, result.Reason)
-	}
-	if calls := probeTestFakeCalls(); calls != 0 {
-		t.Fatalf("constructor ran %d times for a refused test", calls)
-	}
+	requireProbeTestRefusal(t, result, "retarget_local_secret")
+	requireProbeTestNotRun(t)
 }
 
 func TestProbeTestElementIntervalRefused(t *testing.T) {
@@ -371,64 +445,210 @@ func TestProbeTestElementIntervalRefused(t *testing.T) {
 		Params:   map[string]interface{}{"interval": 30},
 		Deadline: time.Second,
 	})
-	if result.Status != probes.RunOnceRefused || result.Reason != probeTestBounds {
-		t.Fatalf("unexpected result: status %q, reason %q", result.Status, result.Reason)
+	requireProbeTestRefusal(t, result, probeTestBounds)
+	requireProbeTestNotRun(t)
+}
+
+func TestProbeTestElementAmbientCredentialsRefused(t *testing.T) {
+	registerProbeTestAmbientFake()
+	resetProbeTestFake()
+	setProbeTestAuthorizer(t, true)
+
+	result := newProbeTestHost(&fakeConfig{}).TestProbe(context.Background(), extension.ProbeTest{
+		Name:     "integrated-auth",
+		Type:     probeTestAmbientType,
+		Params:   map[string]interface{}{"host": "db1"},
+		Deadline: time.Second,
+	})
+	requireProbeTestRefusal(t, result, probeTestAmbientCredentials)
+	requireProbeTestNotRun(t)
+}
+
+func TestProbeTestMongoDBURIOptionsRefused(t *testing.T) {
+	registerProbeTestFake()
+	registerProbeTestAmbientFake()
+	setProbeTestAuthorizer(t, true)
+
+	const uri = "mongodb://db1/?authMechanism=MONGODB-AWS"
+
+	t.Run("adopt", func(t *testing.T) {
+		resetProbeTestFake()
+		cfg, configuredParams := newProbeTestAdoptConfig(t)
+		configuredParams["uri"] = "mongodb://db1/"
+
+		result := newProbeTestHost(cfg).TestProbe(context.Background(), extension.ProbeTest{
+			Name: "mongodb-options",
+			Type: probeTestFakeType,
+			Params: map[string]interface{}{
+				"uri":      uri,
+				"password": "s3cret-supplied",
+			},
+			Adopts:   "local1",
+			Secrets:  []string{"s3cret-local", "s3cret-supplied"},
+			Deadline: time.Second,
+		})
+		if result.Status != probes.RunOnceRefused ||
+			(result.Reason != probeTestParamNotOverridable && !probeTestRetargetRefusal(result.Reason)) {
+			t.Fatalf("unexpected result: status %q, reason %q", result.Status, result.Reason)
+		}
+		requireProbeTestNotRun(t)
+	})
+
+	t.Run("element with ambient credentials", func(t *testing.T) {
+		resetProbeTestFake()
+		result := newProbeTestHost(&fakeConfig{}).TestProbe(context.Background(), extension.ProbeTest{
+			Name: "mongodb-options-element",
+			Type: probeTestAmbientType,
+			Params: map[string]interface{}{
+				"uri":      uri,
+				"password": "s3cret-supplied",
+			},
+			Secrets:  []string{"s3cret-supplied"},
+			Deadline: time.Second,
+		})
+		requireProbeTestRefusal(t, result, probeTestAmbientCredentials)
+		requireProbeTestNotRun(t)
+	})
+}
+
+func TestProbeTestAdoptTLSDowngradeRefused(t *testing.T) {
+	registerProbeTestFake()
+	resetProbeTestFake()
+	setProbeTestAuthorizer(t, true)
+
+	cfg, _ := newProbeTestAdoptConfig(t)
+	result := newProbeTestHost(cfg).TestProbe(context.Background(), extension.ProbeTest{
+		Name: "tls-downgrade",
+		Type: probeTestFakeType,
+		Params: map[string]interface{}{
+			"insecure_skip_verify": true,
+			"password":             "s3cret-supplied",
+		},
+		Adopts:   "local1",
+		Secrets:  []string{"s3cret-local", "s3cret-supplied"},
+		Deadline: time.Second,
+	})
+	requireProbeTestRefusal(t, result, probeTestParamNotOverridable)
+	requireProbeTestNotRun(t)
+}
+
+func TestProbeTestFilePathParamsRefused(t *testing.T) {
+	registerProbeTestFake()
+	setProbeTestAuthorizer(t, true)
+
+	t.Run("element", func(t *testing.T) {
+		resetProbeTestFake()
+		result := newProbeTestHost(&fakeConfig{}).TestProbe(context.Background(), extension.ProbeTest{
+			Name:     "ca-file-element",
+			Type:     probeTestFakeType,
+			Params:   map[string]interface{}{"ca_file": "/etc/ssl/x.pem"},
+			Deadline: time.Second,
+		})
+		requireProbeTestRefusal(t, result, probeTestParamNotOverridable)
+		requireProbeTestNotRun(t)
+	})
+
+	t.Run("adopt", func(t *testing.T) {
+		resetProbeTestFake()
+		cfg, configuredParams := newProbeTestAdoptConfig(t)
+		configuredParams["ca_file"] = "/etc/ssl/old.pem"
+
+		result := newProbeTestHost(cfg).TestProbe(context.Background(), extension.ProbeTest{
+			Name: "ca-file-adopt",
+			Type: probeTestFakeType,
+			Params: map[string]interface{}{
+				"ca_file":  "/etc/ssl/x.pem",
+				"password": "s3cret-supplied",
+			},
+			Adopts:   "local1",
+			Secrets:  []string{"s3cret-local", "s3cret-supplied"},
+			Deadline: time.Second,
+		})
+		requireProbeTestRefusal(t, result, probeTestParamNotOverridable)
+		requireProbeTestNotRun(t)
+	})
+}
+
+func TestProbeTestUNCPathsRefused(t *testing.T) {
+	registerProbeTestFake()
+	setProbeTestAuthorizer(t, true)
+
+	tests := []struct {
+		name   string
+		params map[string]interface{}
+	}{
+		{
+			name: "nested",
+			params: map[string]interface{}{
+				"options": map[string]interface{}{"path": `\\server\share`},
+			},
+		},
+		{
+			name: "top level",
+			params: map[string]interface{}{
+				"host": `\\host\x`,
+			},
+		},
 	}
-	if calls := probeTestFakeCalls(); calls != 0 {
-		t.Fatalf("constructor ran %d times for a refused test", calls)
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			resetProbeTestFake()
+			result := newProbeTestHost(&fakeConfig{}).TestProbe(context.Background(), extension.ProbeTest{
+				Name:     "unc-path",
+				Type:     probeTestFakeType,
+				Params:   test.params,
+				Deadline: time.Second,
+			})
+			requireProbeTestRefusal(t, result, probeTestParamNotOverridable)
+			requireProbeTestNotRun(t)
+		})
 	}
 }
 
-func TestProbeTestAmbientCredentials(t *testing.T) {
+func TestProbeTestBrokerRetargetRefused(t *testing.T) {
 	registerProbeTestFake()
-	registerProbeTestKubeletFake()
 	setProbeTestAuthorizer(t, true)
 
-	t.Run("retarget kubelet", func(t *testing.T) {
+	t.Run("without supplied password", func(t *testing.T) {
 		resetProbeTestFake()
-		result := newProbeTestHost(&fakeConfig{}).TestProbe(context.Background(), extension.ProbeTest{
-			Name:     "kubelet-retarget",
-			Type:     probeTestKubeletType,
-			Params:   map[string]interface{}{"endpoint": "https://evil:10250"},
+		cfg, configuredParams := newProbeTestAdoptConfig(t)
+		configuredParams["brokers"] = []interface{}{"k1:9092"}
+
+		result := newProbeTestHost(cfg).TestProbe(context.Background(), extension.ProbeTest{
+			Name: "broker-retarget",
+			Type: probeTestFakeType,
+			Params: map[string]interface{}{
+				"brokers": []interface{}{"evil:9092"},
+			},
+			Adopts:   "local1",
+			Secrets:  []string{"s3cret-local"},
 			Deadline: time.Second,
 		})
-		if result.Status != probes.RunOnceRefused || result.Reason != probeTestAmbientCredentials {
+		if result.Status != probes.RunOnceRefused || !probeTestRetargetRefusal(result.Reason) {
 			t.Fatalf("unexpected result: status %q, reason %q", result.Status, result.Reason)
 		}
-		if calls := probeTestFakeCalls(); calls != 0 {
-			t.Fatalf("constructor ran %d times for a refused test", calls)
-		}
+		requireProbeTestNotRun(t)
 	})
 
-	t.Run("kubelet without endpoint", func(t *testing.T) {
+	t.Run("with supplied password", func(t *testing.T) {
 		resetProbeTestFake()
-		result := newProbeTestHost(&fakeConfig{}).TestProbe(context.Background(), extension.ProbeTest{
-			Name:     "kubelet-local",
-			Type:     probeTestKubeletType,
-			Deadline: time.Second,
-		})
-		if result.Status != probes.RunOnceOK {
-			t.Fatalf("unexpected status %q: %s", result.Status, result.Error)
-		}
-		if calls := probeTestFakeCalls(); calls == 0 {
-			t.Fatal("constructor did not run")
-		}
-	})
+		cfg, configuredParams := newProbeTestAdoptConfig(t)
+		configuredParams["brokers"] = []interface{}{"k1:9092"}
 
-	t.Run("credential file for any type", func(t *testing.T) {
-		resetProbeTestFake()
-		result := newProbeTestHost(&fakeConfig{}).TestProbe(context.Background(), extension.ProbeTest{
-			Name:     "credential-file",
-			Type:     probeTestFakeType,
-			Params:   map[string]interface{}{"tls_key_file": "/etc/x"},
+		result := newProbeTestHost(cfg).TestProbe(context.Background(), extension.ProbeTest{
+			Name: "broker-retarget",
+			Type: probeTestFakeType,
+			Params: map[string]interface{}{
+				"brokers":  []interface{}{"evil:9092"},
+				"password": "s3cret-supplied",
+			},
+			Adopts:   "local1",
+			Secrets:  []string{"s3cret-local", "s3cret-supplied"},
 			Deadline: time.Second,
 		})
-		if result.Status != probes.RunOnceRefused || result.Reason != probeTestAmbientCredentials {
-			t.Fatalf("unexpected result: status %q, reason %q", result.Status, result.Reason)
-		}
-		if calls := probeTestFakeCalls(); calls != 0 {
-			t.Fatalf("constructor ran %d times for a refused test", calls)
-		}
+		requireProbeTestRefusal(t, result, probeTestParamNotOverridable)
+		requireProbeTestNotRun(t)
 	})
 }
 
@@ -539,12 +759,81 @@ func TestProbeTestAdoptRefusals(t *testing.T) {
 				Adopts:   "local1",
 				Deadline: time.Second,
 			})
-			if result.Status != probes.RunOnceRefused || result.Reason != test.reason {
-				t.Fatalf("unexpected result: status %q, reason %q", result.Status, result.Reason)
-			}
-			if calls := probeTestFakeCalls(); calls != 0 {
-				t.Fatalf("constructor ran %d times for a refused test", calls)
-			}
+			requireProbeTestRefusal(t, result, test.reason)
+			requireProbeTestNotRun(t)
 		})
 	}
+}
+
+var probeTestOverridableTargetRegistration sync.Once
+
+// No new variables needed; probeTestOverridableTargetRegistration already exists.
+
+func TestProbeTestAdoptOverridableTargetRefused(t *testing.T) {
+	const probeType = "probetest_fake_overridable_target"
+
+	probeTestOverridableTargetRegistration.Do(func() {
+		probes.RegisterProbe(probeType, newProbeTestFake)
+		spec.Register(spec.Probe{
+			Type:               probeType,
+			Testable:           true,
+			AmbientCredentials: spec.Ambient(false),
+			Params: []spec.ParamSpec{
+				{Key: "host", Destination: true, TestOverridable: true},
+				{Key: "password", Secret: true},
+			},
+		})
+	})
+
+	resetProbeTestFake()
+	setProbeTestAuthorizer(t, true)
+
+	dir := t.TempDir()
+	agentPath := filepath.Join(dir, "agent.yaml")
+	if err := os.WriteFile(agentPath, []byte("config_version: 3\nagent:\n  name: t\n"), 0600); err != nil {
+		t.Fatalf("write agent config: %v", err)
+	}
+	probesDir := filepath.Join(dir, "probes.d")
+	if err := os.Mkdir(probesDir, 0700); err != nil {
+		t.Fatalf("create probes directory: %v", err)
+	}
+	probeConfig := `- name: local1
+  type: ` + probeType + `
+  enabled: true
+  params:
+    host: a
+    password: ${secret:db.pw}
+`
+	if err := os.WriteFile(filepath.Join(probesDir, "10-db.yaml"), []byte(probeConfig), 0600); err != nil {
+		t.Fatalf("write probe config: %v", err)
+	}
+
+	cfg := &fakeConfig{
+		path: agentPath,
+		data: configuration.ConfigurationData{
+			Probes: []configuration.ProbeConfig{{
+				Name: "local1",
+				Type: probeType,
+				Params: map[string]interface{}{
+					"host":     "a",
+					"password": "s3cret-local",
+				},
+				Enabled: probeTestEnabled(true),
+			}},
+		},
+	}
+
+	result := newProbeTestHost(cfg).TestProbe(context.Background(), extension.ProbeTest{
+		Name: "overridable-target",
+		Type: probeType,
+		Params: map[string]interface{}{
+			"host":     "b",
+			"password": "supplied",
+		},
+		Adopts:   "local1",
+		Secrets:  []string{"s3cret-local", "supplied"},
+		Deadline: time.Second,
+	})
+	requireProbeTestRefusal(t, result, "param_not_overridable")
+	requireProbeTestNotRun(t)
 }

@@ -12,29 +12,18 @@ import (
 	"senhub-agent.go/internal/agent/services/extension"
 )
 
-const probeTestAmbientCredentials = "ambient_credentials"
-const probeTestBounds = "bounds"
-
-// probeTestAmbientCredentialTypes identifies probes that can implicitly use
-// host credentials, so retargeting them could disclose those credentials.
-var probeTestAmbientCredentialTypes = map[string]bool{
-	"kubelet_stats": true,
-	"kubernetes":    true,
-	"docker":        true,
-	"swarm":         true,
-}
-
-// probeTestAmbientCredentialKeys identifies parameters that select host
-// credential material or sockets and therefore need protection for every type.
-var probeTestAmbientCredentialKeys = map[string]bool{
-	"kubeconfig":    true,
-	"tls_cert_file": true,
-	"tls_key_file":  true,
-	"socket_path":   true,
-}
+const (
+	probeTestAmbientCredentials  = "ambient_credentials"
+	probeTestParamNotOverridable = "param_not_overridable"
+	probeTestBounds              = "bounds"
+)
 
 var _ extension.ProbeTester = (*host)(nil)
 
+// TestProbe runs a server-supplied probe definition only after its spec has
+// declared it testable and the definition cannot select host credential
+// material. Element-mode probes that can fall back to ambient credentials are
+// refused regardless of the parameters supplied by the server.
 func (h *host) TestProbe(ctx context.Context, t extension.ProbeTest) extension.ProbeTestResult {
 	configuration.InstallLogMasking()
 
@@ -42,14 +31,20 @@ func (h *host) TestProbe(ctx context.Context, t extension.ProbeTest) extension.P
 		return refusedProbeTest(extension.ProbeTestNotLicensed)
 	}
 
+	sp, ok := spec.For(t.Type)
+	if !ok {
+		return refusedProbeTest("not_testable")
+	}
+	if spec.HasUNCPath(t.Params) {
+		return refusedProbeTest(probeTestParamNotOverridable)
+	}
+
 	secretKeys := make([]string, 0)
 	secretKeySet := make(map[string]bool)
-	if probeSpec, ok := spec.For(t.Type); ok {
-		for _, param := range probeSpec.Params {
-			if param.Secret {
-				secretKeys = append(secretKeys, param.Key)
-				secretKeySet[param.Key] = true
-			}
+	for _, param := range sp.Params {
+		if param.Secret {
+			secretKeys = append(secretKeys, param.Key)
+			secretKeySet[param.Key] = true
 		}
 	}
 
@@ -75,12 +70,23 @@ func (h *host) TestProbe(ctx context.Context, t extension.ProbeTest) extension.P
 		if code != "" {
 			return refusedProbeTest(code)
 		}
-	} else if _, ok := t.Params["interval"]; ok {
-		return refusedProbeTest(probeTestBounds)
-	}
-
-	if probeTestChangesAmbientCredentials(t, local) {
-		return refusedProbeTest(probeTestAmbientCredentials)
+		for key, value := range t.Params {
+			if !probeTestAdoptParamAllowed(sp, local, key, value) {
+				return refusedProbeTest(probeTestParamNotOverridable)
+			}
+		}
+	} else {
+		if _, ok := t.Params["interval"]; ok {
+			return refusedProbeTest(probeTestBounds)
+		}
+		if sp.UsesAmbientCredentials() {
+			return refusedProbeTest(probeTestAmbientCredentials)
+		}
+		for key, value := range t.Params {
+			if spec.IsFilePathParam(key) && probeTestNonEmptyParamValue(value) {
+				return refusedProbeTest(probeTestParamNotOverridable)
+			}
+		}
 	}
 
 	params := make(map[string]interface{}, len(t.Params)+1)
@@ -174,23 +180,33 @@ func (h *host) TestProbe(ctx context.Context, t extension.ProbeTest) extension.P
 	return result
 }
 
-func probeTestChangesAmbientCredentials(t extension.ProbeTest, local *configuration.ProbeConfig) bool {
-	for key, value := range t.Params {
-		credentialKey := probeTestAmbientCredentialKeys[key]
-		if !extension.IsTargetParam(key) && !credentialKey {
-			continue
-		}
-		if !probeTestAmbientCredentialTypes[t.Type] && !credentialKey {
-			continue
-		}
-		if local == nil {
-			return true
-		}
-		if !probeTestSameJSONValue(local.Params[key], value) {
-			return true
-		}
+// probeTestAdoptParamAllowed reports whether an adopted probe may replace a
+// local value. Specs are allow-lists: anything not declared harmless is refused
+// so that it keeps its local value. File paths are never replaceable, even when
+// a spec marks the parameter as test-overridable.
+func probeTestAdoptParamAllowed(sp spec.Probe, local *configuration.ProbeConfig, key string, value interface{}) bool {
+	localValue, exists := local.Params[key]
+	if exists && probeTestSameJSONValue(localValue, value) {
+		return true
 	}
-	return false
+	if spec.IsFilePathParam(key) {
+		return false
+	}
+	if sp.IsTarget(key) {
+		return false
+	}
+	param, declared := sp.Param(key)
+	return declared && (param.Secret || param.TestOverridable)
+}
+
+func probeTestNonEmptyParamValue(value interface{}) bool {
+	if value == nil {
+		return false
+	}
+	if stringValue, ok := value.(string); ok {
+		return stringValue != ""
+	}
+	return true
 }
 
 func probeTestSameJSONValue(a, b interface{}) bool {
