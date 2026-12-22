@@ -209,3 +209,403 @@ metrics:
       name: senhub.oracle_enterprise.dataguard.transport_lag
       unit: "s"
       type: gauge
+
+  # ═════════════════════════════════════════════════════════════════════════
+  # SESSION SAMPLING — v$session / gv$session sampled by the agent (no Oracle pack)
+  # ═════════════════════════════════════════════════════════════════════════
+  - name: "oracle_enterprise_session_active"
+    channel: "session_active"
+    display_name: "Active Sessions ({wait_class}, inst {inst_id})"
+    unit: "#"
+    category: "session_sampling"
+    multi_instance_labels: ["inst_id", "wait_class"]
+    description: "Average active sessions over the collection interval, per wait class (v$session / gv$session)"
+    otel:
+      name: senhub.oracle_enterprise.sessions.active
+      unit: "{session}"
+      type: gauge
+    tag_to_attribute:
+      inst_id: senhub.oracle_enterprise.rac.instance
+      wait_class: senhub.oracle_enterprise.wait_class
+
+  - name: "oracle_enterprise_session_active_by_event"
+    channel: "session_active_by_event"
+    display_name: "Active Sessions, event {event} (inst {inst_id})"
+    unit: "#"
+    category: "session_sampling"
+    multi_instance_labels: ["inst_id", "event"]
+    description: "Average active sessions over the collection interval, per event (v$session / gv$session)"
+    otel:
+      name: senhub.oracle_enterprise.sessions.active_by_event
+      unit: "{session}"
+      type: gauge
+    tag_to_attribute:
+      inst_id: senhub.oracle_enterprise.rac.instance
+      event: senhub.oracle_enterprise.event
+
+  - name: "oracle_enterprise_session_active_by_sql"
+    channel: "session_active_by_sql"
+    display_name: "Active Sessions, SQL {sql_id} (inst {inst_id})"
+    unit: "#"
+    category: "session_sampling"
+    multi_instance_labels: ["inst_id", "sql_id"]
+    description: "Average active sessions over the collection interval, per SQL statement (v$session / gv$session)"
+    otel:
+      name: senhub.oracle_enterprise.sessions.active_by_sql
+      unit: "{session}"
+      type: gauge
+    tag_to_attribute:
+      inst_id: senhub.oracle_enterprise.rac.instance
+      sql_id: senhub.oracle_enterprise.sql_id
+
+  - name: "oracle_enterprise_session_active_by_service"
+    channel: "session_active_by_service"
+    display_name: "Active Sessions, service {service_name} (inst {inst_id})"
+    unit: "#"
+    category: "session_sampling"
+    multi_instance_labels: ["inst_id", "service_name"]
+    description: "Average active sessions over the collection interval, per service (v$session / gv$session)"
+    otel:
+      name: senhub.oracle_enterprise.sessions.active_by_service
+      unit: "{session}"
+      type: gauge
+    tag_to_attribute:
+      inst_id: senhub.oracle_enterprise.rac.instance
+      service_name: senhub.oracle_enterprise.service_name
+
+  - name: "oracle_enterprise_session_active_by_module"
+    channel: "session_active_by_module"
+    display_name: "Active Sessions, module {module} (inst {inst_id})"
+    unit: "#"
+    category: "session_sampling"
+    multi_instance_labels: ["inst_id", "module"]
+    description: "Average active sessions over the collection interval, per module (v$session / gv$session)"
+    otel:
+      name: senhub.oracle_enterprise.sessions.active_by_module
+      unit: "{session}"
+      type: gauge
+    tag_to_attribute:
+      inst_id: senhub.oracle_enterprise.rac.instance
+      module: senhub.oracle_enterprise.module
+
+  - name: "oracle_enterprise_session_active_by_machine"
+    channel: "session_active_by_machine"
+    display_name: "Active Sessions, machine {machine} (inst {inst_id})"
+    unit: "#"
+    category: "session_sampling"
+    multi_instance_labels: ["inst_id", "machine"]
+    description: "Average active sessions over the collection interval, per machine (v$session / gv$session)"
+    otel:
+      name: senhub.oracle_enterprise.sessions.active_by_machine
+      unit: "{session}"
+      type: gauge
+    tag_to_attribute:
+      inst_id: senhub.oracle_enterprise.rac.instance
+      machine: senhub.oracle_enterprise.machine
+
+  - name: "oracle_enterprise_session_active_by_container"
+    channel: "session_active_by_container"
+    display_name: "Active Sessions, container {con_id} (inst {inst_id})"
+    unit: "#"
+    category: "session_sampling"
+    multi_instance_labels: ["inst_id", "con_id"]
+    description: "Average active sessions over the collection interval, per container (v$session / gv$session)"
+    otel:
+      name: senhub.oracle_enterprise.sessions.active_by_container
+      unit: "{session}"
+      type: gauge
+    tag_to_attribute:
+      inst_id: senhub.oracle_enterprise.rac.instance
+      con_id: senhub.oracle_enterprise.con_id
+
+  - name: "oracle_enterprise_session_blocked"
+    channel: "session_blocked"
+    display_name: "Blocked Sessions (inst {inst_id})"
+    unit: "#"
+    category: "session_sampling"
+    multi_instance_labels: ["inst_id"]
+    description: "Average sessions waiting on another session over the collection interval (v$session / gv$session)"
+    otel:
+      name: senhub.oracle_enterprise.sessions.blocked
+      unit: "{session}"
+      type: gauge
+    tag_to_attribute:
+      inst_id: senhub.oracle_enterprise.rac.instance
+
+  - name: "oracle_enterprise_session_blocking_chains"
+    channel: "session_blocking_chains"
+    display_name: "Blocking Chains"
+    unit: "#"
+    category: "session_sampling"
+    description: "Most root blockers seen in one sample (v$session / gv$session)"
+    otel:
+      name: senhub.oracle_enterprise.sessions.blocking_chains
+      unit: "{chain}"
+      type: gauge
+
+  - name: "oracle_enterprise_session_sampling_samples"
+    channel: "session_sampling_samples"
+    display_name: "Session Samples"
+    unit: "#"
+    category: "session_sampling"
+    description: "Samples taken over the interval from v$session / gv$session"
+    otel:
+      name: senhub.oracle_enterprise.session_sampling.samples
+      unit: "{sample}"
+      type: gauge
+
+  - name: "oracle_enterprise_session_sampling_period"
+    channel: "session_sampling_period"
+    display_name: "Session Sampling Period"
+    unit: "s"
+    category: "session_sampling"
+    description: "Effective sampling period after back-off for v$session / gv$session"
+    otel:
+      name: senhub.oracle_enterprise.session_sampling.period
+      unit: "s"
+      type: gauge
+
+  - name: "oracle_enterprise_session_sampling_skipped"
+    channel: "session_sampling_skipped"
+    display_name: "Session Samples Lost"
+    unit: "#"
+    category: "session_sampling"
+    description: "Cumulative samples lost to back-off or failures while sampling v$session / gv$session"
+    otel:
+      name: senhub.oracle_enterprise.session_sampling.skipped
+      unit: "{sample}"
+      type: counter
+
+  # ═════════════════════════════════════════════════════════════════════════
+  # TOP SQL — v$sqlstats / gv$sqlstats deltas over top_sql_interval (no Oracle pack)
+  # ═════════════════════════════════════════════════════════════════════════
+  - name: "oracle_enterprise_top_sql_elapsed_time"
+    channel: "top_sql_elapsed_time"
+    display_name: "Elapsed Time (SQL {sql_id}, inst {inst_id})"
+    unit: "s"
+    category: "top_sql"
+    multi_instance_labels: ["inst_id", "con_id", "sql_id", "plan_hash_value"]
+    description: "Elapsed time delta over top_sql_interval for each SQL statement (v$sqlstats / gv$sqlstats)"
+    otel:
+      name: senhub.oracle_enterprise.top_sql.elapsed_time
+      unit: "s"
+      type: gauge
+    tag_to_attribute:
+      inst_id: senhub.oracle_enterprise.rac.instance
+      con_id: senhub.oracle_enterprise.con_id
+      sql_id: senhub.oracle_enterprise.sql_id
+      plan_hash_value: senhub.oracle_enterprise.plan_hash_value
+
+  - name: "oracle_enterprise_top_sql_cpu_time"
+    channel: "top_sql_cpu_time"
+    display_name: "CPU Time (SQL {sql_id}, inst {inst_id})"
+    unit: "s"
+    category: "top_sql"
+    multi_instance_labels: ["inst_id", "con_id", "sql_id", "plan_hash_value"]
+    description: "CPU time delta over top_sql_interval for each SQL statement (v$sqlstats / gv$sqlstats)"
+    otel:
+      name: senhub.oracle_enterprise.top_sql.cpu_time
+      unit: "s"
+      type: gauge
+    tag_to_attribute:
+      inst_id: senhub.oracle_enterprise.rac.instance
+      con_id: senhub.oracle_enterprise.con_id
+      sql_id: senhub.oracle_enterprise.sql_id
+      plan_hash_value: senhub.oracle_enterprise.plan_hash_value
+
+  - name: "oracle_enterprise_top_sql_executions"
+    channel: "top_sql_executions"
+    display_name: "Executions (SQL {sql_id}, inst {inst_id})"
+    unit: "#"
+    category: "top_sql"
+    multi_instance_labels: ["inst_id", "con_id", "sql_id", "plan_hash_value"]
+    description: "Execution count delta over top_sql_interval for each SQL statement (v$sqlstats / gv$sqlstats)"
+    otel:
+      name: senhub.oracle_enterprise.top_sql.executions
+      unit: "{execution}"
+      type: gauge
+    tag_to_attribute:
+      inst_id: senhub.oracle_enterprise.rac.instance
+      con_id: senhub.oracle_enterprise.con_id
+      sql_id: senhub.oracle_enterprise.sql_id
+      plan_hash_value: senhub.oracle_enterprise.plan_hash_value
+
+  - name: "oracle_enterprise_top_sql_buffer_gets"
+    channel: "top_sql_buffer_gets"
+    display_name: "Buffer Gets (SQL {sql_id}, inst {inst_id})"
+    unit: "#"
+    category: "top_sql"
+    multi_instance_labels: ["inst_id", "con_id", "sql_id", "plan_hash_value"]
+    description: "Buffer gets delta over top_sql_interval for each SQL statement (v$sqlstats / gv$sqlstats)"
+    otel:
+      name: senhub.oracle_enterprise.top_sql.buffer_gets
+      unit: "{get}"
+      type: gauge
+    tag_to_attribute:
+      inst_id: senhub.oracle_enterprise.rac.instance
+      con_id: senhub.oracle_enterprise.con_id
+      sql_id: senhub.oracle_enterprise.sql_id
+      plan_hash_value: senhub.oracle_enterprise.plan_hash_value
+
+  - name: "oracle_enterprise_top_sql_disk_reads"
+    channel: "top_sql_disk_reads"
+    display_name: "Disk Reads (SQL {sql_id}, inst {inst_id})"
+    unit: "#"
+    category: "top_sql"
+    multi_instance_labels: ["inst_id", "con_id", "sql_id", "plan_hash_value"]
+    description: "Disk reads delta over top_sql_interval for each SQL statement (v$sqlstats / gv$sqlstats)"
+    otel:
+      name: senhub.oracle_enterprise.top_sql.disk_reads
+      unit: "{read}"
+      type: gauge
+    tag_to_attribute:
+      inst_id: senhub.oracle_enterprise.rac.instance
+      con_id: senhub.oracle_enterprise.con_id
+      sql_id: senhub.oracle_enterprise.sql_id
+      plan_hash_value: senhub.oracle_enterprise.plan_hash_value
+
+  - name: "oracle_enterprise_top_sql_rows_processed"
+    channel: "top_sql_rows_processed"
+    display_name: "Rows Processed (SQL {sql_id}, inst {inst_id})"
+    unit: "#"
+    category: "top_sql"
+    multi_instance_labels: ["inst_id", "con_id", "sql_id", "plan_hash_value"]
+    description: "Rows processed delta over top_sql_interval for each SQL statement (v$sqlstats / gv$sqlstats)"
+    otel:
+      name: senhub.oracle_enterprise.top_sql.rows_processed
+      unit: "{row}"
+      type: gauge
+    tag_to_attribute:
+      inst_id: senhub.oracle_enterprise.rac.instance
+      con_id: senhub.oracle_enterprise.con_id
+      sql_id: senhub.oracle_enterprise.sql_id
+      plan_hash_value: senhub.oracle_enterprise.plan_hash_value
+
+  - name: "oracle_enterprise_top_sql_cursors"
+    channel: "top_sql_cursors"
+    display_name: "Top SQL Cursors Read"
+    unit: "#"
+    category: "top_sql"
+    description: "SQL statements read from v$sqlstats / gv$sqlstats in the last run"
+    otel:
+      name: senhub.oracle_enterprise.top_sql.cursors
+      unit: "{cursor}"
+      type: gauge
+
+  # ═════════════════════════════════════════════════════════════════════════
+  # COLLECTOR SELF-MEASUREMENT — probe queries and v$mystat
+  # ═════════════════════════════════════════════════════════════════════════
+  - name: "oracle_enterprise_collector_query_duration"
+    channel: "collector_query_duration"
+    display_name: "Query Duration ({query})"
+    unit: "s"
+    category: "collector"
+    multi_instance_labels: ["query"]
+    description: "Duration of the last run of each probe query against its source view, fetch included"
+    otel:
+      name: senhub.oracle_enterprise.collector.query.duration
+      unit: "s"
+      type: gauge
+    tag_to_attribute:
+      query: senhub.oracle_enterprise.collector.query
+      family: senhub.oracle_enterprise.collector.family
+
+  - name: "oracle_enterprise_collector_query_runs"
+    channel: "collector_query_runs"
+    display_name: "Query Runs ({query})"
+    unit: "#"
+    category: "collector"
+    multi_instance_labels: ["query"]
+    description: "Runs of each probe query against its source view"
+    otel:
+      name: senhub.oracle_enterprise.collector.query.runs
+      unit: "{run}"
+      type: counter
+    tag_to_attribute:
+      query: senhub.oracle_enterprise.collector.query
+      family: senhub.oracle_enterprise.collector.family
+
+  - name: "oracle_enterprise_collector_query_errors"
+    channel: "collector_query_errors"
+    display_name: "Query Errors ({query})"
+    unit: "#"
+    category: "collector"
+    multi_instance_labels: ["query"]
+    description: "Errors from each probe query against its source view, including timeouts"
+    otel:
+      name: senhub.oracle_enterprise.collector.query.errors
+      unit: "{error}"
+      type: counter
+    tag_to_attribute:
+      query: senhub.oracle_enterprise.collector.query
+      family: senhub.oracle_enterprise.collector.family
+
+  - name: "oracle_enterprise_collector_query_timeouts"
+    channel: "collector_query_timeouts"
+    display_name: "Query Timeouts ({query})"
+    unit: "#"
+    category: "collector"
+    multi_instance_labels: ["query"]
+    description: "Runs of each probe query against its source view stopped by query_timeout"
+    otel:
+      name: senhub.oracle_enterprise.collector.query.timeouts
+      unit: "{timeout}"
+      type: counter
+    tag_to_attribute:
+      query: senhub.oracle_enterprise.collector.query
+      family: senhub.oracle_enterprise.collector.family
+
+  - name: "oracle_enterprise_collector_session_cpu"
+    channel: "collector_session_cpu"
+    display_name: "Agent Session CPU"
+    unit: "s"
+    category: "collector"
+    description: "CPU used by the probe's own database session (v$mystat)"
+    otel:
+      name: senhub.oracle_enterprise.collector.session.cpu_time
+      unit: "s"
+      type: counter
+
+  - name: "oracle_enterprise_collector_session_logical_reads"
+    channel: "collector_session_logical_reads"
+    display_name: "Agent Session Logical Reads"
+    unit: "#"
+    category: "collector"
+    description: "Logical reads by the probe's own database session (v$mystat)"
+    otel:
+      name: senhub.oracle_enterprise.collector.session.logical_reads
+      unit: "{read}"
+      type: counter
+
+  - name: "oracle_enterprise_collector_session_hard_parses"
+    channel: "collector_session_hard_parses"
+    display_name: "Agent Session Hard Parses"
+    unit: "#"
+    category: "collector"
+    description: "Hard parses by the probe's own database session (v$mystat)"
+    otel:
+      name: senhub.oracle_enterprise.collector.session.hard_parses
+      unit: "{parse}"
+      type: counter
+
+  - name: "oracle_enterprise_collector_session_executions"
+    channel: "collector_session_executions"
+    display_name: "Agent Session Executions"
+    unit: "#"
+    category: "collector"
+    description: "Executions by the probe's own database session (v$mystat)"
+    otel:
+      name: senhub.oracle_enterprise.collector.session.executions
+      unit: "{execution}"
+      type: counter
+
+  - name: "oracle_enterprise_collector_session_network_sent"
+    channel: "collector_session_network_sent"
+    display_name: "Agent Session Bytes Sent"
+    unit: "Bytes"
+    category: "collector"
+    description: "Network bytes sent by the probe's own database session (v$mystat)"
+    otel:
+      name: senhub.oracle_enterprise.collector.session.network.sent
+      unit: By
+      type: counter
