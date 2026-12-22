@@ -308,7 +308,7 @@ func handleServiceCommand(command string, args *cliArgs.ParsedArgs) {
 					bindAddress, port = "0.0.0.0", args.HttpsPort
 				}
 				if portErr := checkHTTPPortFree(bindAddress, port); portErr != nil {
-					fmt.Fprintf(os.Stderr, "Warning: %v; the agent will not answer on this port until it is freed or changed in strategies.d/00-http.yaml\n", portErr)
+					fmt.Fprintln(os.Stderr, takenPortWarning(portErr, bindAddress, port, configPath))
 				}
 			}
 
