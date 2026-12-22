@@ -2171,6 +2171,67 @@ The machine-wide values the probe also reports are in 4.44.
 4. Review with the team before publishing
 5. Update the YAML of the probe concerned
 
+### 4.46 AIX host collection and the `errpt` probe
+
+**Primary sources:** IBM AIX command references for `lparstat`, `vmstat`, `svmon`, `lsps`, `mount`, `iostat`, `ps` and `errpt`; [OTel system metrics](https://opentelemetry.io/docs/specs/semconv/system/system-metrics/) for the names reused as is.
+
+**Strategy:** on AIX the `cpu`, `memory`, `logicaldisk`, `process` and `network` probes emit the **same internal names and the same OTel mapping** as on Linux; only the source changes. The commands are parsed by `internal/agent/probes/aixstat` (no cgo: libperfstat cannot be linked without a C toolchain on AIX, and cross-compiling with cgo is not possible). Values AIX does not expose are left out rather than sent as zero: per-core usage, disk operation counts and busy time, interface bytes, open file counts, `memory_buffers`.
+
+#### 4.46.1 Mapping of the AIX sources
+
+| Internal name | Source | Note |
+|---|---|---|
+| `cpu_user`, `cpu_system`, `cpu_iowait`, `cpu_idle` | `lparstat 1 1` (`%user`, `%sys`, `%wait`, `%idle`) | a one-second sample per collection |
+| `cpu_usage_total` | `%user + %sys` | |
+| `cpu_count` | `lcpu=` of `lparstat` | logical processors |
+| `cpu_interrupts`, `cpu_context_switches` | `vmstat -s` (`device interrupts`, `cpu context switches`) | per-second rates from the cumulative counters |
+| `memory_total`, `memory_free` | `svmon -G -O unit=KB` (`size`, `free`) | fallback `vmstat -v` (`memory pages`, `free pages`, 4 KB frames) |
+| `memory_cached` | `pers + clnt` in use (fallback `file pages`) | `system.memory.state=cached` |
+| `memory_used` | `size - free - cached` (the computational pages) | excludes the file cache, as on Linux |
+| `swap_*` | `pg space` row of `svmon -G` (fallback `lsps -s`) | `system.paging.*` |
+| `memory_page_faults` | `vmstat -s` `total address trans. faults` | rate |
+| `diskio_read_bytes`, `diskio_write_bytes` | `iostat -d` `Kb_read`, `Kb_wrtn` × 1024 | since boot; `system.device` = `hdiskN` |
+| mount list | `mount` | `statfs` per mount as on Linux; `namefs`, `ahafs`, `cdrfs`, `udfs`, `nfs3`, `stnfs`, `procfs` excluded |
+| process snapshot | `ps -e -o pid,user,pcpu,rssize,vsz,thcount,etime,comm` | `process.creation.time` from `pr_start` of `/proc/<pid>/psinfo` when it agrees with `etime` within 2 minutes, else `now - etime` |
+
+#### 4.46.2 `senhub.aix.lpar.*` extensions (cpu probe)
+
+**Rationale:** OTel has no convention for a logical partition. On a shared-processor (micro-)partition, `system.cpu.utilization` is relative to what the partition received, which can be far below or above its entitlement; the physical consumption and the entitlement are needed to read it. All are gauges, AIX only.
+
+| Senhub metric | Unit | Internal name | Source |
+|---|---|---|---|
+| `senhub.aix.lpar.cpu.physical` | `{cpu}` | `cpu_lpar_physc` | `physc` |
+| `senhub.aix.lpar.cpu.entitlement` | `{cpu}` | `cpu_lpar_entitlement` | `ent=` (shared partitions) |
+| `senhub.aix.lpar.cpu.entitlement.utilization` | `1` | `cpu_lpar_entc` | `%entc` ÷ 100; above 1 when an uncapped partition borrows |
+| `senhub.aix.lpar.cpu.logical.utilization` | `1` | `cpu_lpar_lbusy` | `lbusy` ÷ 100 |
+| `senhub.aix.lpar.cpu.pool.available` | `{cpu}` | `cpu_lpar_pool_idle` | `app` (needs pool utilisation authority) |
+| `senhub.aix.lpar.cpu.pool.size` | `{cpu}` | `cpu_lpar_pool_size` | `psize=` |
+| `senhub.aix.lpar.cpu.virtual` | `{cpu}` | `cpu_lpar_vcpus` | `Online Virtual CPUs` of `lparstat -i` |
+| `senhub.aix.lpar.cpu.smt` | `{thread}` | `cpu_lpar_smt` | `smt=` |
+
+Attributes (tag → attribute): `lpar_type` → `senhub.aix.lpar.type` (`shared`, `dedicated`), `lpar_mode` → `senhub.aix.lpar.mode` (`capped`, `uncapped`, `donating`).
+
+#### 4.46.3 Probe `errpt` (AIX error log → OTLP logs)
+
+A polling log conduit: `errpt -a [-s <mmddHHMMyy>]` every interval, entries with a sequence number above the bookmark are published through `agentstate.PublishLog`. Mapping in `internal/agent/probes/errpt/errpt_probe.go::toLogRecord`.
+
+| Field | Value |
+|---|---|
+| Body | `Description` section (lines joined by `; `), else the label |
+| Timestamp | `Date/Time`, parsed in the agent's time zone |
+| Severity | `PERM`, `PEND` → ERROR (17); `TEMP`, `PERF`, `UNKN` → WARN (13); `INFO` → INFO (9); SeverityText = the errpt type |
+| Attributes | `aix.errpt.label`, `aix.errpt.identifier`, `aix.errpt.sequence` (also typed int), `aix.errpt.class`, `aix.errpt.type`, `aix.errpt.resource.name`, `aix.errpt.resource.class`, `aix.errpt.resource.type`, `aix.errpt.location`, `aix.errpt.wpar`, `aix.errpt.probable_causes`, `aix.errpt.user_causes`, `aix.errpt.install_causes`, `aix.errpt.failure_causes`, `aix.errpt.recommended_actions` |
+
+The log attributes take the producer's vocabulary (`aix.errpt.*`), as `winlog.*` does for the Windows Event Log; the metrics stay under `senhub.*`.
+
+Self-metrics (`definitions/errpt.yaml`, `DiscriminantTagsRegistry["errpt"] = {errpt_class, errpt_type}`):
+
+| Metric | Type | Unit | Attributes |
+|---|---|---|---|
+| `senhub.errpt.records_emitted` | counter | `{record}` | — |
+| `senhub.errpt.entries` | counter | `{entry}` | `aix.errpt.class`, `aix.errpt.type` |
+| `senhub.errpt.last_sequence` | gauge | `1` | — |
+
 ## 6bis. Single vocabulary, two transports — Prometheus + OTLP
 
 From **0.1.89-beta** onwards the agent exposes the same metrics through two

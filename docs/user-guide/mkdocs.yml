@@ -92,6 +92,7 @@ nav:
       - Installation: installation.md
       - Downloading and verifying releases: releases.md
       - Container: container.md
+      - AIX support (experimental): aix.md
       - Deploying at scale:
           - Overview: deploying/index.md
           - Ansible: ansible.md
@@ -129,6 +130,7 @@ nav:
       - Logical disk: probes/logicaldisk.md
       - Linux logs: probes/linux-logs.md
       - Windows Event Log: probes/windows-eventlog.md
+      - AIX error log: probes/errpt.md
       - File tail: probes/filetail.md
       - Process Monitor: probes/process.md
       - Systemd Units: probes/systemd.md
