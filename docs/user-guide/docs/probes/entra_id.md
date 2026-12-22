@@ -92,11 +92,38 @@ openssl pkcs12 -in cert.pfx -out cert.pem -nodes
 
 `auth: managed_identity` uses the identity of the Azure VM the agent runs on; set `client_id` only for a user-assigned identity. The two methods need no secret, and mixing their settings is refused.
 
+### Sovereign clouds
+
+The `cloud` setting selects the Azure cloud where the tenant lives: `public` (the default), `usgovernment` (Azure Government) or `china` (Azure operated by 21Vianet). Matching ignores case, spaces, hyphens and underscores. Accepted spellings include `AzureCloud`, `AzureUSGovernment` and `AzureChinaCloud`.
+
+```yaml
+params:
+  cloud: usgovernment
+```
+
+The setting sets the sign-in authority, service hosts and token scopes together, because a sovereign cloud refuses a token requested for the public cloud.
+
+| Cloud | Sign-in | Resource Manager | Log Analytics | Microsoft Graph | Metrics batch |
+|---|---|---|---|---|---|
+| `public` | `login.microsoftonline.com` | `management.azure.com` | `api.loganalytics.io` | `graph.microsoft.com` | `<region>.metrics.monitor.azure.com` |
+| `usgovernment` | `login.microsoftonline.us` | `management.usgovcloudapi.net` | `api.loganalytics.us` | `graph.microsoft.us` | `<region>.metrics.monitor.azure.us` |
+| `china` | `login.chinacloudapi.cn` | `management.chinacloudapi.cn` | `api.loganalytics.azure.cn` | `microsoftgraph.chinacloudapi.cn` | `<region>.metrics.monitor.azure.cn` |
+
+Each probe uses the hosts it needs:
+
+- `azure_monitor`: Resource Manager, Log Analytics and the metrics batch endpoint.
+- `azure_log_query`: Log Analytics.
+- `entra_id`: Microsoft Graph.
+
+An explicit `authority_host`, `management_host` or `log_analytics_host` still overrides the cloud's value, for example for a private endpoint. The token scopes remain those of the selected cloud.
+
+For `entra_id` on Azure Government, `graph.microsoft.us` is the GCC High endpoint. DoD tenants are not covered.
+
 ## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
-<!-- sha256:9feab66183ccd652fba3e62cfcba62e5a03fbe5390af39494d781504d6c7c631 -->
+<!-- sha256:59b9a6cb95a8b6cd336799d517dbbd46eb5d3ca0a6bf35b3fc930893874f6f44 -->
 
 | Parameter | Must set | Default | Description |
 |---|---|---|---|
@@ -107,6 +134,7 @@ openssl pkcs12 -in cert.pfx -out cert.pem -nodes
 | `auth` | No | `client_secret` | How the probe authenticates to Entra ID: client_secret (default), certificate (an app registration certificate, certificate_file), or managed_identity (the identity of the Azure VM the agent runs on; client_id then names a user-assigned identity, empty for the system-assigned one). One of `client_secret`, `certificate`, `managed_identity` |
 | `certificate_file` | If `auth` is `certificate` | - | PEM file holding the app registration's certificate and its unencrypted RSA private key, read when the probe is configured. With auth: certificate. A .pfx must be converted to PEM first |
 | `certificate_key_file` | No | - | PEM file holding the private key, when certificate_file holds only the certificate |
+| `cloud` | No | `public` | Azure cloud the tenant lives in: public, usgovernment (Azure Government) or china (Azure operated by 21Vianet). It sets the sign-in authority, the service hosts and the token scopes together; an explicit host setting still wins over it. One of `public`, `usgovernment`, `china` |
 | `modules` | No | - | What to collect: sp (secret and certificate expiry), sync (directory synchronisation), syncapp (provisioning job), users, security, groups, apps, devices, licenses, health, authmethods, apppermissions, pim. Empty reads sp, sync, users, licenses and health. Each module needs its own Application permission with admin consent; a refusal names the permission |
 | `interval` | No | `300` | Seconds between collections |
 | `timeout` | No | `30` | Per-request timeout in seconds for calls to Microsoft Graph |
