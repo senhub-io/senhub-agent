@@ -764,7 +764,7 @@ func (d *dataStore) retrieveOrCreate(strategyConfig configuration.StorageConfig)
 // On refusal it records the failure for the console and returns the reason.
 func (d *dataStore) buildStrategy(strategyConfig configuration.StorageConfig) (SyncStrategy, string) {
 	d.logger.Debug().
-		Any("params", configuration.SanitizeParamsForLog(strategyConfig.Params)).
+		Any("params", configuration.SanitizeOutputParamsForLog(strategyConfig.Name, strategyConfig.Params)).
 		Msg("Creating new strategy")
 
 	factory, known := lookupStrategyFactory(strategyConfig.Name)
@@ -772,7 +772,7 @@ func (d *dataStore) buildStrategy(strategyConfig configuration.StorageConfig) (S
 		d.logger.Error().
 			Str("strategy", strategyConfig.Name).
 			Strs("available", RegisteredStrategyNames()).
-			Any("params", configuration.SanitizeParamsForLog(strategyConfig.Params)).
+			Any("params", configuration.SanitizeOutputParamsForLog(strategyConfig.Name, strategyConfig.Params)).
 			Msg("Unknown strategy")
 		agentstate.RecordStrategyFailure(strategyConfig.Name, agentstate.StrategyFailureUnknownType, "no strategy of this type is compiled into this build")
 		return nil, "no strategy of this type is compiled into this build"
@@ -787,7 +787,7 @@ func (d *dataStore) buildStrategy(strategyConfig configuration.StorageConfig) (S
 		d.logger.Error().
 			Err(err).
 			Str("strategy", strategyConfig.Name).
-			Any("params", configuration.SanitizeParamsForLog(strategyConfig.Params)).
+			Any("params", configuration.SanitizeOutputParamsForLog(strategyConfig.Name, strategyConfig.Params)).
 			Msg("Invalid strategy configuration, strategy skipped")
 		agentstate.RecordStrategyFailure(strategyConfig.Name, agentstate.StrategyFailureInvalidConfig, err.Error())
 		return nil, err.Error()
@@ -795,7 +795,7 @@ func (d *dataStore) buildStrategy(strategyConfig configuration.StorageConfig) (S
 
 	if strategy == nil {
 		d.logger.Error().
-			Any("params", configuration.SanitizeParamsForLog(strategyConfig.Params)).
+			Any("params", configuration.SanitizeOutputParamsForLog(strategyConfig.Name, strategyConfig.Params)).
 			Msg("Failed to create strategy")
 		agentstate.RecordStrategyFailure(strategyConfig.Name, agentstate.StrategyFailureCreate, "strategy constructor returned nothing")
 		return nil, "strategy constructor returned nothing"
@@ -803,7 +803,7 @@ func (d *dataStore) buildStrategy(strategyConfig configuration.StorageConfig) (S
 
 	if err := strategy.ValidateConfigParams(strategyConfig.Params); err != nil {
 		d.logger.Error().
-			Any("params", configuration.SanitizeParamsForLog(strategyConfig.Params)).
+			Any("params", configuration.SanitizeOutputParamsForLog(strategyConfig.Name, strategyConfig.Params)).
 			Err(err).
 			Msg("Invalid strategy configuration")
 		agentstate.RecordStrategyFailure(strategyConfig.Name, agentstate.StrategyFailureInvalidConfig, err.Error())

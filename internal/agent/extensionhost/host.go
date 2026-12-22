@@ -115,10 +115,12 @@ func (h *host) ConfigBlock(name string) (map[string]any, bool) {
 }
 
 func (h *host) OnConfigChange(fn func()) {
-	if h.deps.Config == nil || fn == nil {
-		return
+	if h.deps.Config != nil && fn != nil {
+		h.deps.Config.OnConfigChanged(func(string) { fn() })
 	}
-	h.deps.Config.OnConfigChanged(func(string) { fn() })
+	// Configuration observers run in no fixed order, so a reload's call can come
+	// before the new licence is in force; the licence call always comes after.
+	license.OnChange(fn)
 }
 
 func (h *host) Identity() extension.Identity {
@@ -627,6 +629,13 @@ func (h *host) DetachedOutputRefusal(o extension.ManagedOutput, file string, pre
 		return "file"
 	}
 	return configuration.DetachedOutputRefusal(h.deps.Config.GetConfigPath(), file, o, previous)
+}
+
+func (h *host) AdoptedOutputRefusal(o extension.ManagedOutput) string {
+	if h.deps.Config == nil {
+		return "param_file_only"
+	}
+	return configuration.AdoptedOutputRefusal(h.deps.Config.GetConfigPath(), o)
 }
 
 func (h *host) DetachedOutputSecretParams(file, outputType string) ([]string, error) {

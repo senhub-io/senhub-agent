@@ -52,7 +52,7 @@ func newGRPCLogBatchForwarder(cfg Config, reporter *partialSuccessReporter) (*gr
 	if cfg.Compression == "gzip" {
 		dialOpts = append(dialOpts, grpc.WithDefaultCallOptions(grpc.UseCompressor(grpcgzip.Name)))
 	}
-	conn, err := grpc.NewClient(rt.endpoint, dialOpts...)
+	conn, err := grpc.NewClient(grpcEndpoint(rt.endpoint), dialOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("logs relay gRPC client for %s: %w", rt.endpoint, err)
 	}

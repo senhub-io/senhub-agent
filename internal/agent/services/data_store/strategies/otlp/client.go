@@ -231,7 +231,7 @@ func buildMetricExporter(ctx context.Context, cfg Config) (sdkmetric.Exporter, e
 func buildMetricExporterGRPC(ctx context.Context, cfg Config) (sdkmetric.Exporter, error) {
 	rt := resolveTransport(cfg, cfg.Metrics.SignalTransport)
 	opts := []otlpmetricgrpc.Option{
-		otlpmetricgrpc.WithEndpoint(rt.endpoint),
+		otlpmetricgrpc.WithEndpoint(grpcEndpoint(rt.endpoint)),
 		otlpmetricgrpc.WithTimeout(cfg.Timeout),
 	}
 	if cfg.Persistence.metricsQueuePath() != "" {
@@ -340,7 +340,7 @@ func buildLogExporter(ctx context.Context, cfg Config) (sdklog.Exporter, error) 
 func buildLogExporterGRPC(ctx context.Context, cfg Config) (sdklog.Exporter, error) {
 	rt := resolveTransport(cfg, cfg.Logs.SignalTransport)
 	opts := []otlploggrpc.Option{
-		otlploggrpc.WithEndpoint(rt.endpoint),
+		otlploggrpc.WithEndpoint(grpcEndpoint(rt.endpoint)),
 		otlploggrpc.WithTimeout(cfg.Timeout),
 	}
 	if hints := hintSinkFor(ctx, "logs"); hints != nil && cfg.Persistence.logsQueuePath() != "" {
@@ -438,7 +438,7 @@ func buildTraceExporter(ctx context.Context, cfg Config) (*otlptrace.Exporter, e
 func buildTraceExporterGRPC(ctx context.Context, cfg Config) (*otlptrace.Exporter, error) {
 	rt := resolveTransport(cfg, cfg.Traces.SignalTransport)
 	opts := []otlptracegrpc.Option{
-		otlptracegrpc.WithEndpoint(rt.endpoint),
+		otlptracegrpc.WithEndpoint(grpcEndpoint(rt.endpoint)),
 		otlptracegrpc.WithTimeout(cfg.Timeout),
 	}
 	if cfg.Persistence.tracesQueuePath() != "" {

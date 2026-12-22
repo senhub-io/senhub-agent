@@ -23,6 +23,9 @@ func protectedOutputChanges(outputType string, reference, managed map[string]any
 		output.Params = nil
 	}
 
+	reference, _ = mergeOutputParams(output.Params, nil, reference)
+	managed, _ = mergeOutputParams(output.Params, nil, managed)
+
 	keySet := make(map[string]struct{}, len(reference)+len(managed))
 	for key := range reference {
 		keySet[key] = struct{}{}
@@ -164,16 +167,14 @@ func DetachedOutputRefusal(configPath, file string, o extension.ManagedOutput, p
 	return ""
 }
 
-// DetachedOutputSecretParams names the parameters of file that hold a
-// secret, by the rule of the local report. Neither the names nor the
-// error carry a value.
+// DetachedOutputSecretParams names each header of a secret mapping by its path.
 func DetachedOutputSecretParams(configPath, file, outputType string) ([]string, error) {
 	raw, exists, err := readOutputElement(configPath, file, outputType)
 	if err != nil || !exists {
 		return nil, fmt.Errorf("%s: no readable output of type %s", file, outputType)
 	}
 	outputSpec, _ := outputspec.For(outputType)
-	return secretBearingParams(outputSpec.Params, raw), nil
+	return localSecretPaths(outputSpec.Params, raw), nil
 }
 
 // verifiedOutputParams returns params with each top-level key holding a changed protected setting put back to its reference value, or removed when the reference has none. It is what a disabled output is recorded with, so that nothing reads a path or an address the server chose.
@@ -229,4 +230,18 @@ func outputPathIn(paths [][]string, path []string) bool {
 		}
 	}
 	return false
+}
+
+// AdoptedOutputRefusal checks a managed output against the merged local files.
+func AdoptedOutputRefusal(configPath string, o extension.ManagedOutput) string {
+	data, err := loadMerged(configPath, nil)
+	if err == nil {
+		for i := range data.Storage {
+			found := data.Storage[i]
+			if found.Name == o.Name {
+				return OutputAdoptionRefusal(&found, o, configPath)
+			}
+		}
+	}
+	return AdoptRefusedRetargetSecret + ":" + o.Name
 }
