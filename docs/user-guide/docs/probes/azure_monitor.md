@@ -78,7 +78,7 @@ The secret is taken from the first of these that is set: `client_secret`, `clien
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
-<!-- sha256:cd2fb5ae7ac7aa6c7aa537329b876fe5561f72c35a07218b902525a586af7a02 -->
+<!-- sha256:7a359e23a8079f1832fe1137ef1a8f8dcd4df1156c96e0e8b7489082f88089f1 -->
 
 | Parameter | Must set | Default | Description |
 |---|---|---|---|
@@ -98,6 +98,8 @@ The secret is taken from the first of these that is set: `client_secret`, `clien
 | `discovery.tags` | No | - | Follow only resources carrying these tags; an empty value requires the tag to exist |
 | `discovery.max_resources` | No | `500` | Hard cap on followed resources; what is left out is named in the log |
 | `resources` | No | - | Explicit ARM resource ids; when set, they replace discovery |
+| `legacy_channels` | No | `false` | Publish the resource's channels as the SenHub platform's Azure Resources and Azure Filtered Metrics sensors did, so an existing PRTG sensor keeps its channels: a State channel, then one channel per Azure metric named by Azure's English display name. Needs exactly one entry in resources; plugins, curated names, state sets and the discovery counter are not published by such an instance |
+| `max_metrics` | No | `50` | With legacy_channels, the most channels the instance publishes (State included, PRTG accepts 50 per sensor); the channels past the cap are left out, in the platform's order, and named once in the log |
 | `metrics` | No | - | Per ARM type, restrict what is read to an allow-list of Azure metric names, optionally split by one dimension |
 | `metrics[].type` | No | - | ARM type, for example Microsoft.Storage/storageAccounts |
 | `metrics[].names` | No | - | Azure metric names to read; empty reads every metric without a required dimension |
@@ -132,6 +134,18 @@ By default every metric of every resource is read, except those that require a d
 ```
 
 The dimension value is published as the attribute `azure.monitor.dimension.<dimension in snake_case>`.
+
+### Which value is published
+
+Azure Monitor returns a metric as a series of time buckets, one per time grain. The probe publishes one value per metric (per dimension value when a dimension is read) at each read, chosen by this rule:
+
+- **Time grain**: the smallest grain the metric definition offers (one minute for most metrics).
+- **Window read**: the last hour. A metric with no value in that hour is read again over the last 24 hours, so a metric Azure reports once a day still has a value.
+- **`Total` and `Count`** (the primary aggregation of counts such as requests or messages): the **sum of the closed buckets of the last five minutes**. The window ends at the start of the bucket in progress and holds five one-minute buckets, or the one closed bucket for a grain of five minutes or more. Azure reports the bucket in progress as `0` until its data is ingested; it is never part of the sum. Empty buckets are skipped; with none filled, nothing is published for that read. The point carries the time of the newest bucket summed.
+- **`Average`, `Maximum` and `Minimum`**: the newest bucket that holds a value.
+- **Freshness**: a value older than three grains, and at least 15 minutes, is not published, so a resource that stopped reporting does not keep showing its last reading.
+
+The same metric therefore always gives the same value for the same data, whatever the interval of the probe.
 
 ## Metrics Collected
 
@@ -227,6 +241,40 @@ Every series of a resource carries:
 | `azure.app_service.plan.usage` | per usage | `azure.app_service.plan.usage.name` | Current value of each usage the plan reports |
 | `azure.app_service.plan.limit` | per usage | `azure.app_service.plan.usage.name` | Limit of that usage, when the plan reports one |
 | `azure.vm.disk.free` | `By` | `host.name`, `azure.vm.disk.mount` | Free space per disk, from the `InsightsMetrics` table of the workspace; for machines that report to Log Analytics through VM Insights. Needs `Log Analytics Reader` on the workspace |
+
+## Keeping the channels of a SenHub platform sensor (PRTG)
+
+PRTG knows a channel by its name: a channel that comes back under another name loses its history and its thresholds. To move a resource from the SenHub platform's **Azure Resources** or **Azure Filtered Metrics** sensor to the agent without that loss, give the resource its own probe instance with `legacy_channels: true`. The instance then publishes the channels the platform sensor published, under the same names, byte for byte.
+
+```yaml
+- name: azure-webapp-orders
+  type: azure_monitor
+  params:
+    tenant_id: "00000000-0000-0000-0000-000000000000"
+    client_id: "11111111-1111-1111-1111-111111111111"
+    client_secret: "${secret:azmon.client_secret}"
+    subscription_ids: ["22222222-2222-2222-2222-222222222222"]
+    resources:
+      - /subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-shop/providers/Microsoft.Web/sites/orders
+    legacy_channels: true
+    max_metrics: 50
+```
+
+Point the existing PRTG sensor at `/api/{agentkey}/prtg/metrics/azure-webapp-orders`; the push output names the channels the same way.
+
+**The rules**, as the platform applied them:
+
+- `legacy_channels` needs **exactly one** entry in `resources`: the platform sensor followed one resource, named by hand; the agent needs its full ARM id.
+- The first channel is **State**. Its value comes from the first of the resource properties `status`, `state`, `statusOfPrimary` and `provisioningState` that the resource has (for a virtual machine, that is its provisioning state, not its power state), as a number: `1` Succeeded, `2` Running, `3` Available, `4` Active, `5` Ready, `6` Online, `0` any other word. A property that holds `true` or `false` gives `1` or `0`. The metric behind it is `azure.resource.legacy.state` (unit `1`, attribute `azure.resource.legacy.state.property`: the property read).
+- Then one channel per Azure Monitor metric that has a value, named by **Azure's English display name** of the metric (`Percentage CPU`, `Http Server Errors`), not by its programmatic name. With `metrics[].names` (the Azure Filtered Metrics case), the channels follow the order of `names`; when a metric is split into several series by a dimension, each channel is named `<display name> : <dimension value>`. For a storage account, the blob, file and queue services are read too, as the platform did; the table service is not.
+- In the names, accents and other diacritics are removed (`Requêtes` becomes `Requetes`), and each `"`, `'` and no-break space becomes a space.
+- The list is cut at **`max_metrics`** channels, State included (50 when not set, PRTG's limit per sensor; at most 50). **Then** the channels whose name contains `Deprecated` are removed: they still take a place under the cap, and no channel after the cut takes their place. When two channels end up with the same name, the first one is kept.
+- The order of the list is the platform's: State, then the resource's own metrics before those of its sub-resources, grouped by time grain, by batches of 20 in the order Azure lists the metric definitions. The cut therefore removes the same channels the platform removed.
+- A cut is logged once, at `WARN`, with the number of channels, the cap and the names left out (`more channels than max_metrics; the last ones in the platform's order are not published`); it is logged again only when the channels left out change, and `channels back under max_metrics` is logged at `INFO` when the cut is no longer needed.
+
+**What such an instance does not publish**: the curated tier 2 names, the two state series, the discovery counter and the plugins (Service Bus, App Service Plan usages, VM disk). The platform's plugin channels (`(<queue>) Active Message Count`, the plan usages, `Disk Free Space <mount>`) are not reproduced in this version. Every value published still carries its OTel name and attributes, for the other outputs.
+
+**What differs from the platform**: the values follow [Which value is published](#which-value-is-published). A `Total` or `Count` channel reads the sum of the last five closed minutes, where the platform published the newest minute alone (often a `0` not yet ingested): such a channel reads about five times the per-minute figure. For Azure Filtered Metrics, an `Average` is the newest value, where the platform skipped the five newest points, and the aggregation is always the metric's primary one: a platform instance that asked for another aggregation keeps its channel name but not the same figure.
 
 ## Entities
 
