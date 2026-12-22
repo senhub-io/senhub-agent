@@ -293,12 +293,18 @@ The agent announces the capability when `opamp.remote_actions` permits `diagnost
 
 A fleet server can ask the agent to test a probe definition before sending it through the custom capability `io.senhub.probe-test/v1`. The agent runs one collection of the probe and returns what came out.
 
+The request is a compact JWS signed with EdDSA. It is signed with the same key as the overlay revisions. Its header type is `senhub-probe-test+jwt`. The agent verifies it with its pinned overlay keys. These are the current key and, during a rotation, the next key. The agent also checks that the request names this agent by instance uid and names its tenant. It checks that the request has not expired. Clock skew of up to 60 seconds is allowed. A request lives at most its deadline plus 60 seconds. An unsigned request is refused.
+
 The definition is either a complete managed probe or a local probe with a few parameters changed. Changed parameters are merged key by key, as in an adoption.
 
 - The probe is built apart from the running probes. It is not scheduled, nothing is sent to any output, no entity is created, and health and self-metrics are unchanged. A running probe with the same name continues unchanged.
 - Nothing is written on disk. A secret needed by the definition arrives sealed for this test only: kind `test`, the request id as name, revision 0 and version 0. The agent opens it in memory and masks it in its own logs while the test runs. It forgets it when the test ends. The secret is never written to the secret store.
-- The agent runs one collection within the deadline given by the server. The deadline is at most 30 seconds. Only one test runs at a time, and a request that arrives during a test is refused with `busy`. A repeated `request_id` returns the report already built, which is kept for 10 minutes.
-- The report contains the status (`ok`, `failed`, `timeout`, `refused`), the duration, the probe's error, the number of points, and a sample of at most 20 points. Each sample point has a name, attributes, value, unit and time. The error and sample are masked as in the diagnostics report. Opened secrets are masked in plain, base64 and URL-escaped forms. The report is kept under 256 KiB.
+- The agent runs one collection within the deadline given by the server. The deadline is at most 30 seconds. Only one test runs at a time, and a request that arrives during a test is refused with `busy`. A request id seen again with the same definition returns the report already built. The test does not run again. The same request id with another definition is refused with `replayed`. Request ids are remembered in memory, at most 256. The report is kept for 10 minutes.
+- The report contains the status (`ok`, `failed`, `timeout`, `refused`), the duration, the probe's error, the number of points, and a sample of at most 20 points. Each sample point has a name, attributes, value, unit and time. The error and sample are masked as in the diagnostics report. They are also masked with the secret values of the probe that ran. Opened secrets are masked in plain, base64 and URL-escaped forms. These values stay masked in the agent's own log until the collection has fully finished. The report is kept under 256 KiB.
+
+A test never runs with a secret it did not receive sealed. When the test starts from a local probe, every secret of that probe must be sent sealed in the request. This includes secrets from the local file and secrets supplied by the applied overlay. Otherwise, the request is refused with `retarget_local_secret`. A test that changes the target of a local probe also follows the adoption rule, including `adopt_retarget_with_local_secret`.
+
+The agent refuses a test with `ambient_credentials` when setting or changing the endpoint would make a probe use the host's credentials. This applies to `kubelet_stats`, `kubernetes`, `docker` and `swarm`. For any probe type, it also applies to the parameters `kubeconfig`, `tls_cert_file`, `tls_key_file` and `socket_path`.
 
 Only probe types whose catalogue entry is `testable` can be tested. These are probes that query a target: HTTP, TCP, ping, DNS, NTP, databases, brokers, web servers, and application and container APIs. A probe that runs a command, listens on a port, keeps a read position on disk, or measures a difference between two cycles is not testable.
 
@@ -311,6 +317,11 @@ A refused test returns one of these reasons:
 | `not_permitted` | `probe_test` is not in `opamp.remote_actions`. |
 | `overlay_off` | The signed overlay is not enabled. A test is a remote definition and needs the same opt-in. |
 | `busy` | Another test is running. |
+| `unsigned` | The request is not signed. |
+| `bad_signature` | The signature, key, header or payload type is invalid. |
+| `expired` | The request has expired. |
+| `wrong_agent` | The request does not name this agent instance and its tenant. |
+| `replayed` | The request id was already used with another definition. |
 | `bad_request` | The request cannot be read. |
 | `not_supported` | This build cannot run probe tests. |
 | `unknown_type` | The probe type is unknown. |
@@ -319,7 +330,10 @@ A refused test returns one of these reasons:
 | `type_not_licensed` | The probe type is not licensed. |
 | `unsupported_platform` | The probe does not run on this operating system. |
 | `secret_unsealable` | A sealed secret does not open or is not sealed for this test. |
-| `name_conflict`, `param_invalid`, `bounds`, `adopt_…` | As for a managed probe in an overlay. See the refusal codes below. |
+| `retarget_local_secret` | A secret of a local probe was not sent sealed in the request. |
+| `ambient_credentials` | Setting or changing the endpoint would use the host's credentials. |
+| `bounds` | An interval is out of bounds or is given as a parameter. |
+| `name_conflict`, `param_invalid`, `adopt_…` | As for a managed probe in an overlay. See the refusal codes below. |
 
 ## State and persistence
 
