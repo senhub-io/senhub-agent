@@ -2189,6 +2189,7 @@ The `oracle_adr` probe reads database, ASM and listener diagnostic logs on the d
 | `senhub.oracle.audit.size` | Gauge / `By` | `oracle.audit.dest` | Current total size of files found in the audit directory |
 | `senhub.oracle.audit.oldest.age` | Gauge / `s` | `oracle.audit.dest` | Age of the oldest file found in the audit directory |
 | `senhub.oracle.audit.anomalies` | Counter / `{anomaly}` | `oracle.audit.dest`, `oracle.audit.anomaly` | Audit files or records not readable as declared (length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error, rewritten) |
+| `senhub.oracle.audit.files_not_exported` | Counter / `{file}` | `oracle.audit.dest` | Audit files whose parsing stopped at a structure break |
 
 | Attribute | Type | Source | Notes |
 |---|---|---|---|

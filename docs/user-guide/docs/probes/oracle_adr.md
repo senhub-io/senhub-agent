@@ -112,6 +112,8 @@ By default the probe exports only the statement verb of an audited action (`CONN
 
 When the probe encounters an audit anomaly, it sends a WARN record with the event name `oracle.audit.anomaly` and counts it in `senhub.oracle.audit.anomalies`. The anomalies are `oversized`, `length_mismatch`, `rewritten`, `future_mtime`, `read_error`, `duplicate_field` and `xml_error`. A `length_mismatch` is a declared length beyond the file or the limit, a missing closing quote, or a last record still cut once the file is settled. Parsing of that file stops there and records before it are sent. A `rewritten` file now holds fewer complete records than were already sent, and nothing is sent again. A `future_mtime` is a modification time more than 5 minutes ahead of the agent clock. It is reported and never used for ordering. A `read_error` is retried next scan. For `duplicate_field`, the first value is kept.
 
+When an audit file breaks its own structure, such as a declared length that does not match, an unterminated field, an undecodable XML record, or a last record still cut once the file is settled, the probe does not guess where the next record starts, because a guess could be steered by text written inside a value. It publishes the record it was reading with the fields read so far and the anomaly, then emits one ERROR record with the event name oracle.audit.file_not_exported, giving the file, byte offset, file size, records exported so far, and reason, and counts it in senhub.oracle.audit.files_not_exported. That ERROR is raised again each time the file changes while it remains stopped. Such breaks are written either by Oracle or by someone with write access to the audit directory, which is why the probe reports them and stops on that file.
+
 A skipped alert or listener record, because it is too large for `max_read_bytes` or not decodable, is published as a fixed message giving only its size, file and offset. Its content is never published, and a skip in progress survives a restart and a rotation.
 
 A status other than 0 produces WARN severity. INCIDENT_ERROR alert records use the event name `oracle.adr.incident`.
@@ -138,6 +140,7 @@ All counters are cumulative since the agent started. Every datapoint also has th
 | `senhub.oracle.audit.size` | Gauge | `By` | by `oracle.audit.dest` | Current total size of files in each audit directory |
 | `senhub.oracle.audit.oldest.age` | Gauge | `s` | by `oracle.audit.dest` | Age of the oldest file in each audit directory |
 | `senhub.oracle.audit.anomalies` | Counter | `{anomaly}` | by `oracle.audit.dest`, `oracle.audit.anomaly` | Audit files or records not readable as declared |
+| `senhub.oracle.audit.files_not_exported` | Counter | `{file}` | by `oracle.audit.dest` | Audit files whose parsing stopped at a structure break |
 
 For `senhub.oracle.adr.errors`, at most 200 distinct `oracle.error.code` values are kept. Further codes are grouped under `other`. For listener connection counters, `oracle.listener.result` is `success` or `failure`.
 
@@ -160,6 +163,7 @@ For `senhub.oracle.adr.errors`, at most 200 distinct `oracle.error.code` values 
 | `senhub.oracle.audit.size` | `senhub.oracle.audit.size` | Oracle Audit Size {oracle.audit.dest} | bytes | Current total size in bytes of audit files found in an audit directory |
 | `senhub.oracle.audit.oldest.age` | `senhub.oracle.audit.oldest.age` | Oracle Audit Oldest File Age {oracle.audit.dest} | s | Current age in seconds of the oldest audit file found in an audit directory |
 | `senhub.oracle.audit.anomalies` | `senhub.oracle.audit.anomalies` | Oracle Audit Anomalies {oracle.audit.dest} {oracle.audit.anomaly} | # | Cumulative count of audit files or records the probe could not read as declared: length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error, rewritten |
+| `senhub.oracle.audit.files_not_exported` | `senhub.oracle.audit.files_not_exported` | Oracle Audit Files Not Exported {oracle.audit.dest} | # | Cumulative count of audit files whose parsing stopped at a structure break: the rest of the file is not exported |
 
 <!-- schema:metrics:end -->
 
