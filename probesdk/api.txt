@@ -326,6 +326,30 @@ alias ProbeHealth = senhub-agent.go/internal/agent/services/extension.ProbeHealt
   field StartedAt time.Time
   field TargetDown bool
   field TargetError string
+alias ProbeTest = senhub-agent.go/internal/agent/services/extension.ProbeTest
+  field Adopts string
+  field Deadline time.Duration
+  field Interval int
+  field Name string
+  field Params map[string]any
+  field Secrets []string
+  field Type string
+const ProbeTestMaxSample untyped int = 20
+alias ProbeTestPoint = senhub-agent.go/internal/agent/services/extension.ProbeTestPoint
+  field Attributes map[string]string
+  field Metric string
+  field Timestamp time.Time
+  field Unit string
+  field Value float64
+alias ProbeTestResult = senhub-agent.go/internal/agent/services/extension.ProbeTestResult
+  field Duration time.Duration
+  field Error string
+  field Points int
+  field Reason string
+  field Sample []senhub-agent.go/internal/agent/services/extension.ProbeTestPoint
+  field Status string
+alias ProbeTester = senhub-agent.go/internal/agent/services/extension.ProbeTester
+  imethod TestProbe(ctx context.Context, t senhub-agent.go/internal/agent/services/extension.ProbeTest) senhub-agent.go/internal/agent/services/extension.ProbeTestResult
 func RedactSecrets(s string) string
 func Register(e senhub-agent.go/probesdk/extension.Extension)
 func RegisteredCatalog() senhub-agent.go/probesdk/extension.FullCatalog
