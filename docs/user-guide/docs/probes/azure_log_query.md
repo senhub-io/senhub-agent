@@ -52,6 +52,38 @@ If a column is missing, the probe publishes nothing for that cycle and logs once
 
 Write the query so that it returns a bounded number of rows. At most `max_rows` rows (200 by default) are processed per cycle; the rest are ignored and counted in the log. The query time span is set by `timespan`, not by the query.
 
+## Querying one resource instead of a workspace
+
+Set `resource_id`, the ARM id of one resource (`/subscriptions/<id>/resourceGroups/<group>/providers/<provider>/<type>/<name>`), instead of `workspace_id`. Exactly one of the two must be set; both or neither is a configuration error.
+
+The probe then posts the query to `/v1<resource id>/query` on the Log Analytics API, a resource-centric query. Azure runs it over the logs that resource sent, in whatever workspaces hold them, and returns only those rows.
+
+The application needs `Log Analytics Reader` or `Reader` on the resource, not on the workspace. A 403 response names the resource and the role.
+
+```yaml
+# probes.d/42-azure-resource-log-query.yaml - each file under probes.d/ is a YAML array of probes
+- name: app-front-http-5xx
+  type: azure_log_query
+  params:
+    tenant_id: "00000000-0000-0000-0000-000000000000"
+    client_id: "11111111-1111-1111-1111-111111111111"
+    client_secret: "${secret:logq.client_secret}"   # OS secret store; inline plaintext is auto-sealed on install
+    resource_id: "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-web/providers/Microsoft.Web/sites/app-front"
+    timespan: PT1H
+    interval: 300
+    query: |
+      AppServiceHTTPLogs
+      | where ScStatus >= 500 and ScStatus < 600
+      | summarize value = count()
+      | project channel = "HTTP 5xx responses",
+                value = todouble(value),
+                unit = "{count}"
+```
+
+The query contract (`channel`, `value`, `unit` columns), `timespan`, `max_rows` and attribute columns are unchanged. Points carry `azure.resource.id` (the id in lower case) instead of `azure.log_analytics.workspace.id`.
+
+Note: Application Insights' own query API is not supported; a workspace-based Application Insights resource can be queried through its workspace or its resource id.
+
 ## Naming and normalisation
 
 The metric name is `azure.log_query.<channel>`, where the channel is normalised: lower-cased, accents folded to ASCII (`é` becomes `e`), every character that is not a letter, a digit or a dot replaced by `_`, runs of `_` and of `.` collapsed, separators at the edges removed, and the result cut at 100 characters. A row whose channel is empty once normalised is skipped. The name is never bare: it always carries the `azure.log_query.` prefix.
@@ -86,11 +118,38 @@ To avoid repeating the identity of the app registration in every entry, set it o
 
 The secret is taken from the first of these that is set: `client_secret`, `client_secret_file`, `SENHUB_AZURE_CLIENT_SECRET`, `SENHUB_AZURE_CLIENT_SECRET_FILE`. A secret file that cannot be read is an error, not a fallback. The variables are read when the probe is configured, so changing them needs a restart. This probe needs no subscription.
 
+### Sovereign clouds
+
+The `cloud` setting selects the Azure cloud where the tenant lives: `public` (the default), `usgovernment` (Azure Government) or `china` (Azure operated by 21Vianet). Matching ignores case, spaces, hyphens and underscores. Accepted spellings include `AzureCloud`, `AzureUSGovernment` and `AzureChinaCloud`.
+
+```yaml
+params:
+  cloud: usgovernment
+```
+
+The setting sets the sign-in authority, service hosts and token scopes together, because a sovereign cloud refuses a token requested for the public cloud.
+
+| Cloud | Sign-in | Resource Manager | Log Analytics | Microsoft Graph | Metrics batch |
+|---|---|---|---|---|---|
+| `public` | `login.microsoftonline.com` | `management.azure.com` | `api.loganalytics.io` | `graph.microsoft.com` | `<region>.metrics.monitor.azure.com` |
+| `usgovernment` | `login.microsoftonline.us` | `management.usgovcloudapi.net` | `api.loganalytics.us` | `graph.microsoft.us` | `<region>.metrics.monitor.azure.us` |
+| `china` | `login.chinacloudapi.cn` | `management.chinacloudapi.cn` | `api.loganalytics.azure.cn` | `microsoftgraph.chinacloudapi.cn` | `<region>.metrics.monitor.azure.cn` |
+
+Each probe uses the hosts it needs:
+
+- `azure_monitor`: Resource Manager, Log Analytics and the metrics batch endpoint.
+- `azure_log_query`: Log Analytics.
+- `entra_id`: Microsoft Graph.
+
+An explicit `authority_host`, `management_host` or `log_analytics_host` still overrides the cloud's value, for example for a private endpoint. The token scopes remain those of the selected cloud.
+
+For `entra_id` on Azure Government, `graph.microsoft.us` is the GCC High endpoint. DoD tenants are not covered.
+
 ## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
-<!-- sha256:a2f4af32f55f258e13402941d2b72a027ab9b9f1f2face91c1f2b4d07e8cefb8 -->
+<!-- sha256:98ddf8a0b825709716da1fdd86bcb231c1f748b8af145898e599da621411a496 -->
 
 | Parameter | Must set | Default | Description |
 |---|---|---|---|
@@ -98,7 +157,9 @@ The secret is taken from the first of these that is set: `client_secret`, `clien
 | `client_id` | In practice | - | Application (client) ID of the app registration; required unless SENHUB_AZURE_CLIENT_ID is set |
 | `client_secret` | In practice | - | Client secret of the app registration; one of client_secret, client_secret_file, SENHUB_AZURE_CLIENT_SECRET or SENHUB_AZURE_CLIENT_SECRET_FILE is required, in that order. A secret: reference it with `${secret:…}`, `${env:…}` or `${file:…}` rather than writing it in the file |
 | `client_secret_file` | No | - | File holding the client secret; read when the probe is configured. Used when client_secret is not set |
-| `workspace_id` | In practice | - | Log Analytics workspace ID (GUID-like, 1 to 64 letters, digits or hyphens) to query |
+| `workspace_id` | In practice | - | Log Analytics workspace ID (GUID-like, 1 to 64 letters, digits or hyphens) to query; set this or resource_id |
+| `resource_id` | No | - | ARM id of one resource whose logs are queried (resource-centric query, /subscriptions/<id>/resourceGroups/<group>/providers/<provider>/<type>/<name>), instead of a workspace; the application needs Log Analytics Reader or Reader on the resource |
+| `cloud` | No | `public` | Azure cloud the tenant lives in: public, usgovernment (Azure Government) or china (Azure operated by 21Vianet). It sets the sign-in authority, the service hosts and the token scopes together; an explicit host setting still wins over it. One of `public`, `usgovernment`, `china` |
 | `query` | In practice | - | KQL query to run; its result must contain channel, value and unit columns |
 | `timespan` | No | `PT1H` | ISO 8601 duration for the query time span |
 | `interval` | No | `300` | Seconds between two query cycles |

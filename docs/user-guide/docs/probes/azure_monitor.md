@@ -74,11 +74,38 @@ To avoid repeating the identity of the app registration in every entry, set it o
 
 The secret is taken from the first of these that is set: `client_secret`, `client_secret_file`, `SENHUB_AZURE_CLIENT_SECRET`, `SENHUB_AZURE_CLIENT_SECRET_FILE`. A secret file that cannot be read is an error, not a fallback. The variables are read when the probe is configured, so changing them needs a restart.
 
+### Sovereign clouds
+
+The `cloud` setting selects the Azure cloud where the tenant lives: `public` (the default), `usgovernment` (Azure Government) or `china` (Azure operated by 21Vianet). Matching ignores case, spaces, hyphens and underscores. Accepted spellings include `AzureCloud`, `AzureUSGovernment` and `AzureChinaCloud`.
+
+```yaml
+params:
+  cloud: usgovernment
+```
+
+The setting sets the sign-in authority, service hosts and token scopes together, because a sovereign cloud refuses a token requested for the public cloud.
+
+| Cloud | Sign-in | Resource Manager | Log Analytics | Microsoft Graph | Metrics batch |
+|---|---|---|---|---|---|
+| `public` | `login.microsoftonline.com` | `management.azure.com` | `api.loganalytics.io` | `graph.microsoft.com` | `<region>.metrics.monitor.azure.com` |
+| `usgovernment` | `login.microsoftonline.us` | `management.usgovcloudapi.net` | `api.loganalytics.us` | `graph.microsoft.us` | `<region>.metrics.monitor.azure.us` |
+| `china` | `login.chinacloudapi.cn` | `management.chinacloudapi.cn` | `api.loganalytics.azure.cn` | `microsoftgraph.chinacloudapi.cn` | `<region>.metrics.monitor.azure.cn` |
+
+Each probe uses the hosts it needs:
+
+- `azure_monitor`: Resource Manager, Log Analytics and the metrics batch endpoint.
+- `azure_log_query`: Log Analytics.
+- `entra_id`: Microsoft Graph.
+
+An explicit `authority_host`, `management_host` or `log_analytics_host` still overrides the cloud's value, for example for a private endpoint. The token scopes remain those of the selected cloud.
+
+For `entra_id` on Azure Government, `graph.microsoft.us` is the GCC High endpoint. DoD tenants are not covered.
+
 ## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
-<!-- sha256:cd2fb5ae7ac7aa6c7aa537329b876fe5561f72c35a07218b902525a586af7a02 -->
+<!-- sha256:51a382cf7cb080945f5a29c1ab2d603b182086b4608dfb27064d894dfee9f373 -->
 
 | Parameter | Must set | Default | Description |
 |---|---|---|---|
@@ -98,12 +125,17 @@ The secret is taken from the first of these that is set: `client_secret`, `clien
 | `discovery.tags` | No | - | Follow only resources carrying these tags; an empty value requires the tag to exist |
 | `discovery.max_resources` | No | `500` | Hard cap on followed resources; what is left out is named in the log |
 | `resources` | No | - | Explicit ARM resource ids; when set, they replace discovery |
+| `legacy_channels` | No | `false` | Publish the resource's channels as the SenHub platform's Azure Resources and Azure Filtered Metrics sensors did, so an existing PRTG sensor keeps its channels: a State channel, then one channel per Azure metric named by Azure's English display name. Needs exactly one entry in resources; plugins, curated names, state sets and the discovery counter are not published by such an instance |
+| `max_metrics` | No | `50` | With legacy_channels, the most channels the instance publishes (State included, PRTG accepts 50 per sensor); the channels past the cap are left out, in the platform's order, and named once in the log |
 | `metrics` | No | - | Per ARM type, restrict what is read to an allow-list of Azure metric names, optionally split by one dimension |
 | `metrics[].type` | No | - | ARM type, for example Microsoft.Storage/storageAccounts |
 | `metrics[].names` | No | - | Azure metric names to read; empty reads every metric without a required dimension |
 | `metrics[].dimension` | No | - | Dimension to split the listed metrics by |
 | `metrics[].dimension_values` | No | - | Values of the dimension to read; empty reads every value |
 | `tags_allow` | No | - | Azure tags published as azure.resource.tag.<name>; none by default, to keep cardinality bounded |
+| `batch_api` | No | `true` | Read metrics through the regional Azure Monitor metrics:getBatch endpoint, up to 50 resources per call, off the Resource Manager read budget; a region or resource the batch endpoint does not answer is read one by one as before. Needs Monitoring Reader, as the per-resource reads do |
+| `batch_endpoint` | No | `https://{region}.metrics.monitor.azure.com` | URL template of the metrics batch endpoint; {region} is replaced by the resource's region |
+| `cloud` | No | `public` | Azure cloud the tenant lives in: public, usgovernment (Azure Government) or china (Azure operated by 21Vianet). It sets the sign-in authority, the service hosts and the token scopes together; an explicit host setting still wins over it. One of `public`, `usgovernment`, `china` |
 | `plugins` | No | - | Figures the platform metrics do not carry |
 | `plugins.servicebus` | No | `true` | Queue, topic and subscription message counts of discovered Service Bus namespaces |
 | `plugins.app_service_plan` | No | `true` | Usages of discovered App Service Plans |
@@ -132,6 +164,28 @@ By default every metric of every resource is read, except those that require a d
 ```
 
 The dimension value is published as the attribute `azure.monitor.dimension.<dimension in snake_case>`.
+
+### Reading through the metrics batch API
+
+By default (`batch_api: true`), the probe reads platform metrics through the regional Azure Monitor endpoint `metrics:getBatch` (`https://<region>.metrics.monitor.azure.com`). Each call covers up to 50 resources of one subscription, region and type, instead of one Resource Manager read per resource and metric group. These calls do not count against the subscription's Resource Manager read budget. Metric definitions are still read through Resource Manager, once a day per resource.
+
+The published values and channel names are the same as with per-resource reads: the same metrics, the same windows, the same rule for the newest bucket, and the same `legacy_channels` output.
+
+If a region's batch endpoint answers 400 or 404, or cannot be reached, the probe reads that region resource by resource for one hour and logs a warning once. A resource left out of the batch answer, or a metric reported as failed, is read on its own in the same cycle.
+
+With `legacy_channels`, each instance follows one resource, so it makes as many batch calls as it made Resource Manager reads. The gain is that those calls leave the Resource Manager budget.
+
+The required role is unchanged: `Monitoring Reader` on the resources.
+
+`batch_api: false` returns to per-resource reads:
+
+```yaml
+  params:
+    subscription_ids: ["22222222-2222-2222-2222-222222222222"]
+    batch_api: false
+```
+
+`batch_endpoint` overrides the URL template, with `{region}` replaced by the region. The `cloud` setting sets this template for sovereign clouds.
 
 ## Metrics Collected
 
