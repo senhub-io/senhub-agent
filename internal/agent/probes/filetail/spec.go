@@ -12,7 +12,7 @@ func init() {
 		DocsPath:           "docs/user-guide/docs/probes/filetail.md",
 		MultiInstance:      true,
 		Params: []probes.ParamSpec{
-			{Key: "paths", Kind: probes.KindStringList, Required: true, Group: "source", Description: "File paths or glob patterns, re-expanded every 15 seconds", Example: "/var/log/app/*.log"},
+			{Key: "paths", Kind: probes.KindStringList, HostFile: true, Required: true, Group: "source", Description: "File paths or glob patterns, re-expanded every 15 seconds", Example: "/var/log/app/*.log"},
 			{Key: "bookmark_path", Kind: probes.KindString, Group: "source", Description: "File persisting read offsets across restarts; use a distinct one per instance", Example: "/var/lib/senhub-agent/filetail-app.json"},
 			{Key: "from_beginning", Kind: probes.KindBool, Default: false, Group: "source", Description: "Read existing content the first time a file is seen"},
 			{Key: "max_bytes_per_line", Kind: probes.KindInt, Default: 1048576, Group: "advanced", Description: "Cap on one record after multiline folding, in bytes"},

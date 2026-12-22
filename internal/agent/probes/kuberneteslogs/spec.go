@@ -15,7 +15,7 @@ func init() {
 		// expose; Kubernetes pod logs are a Linux node DaemonSet concern.
 		Platforms: []string{"linux"},
 		Params: []probes.ParamSpec{
-			{Key: "root", Kind: probes.KindString, Default: "/var/log/pods", Group: "source", Description: "Root directory containing the pod log directory structure"},
+			{Key: "root", Kind: probes.KindString, HostFile: true, Default: "/var/log/pods", Group: "source", Description: "Root directory containing the pod log directory structure"},
 			{Key: "include_namespaces", Kind: probes.KindStringList, Group: "filter", Description: "Follow only pods in namespaces matching one of these glob patterns"},
 			{Key: "exclude_namespaces", Kind: probes.KindStringList, Group: "filter", Description: "Never follow pods in namespaces matching one of these glob patterns"},
 			{Key: "include_pods", Kind: probes.KindStringList, Group: "filter", Description: "Follow only pods whose name matches one of these glob patterns"},

@@ -82,10 +82,8 @@ func (h *host) TestProbe(ctx context.Context, t extension.ProbeTest) extension.P
 		if sp.UsesAmbientCredentials() {
 			return refusedProbeTest(probeTestAmbientCredentials)
 		}
-		for key, value := range t.Params {
-			if spec.IsFilePathParam(key) && probeTestNonEmptyParamValue(value) {
-				return refusedProbeTest(probeTestParamNotOverridable)
-			}
+		if !sp.TestParamsAllowed(t.Params) {
+			return refusedProbeTest(probeTestParamNotOverridable)
 		}
 	}
 
@@ -184,6 +182,7 @@ func (h *host) TestProbe(ctx context.Context, t extension.ProbeTest) extension.P
 // local value. Specs are allow-lists: anything not declared harmless is refused
 // so that it keeps its local value. File paths are never replaceable, even when
 // a spec marks the parameter as test-overridable.
+// What changes inside a block or a list follows the same rule at every depth.
 func probeTestAdoptParamAllowed(sp spec.Probe, local *configuration.ProbeConfig, key string, value interface{}) bool {
 	localValue, exists := local.Params[key]
 	if exists && probeTestSameJSONValue(localValue, value) {
@@ -196,17 +195,7 @@ func probeTestAdoptParamAllowed(sp spec.Probe, local *configuration.ProbeConfig,
 		return false
 	}
 	param, declared := sp.Param(key)
-	return declared && (param.Secret || param.TestOverridable)
-}
-
-func probeTestNonEmptyParamValue(value interface{}) bool {
-	if value == nil {
-		return false
-	}
-	if stringValue, ok := value.(string); ok {
-		return stringValue != ""
-	}
-	return true
+	return declared && (param.Secret || param.TestOverridable) && param.TestOverrideAllowed(value, localValue)
 }
 
 func probeTestSameJSONValue(a, b interface{}) bool {
