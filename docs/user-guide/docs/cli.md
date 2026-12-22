@@ -263,6 +263,8 @@ sudo senhub-agent config choose-http-port --check
 
 When another program holds the default port 8080, the command writes the first free port from 8081 to 8089. It uses the same address and adds a comment that explains the change. It never changes a non-default port. Use `config set http.port` for that port. The `--check` flag only reports the result and writes nothing. It exits 2 when the port is taken and exits 3 otherwise. The .deb and .rpm packages run the command once during the first installation. After a change on Linux, restart the service with `sudo systemctl restart senhub-agent`. The command is available on Windows too. Run it from an elevated prompt. After a change on Windows, restart the service with `Restart-Service senhub-agent`.
 
+`senhub-agent config record-http-port` is used by the Windows installer to pass the configured port to the last page of the wizard. There is no need to run it by hand.
+
 ### config init
 
 Creates the default configuration for an unattended install (for example a silent MSI install or a scripted provisioning step), then applies the fields an installer can pass. It is idempotent: if a configuration already exists at the target path it is left untouched, and the command exits `3`. A kept configuration still receives an OTLP or Zabbix fragment the run asks for when that fragment is missing; the command then exits `0`.

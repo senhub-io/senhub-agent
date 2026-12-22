@@ -53,7 +53,7 @@ Install the open source edition from the package repositories on a supported pla
     & "C:\Program Files\SenHub Agent\senhub-agent.exe" key show
     ```
 
-On a first Linux or Windows installation, if port 8080 is taken and no port was chosen, the installation uses the first free port from 8081 to 8089 on `127.0.0.1`. Linux prints the port. The Windows wizard does not print it. Find a Linux port later with `sudo grep port: /etc/senhub-agent/strategies.d/00-http.yaml`. On Windows, check `%ProgramData%\SenHub\strategies.d\00-http.yaml` or run `senhub-agent doctor`. Use the selected port in place of 8080 in the commands on this page. See [When port 8080 is taken](#when-port-8080-is-taken).
+On a first Linux or Windows installation, if port 8080 is taken and no port was chosen, the installation uses the first free port from 8081 to 8089 on `127.0.0.1`. Linux prints the port. On Windows, the last page of the wizard shows the port written in the configuration when it is not 8080. If it cannot be read, the page says where to find it. Find a Linux port later with `sudo grep port: /etc/senhub-agent/strategies.d/00-http.yaml`. On Windows, check `%ProgramData%\SenHub\strategies.d\00-http.yaml` or run `senhub-agent doctor`. Use the selected port in place of 8080 in the commands on this page. See [When port 8080 is taken](#when-port-8080-is-taken).
 
 To run the agent in a container, see [Running the agent in a container](container.md).
 
@@ -475,7 +475,7 @@ The package creates the `senhub` service user, installs the binary at `/usr/bin/
 
 #### When port 8080 is taken
 
-On a first Linux or Windows installation, the agent uses `127.0.0.1:8080` when no port was chosen. If `8080` is taken, it uses the first free port from `8081` to `8089` on the same address. A program listening on `0.0.0.0` or `[::]` also holds the port. Linux prints the port. On Windows, the MSI writes it to `%ProgramData%\SenHub\strategies.d\00-http.yaml` with a comment and records it in the install log. The agent log shows it at each start, and `senhub-agent doctor` shows it too. The Windows wizard does not print it, but its console shortcut opens the correct port.
+On a first Linux or Windows installation, the agent uses `127.0.0.1:8080` when no port was chosen. If `8080` is taken, it uses the first free port from `8081` to `8089` on the same address. A program listening on `0.0.0.0` or `[::]` also holds the port. Linux prints the port. On Windows, the MSI writes it to `%ProgramData%\SenHub\strategies.d\00-http.yaml` with a comment and records it in the install log. The agent log shows it at each start, and `senhub-agent doctor` shows it too. The last page of the Windows wizard shows the port written in the configuration when it is not `8080`. If it cannot be read, the page says where to find it. The console shortcut opens the correct port.
 
 The port is saved with a comment in `strategies.d/00-http.yaml`. The agent logs it at each start, and `senhub-agent doctor` shows it.
 

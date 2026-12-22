@@ -85,8 +85,7 @@ after the install directory:
   installed. Leaving `8080` means that you did not choose a port. If it
   is taken, the wizard uses the first free port from `8081` to `8089` on
   `127.0.0.1`. A chosen port other than `8080` is never replaced. If it
-  is in use, the install fails. The wizard does not print a replacement
-  port. The desktop shortcut opens the port in use.
+  is in use, the install fails. When the configured port is not `8080`, the last page shows the port written in the configuration. If it cannot be read, the page says where to find it. The desktop shortcut opens the port in use.
 - **Desktop shortcut**: checked by default, creates "SenHub Agent
   Console" on the desktop with the agent icon.
 - **Open the web console when setup completes**: checked by default;

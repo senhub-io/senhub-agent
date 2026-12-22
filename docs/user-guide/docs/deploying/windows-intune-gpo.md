@@ -19,6 +19,8 @@ msiexec /i senhub-agent-0.6.1-amd64.msi /qn /norestart ^
 
 Leave out `HTTP_PORT` to let the first install search for a free port. It tries `8080`, then `8081` to `8089` on `127.0.0.1`. An explicit `HTTP_PORT`, including `8080`, is never replaced.
 
+Earlier versions of this page included `HTTP_PORT=8080` in the sample command. If you copied that line, remove `HTTP_PORT=8080` to let the installer search for a free port. `HTTP_PORT=8080` means exactly `8080`. The install fails if that port is taken.
+
 Every property is optional. With none, the agent installs in the Core
 default: local endpoints, no push. `ZABBIX_SERVER` and
 `ZABBIX_HOST_METADATA` configure the Zabbix output the same way
