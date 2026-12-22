@@ -84,11 +84,38 @@ openssl pkcs12 -in cert.pfx -out cert.pem -nodes
 
 `auth: managed_identity` uses the identity of the Azure VM the agent runs on; set `client_id` only for a user-assigned identity. The two methods need no secret, and mixing their settings is refused.
 
+### Sovereign clouds
+
+The `cloud` setting selects the Azure cloud where the tenant lives: `public` (the default), `usgovernment` (Azure Government) or `china` (Azure operated by 21Vianet). Matching ignores case, spaces, hyphens and underscores. Accepted spellings include `AzureCloud`, `AzureUSGovernment` and `AzureChinaCloud`.
+
+```yaml
+params:
+  cloud: usgovernment
+```
+
+The setting sets the sign-in authority, service hosts and token scopes together, because a sovereign cloud refuses a token requested for the public cloud.
+
+| Cloud | Sign-in | Resource Manager | Log Analytics | Microsoft Graph | Metrics batch |
+|---|---|---|---|---|---|
+| `public` | `login.microsoftonline.com` | `management.azure.com` | `api.loganalytics.io` | `graph.microsoft.com` | `<region>.metrics.monitor.azure.com` |
+| `usgovernment` | `login.microsoftonline.us` | `management.usgovcloudapi.net` | `api.loganalytics.us` | `graph.microsoft.us` | `<region>.metrics.monitor.azure.us` |
+| `china` | `login.chinacloudapi.cn` | `management.chinacloudapi.cn` | `api.loganalytics.azure.cn` | `microsoftgraph.chinacloudapi.cn` | `<region>.metrics.monitor.azure.cn` |
+
+Each probe uses the hosts it needs:
+
+- `azure_monitor`: Resource Manager, Log Analytics and the metrics batch endpoint.
+- `azure_log_query`: Log Analytics.
+- `entra_id`: Microsoft Graph.
+
+An explicit `authority_host`, `management_host` or `log_analytics_host` still overrides the cloud's value, for example for a private endpoint. The token scopes remain those of the selected cloud.
+
+For `entra_id` on Azure Government, `graph.microsoft.us` is the GCC High endpoint. DoD tenants are not covered.
+
 ## Configuration Parameters
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
-<!-- sha256:4d366331207909384a8533f06be9919d9f23240004cf87959aeeca1b73b1db08 -->
+<!-- sha256:c61fac44761f0c1ec1bc6e0095fed035a4add16996d837239a8c07620825cb56 -->
 
 | Parameter | Must set | Default | Description |
 |---|---|---|---|
@@ -119,6 +146,9 @@ openssl pkcs12 -in cert.pfx -out cert.pem -nodes
 | `metrics[].dimension` | No | - | Dimension to split the listed metrics by |
 | `metrics[].dimension_values` | No | - | Values of the dimension to read; empty reads every value |
 | `tags_allow` | No | - | Azure tags published as azure.resource.tag.<name>; none by default, to keep cardinality bounded |
+| `batch_api` | No | `true` | Read metrics through the regional Azure Monitor metrics:getBatch endpoint, up to 50 resources per call, off the Resource Manager read budget; a region or resource the batch endpoint does not answer is read one by one as before. Needs Monitoring Reader, as the per-resource reads do |
+| `batch_endpoint` | No | `https://{region}.metrics.monitor.azure.com` | URL template of the metrics batch endpoint; {region} is replaced by the resource's region |
+| `cloud` | No | `public` | Azure cloud the tenant lives in: public, usgovernment (Azure Government) or china (Azure operated by 21Vianet). It sets the sign-in authority, the service hosts and the token scopes together; an explicit host setting still wins over it. One of `public`, `usgovernment`, `china` |
 | `plugins` | No | - | Figures the platform metrics do not carry |
 | `plugins.servicebus` | No | `true` | Queue, topic and subscription message counts of discovered Service Bus namespaces |
 | `plugins.app_service_plan` | No | `true` | Usages of discovered App Service Plans |
@@ -159,6 +189,28 @@ Azure Monitor returns a metric as a series of time buckets, one per time grain. 
 - **Freshness**: a value older than three grains, and at least 15 minutes, is not published, so a resource that stopped reporting does not keep showing its last reading.
 
 The same metric therefore always gives the same value for the same data, whatever the interval of the probe.
+
+### Reading through the metrics batch API
+
+By default (`batch_api: true`), the probe reads platform metrics through the regional Azure Monitor endpoint `metrics:getBatch` (`https://<region>.metrics.monitor.azure.com`). Each call covers up to 50 resources of one subscription, region and type, instead of one Resource Manager read per resource and metric group. These calls do not count against the subscription's Resource Manager read budget. Metric definitions are still read through Resource Manager, once a day per resource.
+
+The published values and channel names are the same as with per-resource reads: the same metrics, the same windows, the same rule for the newest bucket, and the same `legacy_channels` output.
+
+If a region's batch endpoint answers 400 or 404, or cannot be reached, the probe reads that region resource by resource for one hour and logs a warning once. A resource left out of the batch answer, or a metric reported as failed, is read on its own in the same cycle.
+
+With `legacy_channels`, each instance follows one resource, so it makes as many batch calls as it made Resource Manager reads. The gain is that those calls leave the Resource Manager budget.
+
+The required role is unchanged: `Monitoring Reader` on the resources.
+
+`batch_api: false` returns to per-resource reads:
+
+```yaml
+  params:
+    subscription_ids: ["22222222-2222-2222-2222-222222222222"]
+    batch_api: false
+```
+
+`batch_endpoint` overrides the URL template, with `{region}` replaced by the region. The `cloud` setting sets this template for sovereign clouds.
 
 ## Metrics Collected
 
