@@ -56,5 +56,8 @@ func ProbeEntryV2(p Probe, licensed bool) CatalogProbeV2 {
 // IsTargetParam reports whether a parameter key says where a probe connects.
 func IsTargetParam(key string) bool { return ispec.IsTargetParam(key) }
 
+// IsFilePathParam reports whether a parameter key names a file or a socket on the host.
+func IsFilePathParam(key string) bool { return ispec.IsFilePathParam(key) }
+
 // Ambient returns a pointer to v, for Probe.AmbientCredentials.
 func Ambient(v bool) *bool { return ispec.Ambient(v) }

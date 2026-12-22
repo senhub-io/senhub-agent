@@ -353,7 +353,7 @@ func TestOverlayTargetReportsFiles(t *testing.T) {
 	}
 
 	wantOutputs := []extension.OverlayOutput{
-		{Name: "otlp", Type: "otlp", File: "strategies.d/20-otlp.yaml", FileOutputs: 1},
+		{Name: "otlp", Type: "otlp", File: "strategies.d/20-otlp.yaml", FileOutputs: 1, Params: map[string]any{"endpoint": "http://localhost:4318"}, TargetParams: []string{"endpoint"}},
 	}
 	if got := target.Outputs(); !reflect.DeepEqual(got, wantOutputs) {
 		t.Fatalf("Outputs() = %#v, want %#v", got, wantOutputs)

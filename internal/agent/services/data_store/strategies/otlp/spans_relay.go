@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"sync"
 	"time"
 
@@ -118,7 +119,7 @@ func newHTTPSpanForwarder(cfg Config, reporter *partialSuccessReporter) (*httpSp
 	return &httpSpanForwarder{
 		reporter: reporter,
 		client:   &http.Client{Transport: transport},
-		url:      scheme + "://" + rt.endpoint + "/v1/traces",
+		url:      (&neturl.URL{Scheme: scheme, Host: rt.endpoint, Path: "/v1/traces"}).String(),
 		headers:  rt.headers,
 		gzip:     cfg.Compression == "gzip",
 	}, nil

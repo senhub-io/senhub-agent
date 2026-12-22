@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"sync"
 	"time"
 
@@ -106,7 +107,7 @@ func newHTTPMetricBatchForwarder(cfg Config, reporter *partialSuccessReporter) (
 	return &httpMetricBatchForwarder{
 		reporter: reporter,
 		client:   &http.Client{Transport: transport},
-		url:      scheme + "://" + rt.endpoint + "/v1/metrics",
+		url:      (&neturl.URL{Scheme: scheme, Host: rt.endpoint, Path: "/v1/metrics"}).String(),
 		headers:  rt.headers,
 		gzip:     cfg.Compression == "gzip",
 	}, nil

@@ -10,6 +10,7 @@
 package strategyreg
 
 import (
+	"senhub-agent.go/internal/agent/services/agentstate"
 	"senhub-agent.go/internal/agent/services/configuration"
 	"senhub-agent.go/internal/agent/services/data_store"
 	"senhub-agent.go/internal/agent/services/data_store/otelmapper"
@@ -41,6 +42,9 @@ func init() {
 	data_store.RegisterStrategy("otlp", func(params configuration.StorageConfigParams, deps data_store.StrategyDeps) (data_store.SyncStrategy, error) {
 		return otlp.NewOTLPSyncStrategy(deps.AgentConfig, params, deps.Logger).(data_store.SyncStrategy), nil
 	})
+	// A disabled OTLP output is not instantiated; its disk queue is read
+	// from the files for the health report.
+	agentstate.RegisterQueueScanner("otlp", otlp.ScanQueuedOnDisk)
 
 	data_store.RegisterStrategy("zabbix", func(params configuration.StorageConfigParams, deps data_store.StrategyDeps) (data_store.SyncStrategy, error) {
 		var defs otelmapper.DefinitionLookup

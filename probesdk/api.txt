@@ -43,6 +43,7 @@ alias LocalConfigurationData = senhub-agent.go/internal/agent/services/configura
   field AutoUpdate *senhub-agent.go/internal/agent/services/configuration.AutoUpdateConfig `yaml:"auto_update,omitempty"`
   field Cache *senhub-agent.go/internal/agent/services/configuration.CacheConfig `yaml:"cache,omitempty"`
   field ConfigVersion int `yaml:"config_version"`
+  field DisabledOutputs []senhub-agent.go/internal/agent/services/configuration.StorageConfig `yaml:"-"`
   field Entities *senhub-agent.go/internal/agent/services/configuration.EntitiesConfig `yaml:"entities,omitempty"`
   field Extensions map[string]interface{} `yaml:",inline"`
   field Governance map[string]interface{} `yaml:"governance,omitempty"`
@@ -209,6 +210,9 @@ alias DetachedFile = senhub-agent.go/internal/agent/services/extension.DetachedF
   field Name string
   field Type string
   field Unreadable bool
+alias DetachedOutputHost = senhub-agent.go/internal/agent/services/extension.DetachedOutputHost
+  imethod DetachedOutputRefusal(o senhub-agent.go/internal/agent/services/extension.ManagedOutput, file string, previous *senhub-agent.go/internal/agent/services/extension.ManagedOutput) string
+  imethod DetachedOutputSecretParams(file string, outputType string) ([]string, error)
 const DoctorFail untyped string = "fail"
 alias DoctorInput = senhub-agent.go/internal/agent/services/extension.DoctorInput
   field AgentAnswered bool
@@ -299,6 +303,12 @@ alias LicenseRefusal = senhub-agent.go/internal/agent/services/extension.License
   field Reason string
   method (*senhub-agent.go/internal/agent/services/extension.LicenseRefusal) Error() string
   method (*senhub-agent.go/internal/agent/services/extension.LicenseRefusal) Unwrap() error
+alias ManagedOutput = senhub-agent.go/internal/agent/services/extension.ManagedOutput
+  field Detached bool
+  field Enabled bool
+  field Name string
+  field Params map[string]any
+  field Type string
 alias ManagedProbe = senhub-agent.go/internal/agent/services/extension.ManagedProbe
   field Enabled bool
   field Interval int
@@ -306,16 +316,26 @@ alias ManagedProbe = senhub-agent.go/internal/agent/services/extension.ManagedPr
   field Params map[string]any
   field Type string
 alias OutputHealth = senhub-agent.go/internal/agent/services/extension.OutputHealth
+  field Disabled bool
   field Failing bool
   field FailureDetail string
   field FailureReason string
   field LastError string
   field LastSent time.Time
   field Name string
+  field Queue *senhub-agent.go/internal/agent/services/extension.OutputQueue
+  field Singleton bool
+  field Type string
+alias OutputQueue = senhub-agent.go/internal/agent/services/extension.OutputQueue
+  field Items int
+  field Oldest time.Time
 alias OverlayOutput = senhub-agent.go/internal/agent/services/extension.OverlayOutput
   field File string
   field FileOutputs int
   field Name string
+  field Params map[string]any
+  field SecretParams []string
+  field TargetParams []string
   field Type string
 alias OverlayProbe = senhub-agent.go/internal/agent/services/extension.OverlayProbe
   field DisabledLocally bool
@@ -329,7 +349,9 @@ alias OverlayProbe = senhub-agent.go/internal/agent/services/extension.OverlayPr
   field TargetParams []string
   field Type string
 alias OverlayTarget = senhub-agent.go/internal/agent/services/extension.OverlayTarget
+  imethod AddOutput(o senhub-agent.go/internal/agent/services/extension.ManagedOutput) bool
   imethod AddProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
+  imethod AdoptOutput(o senhub-agent.go/internal/agent/services/extension.ManagedOutput) bool
   imethod AdoptProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
   imethod Entities() senhub-agent.go/internal/agent/services/extension.EntitySwitches
   imethod Outputs() []senhub-agent.go/internal/agent/services/extension.OverlayOutput
@@ -551,6 +573,7 @@ alias Condition = senhub-agent.go/internal/agent/probes/spec.Condition
   field Values []string `json:"values"`
 func For(probeType string) (senhub-agent.go/probesdk/spec.Probe, bool)
 func GroupLabels() map[string]string
+func IsFilePathParam(key string) bool
 func IsTargetParam(key string) bool
 const KindBlock senhub-agent.go/internal/agent/probes/spec.ParamKind = "block"
 const KindBlockList senhub-agent.go/internal/agent/probes/spec.ParamKind = "block_list"
@@ -564,6 +587,7 @@ const KindStringList senhub-agent.go/internal/agent/probes/spec.ParamKind = "str
 alias ParamKind = senhub-agent.go/internal/agent/probes/spec.ParamKind
   underlying string
 alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
+  field AdoptOverridable bool `json:"adopt_overridable,omitempty"`
   field Advanced bool `json:"advanced,omitempty"`
   field AlsoAccepts []string `json:"also_accepts,omitempty"`
   field Default interface{} `json:"default,omitempty"`
@@ -578,6 +602,7 @@ alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field FileOnly bool `json:"file_only,omitempty"`
   field Group string `json:"group,omitempty"`
   field HostFile bool `json:"-"`
+  field Inbound bool `json:"inbound,omitempty"`
   field Key string `json:"key"`
   field Kind senhub-agent.go/internal/agent/probes/spec.ParamKind `json:"kind"`
   field Label string `json:"label,omitempty"`
@@ -694,6 +719,7 @@ type senhub-agent.go/internal/agent/probes/logparse.Record struct
 type senhub-agent.go/internal/agent/probes/spec.ParamKind string
   underlying string
 type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
+  field AdoptOverridable bool `json:"adopt_overridable,omitempty"`
   field Advanced bool `json:"advanced,omitempty"`
   field AlsoAccepts []string `json:"also_accepts,omitempty"`
   field Default interface{} `json:"default,omitempty"`
@@ -708,6 +734,7 @@ type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
   field FileOnly bool `json:"file_only,omitempty"`
   field Group string `json:"group,omitempty"`
   field HostFile bool `json:"-"`
+  field Inbound bool `json:"inbound,omitempty"`
   field Key string `json:"key"`
   field Kind senhub-agent.go/internal/agent/probes/spec.ParamKind `json:"kind"`
   field Label string `json:"label,omitempty"`
@@ -820,6 +847,7 @@ type senhub-agent.go/internal/agent/services/configuration.LocalConfigurationDat
   field AutoUpdate *senhub-agent.go/internal/agent/services/configuration.AutoUpdateConfig `yaml:"auto_update,omitempty"`
   field Cache *senhub-agent.go/internal/agent/services/configuration.CacheConfig `yaml:"cache,omitempty"`
   field ConfigVersion int `yaml:"config_version"`
+  field DisabledOutputs []senhub-agent.go/internal/agent/services/configuration.StorageConfig `yaml:"-"`
   field Entities *senhub-agent.go/internal/agent/services/configuration.EntitiesConfig `yaml:"entities,omitempty"`
   field Extensions map[string]interface{} `yaml:",inline"`
   field Governance map[string]interface{} `yaml:"governance,omitempty"`
@@ -851,6 +879,7 @@ type senhub-agent.go/internal/agent/services/configuration.ProbeConfig struct
 type senhub-agent.go/internal/agent/services/configuration.ShowMode int
   underlying int
 type senhub-agent.go/internal/agent/services/configuration.StorageConfig struct
+  field Label string `json:"-" yaml:"-"`
   field Name string `json:"name"`
   field Params senhub-agent.go/internal/agent/services/configuration.StorageConfigParams `json:"params"`
 type senhub-agent.go/internal/agent/services/datasample.Probe struct
@@ -919,15 +948,30 @@ type senhub-agent.go/internal/agent/services/extension.Identity struct
   field ReleaseChannel string
   field ReleaseRing string
   field Version string
+type senhub-agent.go/internal/agent/services/extension.ManagedOutput struct
+  field Detached bool
+  field Enabled bool
+  field Name string
+  field Params map[string]any
+  field Type string
 type senhub-agent.go/internal/agent/services/extension.OutputHealth struct
+  field Disabled bool
   field Failing bool
   field FailureDetail string
   field FailureReason string
   field LastError string
   field LastSent time.Time
   field Name string
+  field Queue *senhub-agent.go/internal/agent/services/extension.OutputQueue
+  field Singleton bool
+  field Type string
+type senhub-agent.go/internal/agent/services/extension.OutputQueue struct
+  field Items int
+  field Oldest time.Time
 type senhub-agent.go/internal/agent/services/extension.OverlayTarget interface
+  imethod AddOutput(o senhub-agent.go/internal/agent/services/extension.ManagedOutput) bool
   imethod AddProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
+  imethod AdoptOutput(o senhub-agent.go/internal/agent/services/extension.ManagedOutput) bool
   imethod AdoptProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
   imethod Entities() senhub-agent.go/internal/agent/services/extension.EntitySwitches
   imethod Outputs() []senhub-agent.go/internal/agent/services/extension.OverlayOutput
