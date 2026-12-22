@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/azure_log_query.svg" alt="" class="probe-page-logo probe-page-logo-si">
 
 !!! warning
-    **License: Pro**: requires a Pro or Enterprise license.
+    **License: Enterprise**: requires an Enterprise license.
 
     Shipped in the `senhub-agent` edition only (package or MSI); the `senhub-agent-oss` edition does not contain this probe, nor `senhub-agent check azure`, which answers `unknown command or flag "check"` there.
 

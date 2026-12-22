@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/snmp-poll.svg" alt="" class="probe-page-logo probe-page-logo-mdi">
 
 !!! info
-    **License: Free** — part of the universal collection tier. SNMP
+    **License: Core** — part of the universal collection. SNMP
     polling is the backbone of network monitoring and the agent ships
     it without a license key.
 
