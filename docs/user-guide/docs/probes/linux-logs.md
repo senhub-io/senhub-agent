@@ -64,6 +64,13 @@ stream start at the moment the probe starts (`--since=now`), or at the
 current boot with `include_boot`. If journalctl refuses the saved
 position, the probe resumes from now and logs a warning.
 
+Stopping the agent saves the position of the last entry handed to the
+outputs. This also applies when the stop arrives while the probe is still
+reading the backlog. A normal stop does not send entries twice. While the
+probe is running, the position is saved every two seconds. After a crash or
+a kill, up to about two seconds of entries can be sent twice at the next
+start.
+
 Examples:
 
 ```yaml

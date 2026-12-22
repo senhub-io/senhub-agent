@@ -9,6 +9,48 @@ import (
 	"senhub-agent.go/internal/agent/services/logger"
 )
 
+var (
+	errStillStarting = errors.New("service still starting")
+	errStartFailed   = errors.New("service start failed")
+)
+
+type startingService struct {
+	svc  Service
+	done chan struct{}
+	err  error
+}
+
+func (e *startingService) GetName() string {
+	return e.svc.GetName()
+}
+
+func (e *startingService) Start(ctx context.Context) error {
+	return e.svc.Start(ctx)
+}
+
+func (e *startingService) StopBudget() time.Duration {
+	return stopBudget(e.svc)
+}
+
+// The wait is shorter than the whole stop budget because the entry point
+// caps the entire stop; a start that ignores cancellation must still leave
+// the outputs time to flush.
+func (e *startingService) Shutdown(ctx context.Context) error {
+	waitCtx, cancel := context.WithTimeout(ctx, DefaultStopBudget)
+	defer cancel()
+
+	select {
+	case <-e.done:
+	case <-waitCtx.Done():
+		return errStillStarting
+	}
+
+	if e.err != nil {
+		return errStartFailed
+	}
+	return e.svc.Shutdown(ctx)
+}
+
 // Supervisor starts a fixed set of services in order and stops them in
 // reverse, giving each its own stop budget.
 //
@@ -17,12 +59,17 @@ import (
 // the first Shutdown call. Services therefore see cancellation first and
 // Shutdown second — the ordering the contract promises, and the reason
 // no service needs a quit channel of its own.
+//
+// A Shutdown that overlaps Start also takes ownership of the service whose
+// Start is still running, so that service cannot be missed.
 type Supervisor struct {
 	logger *logger.ModuleLogger
 
-	mu      sync.Mutex
-	started []Service
-	cancel  context.CancelFunc
+	mu       sync.Mutex
+	started  []Service
+	starting *startingService
+	stopping bool
+	cancel   context.CancelFunc
 }
 
 // NewSupervisor builds a supervisor logging under the "lifecycle" module.
@@ -37,18 +84,59 @@ func NewSupervisor(baseLogger *logger.Logger) *Supervisor {
 // it can and reports the failures to the caller, which decides whether
 // a partial agent is worth keeping alive. The returned slice is nil when
 // everything started.
+//
+// If Shutdown arrives during the sequence, Start hands any in-flight
+// service to Shutdown and returns nil, even after an earlier failure: the
+// caller exits the process on start errors, which would cut the stop short.
 func (s *Supervisor) Start(ctx context.Context, services ...Service) []error {
-	runCtx, cancel := context.WithCancel(ctx)
-
 	s.mu.Lock()
+	if s.stopping {
+		s.mu.Unlock()
+		return nil
+	}
+	runCtx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
 	s.mu.Unlock()
 
 	var errs []error
+	stopped := false
 	for _, svc := range services {
+		s.mu.Lock()
+		if s.stopping {
+			s.mu.Unlock()
+			stopped = true
+			break
+		}
+		entry := &startingService{svc: svc, done: make(chan struct{})}
+		s.starting = entry
+		s.mu.Unlock()
+
 		s.logger.Debug().Str("service", svc.GetName()).Msg("Starting service")
 
-		if err := svc.Start(runCtx); err != nil {
+		err := svc.Start(runCtx)
+
+		s.mu.Lock()
+		entry.err = err
+		if s.starting == entry {
+			s.starting = nil
+		}
+		if err == nil && !s.stopping {
+			s.started = append(s.started, svc)
+		}
+		stopping := s.stopping
+		s.mu.Unlock()
+		close(entry.done)
+
+		if stopping {
+			s.logger.Debug().
+				Str("service", svc.GetName()).
+				Err(err).
+				Msg("Service start ended during the stop")
+			stopped = true
+			break
+		}
+
+		if err != nil {
 			s.logger.Error().
 				Str("service", svc.GetName()).
 				Err(err).
@@ -57,34 +145,45 @@ func (s *Supervisor) Start(ctx context.Context, services ...Service) []error {
 			continue
 		}
 
-		s.mu.Lock()
-		s.started = append(s.started, svc)
-		s.mu.Unlock()
-
 		s.logger.Info().Str("service", svc.GetName()).Msg("Service started")
+	}
+	if stopped {
+		return nil
 	}
 	return errs
 }
 
 // Shutdown cancels the run context, then stops the started services in
-// reverse order. Each gets a context bounded by its own StopBudget, so a
-// slow drain is contained: it can overrun its own budget and still leave
-// every later service the full allowance. The caller's ctx remains the
-// outer bound — a deadline shorter than a service's budget still wins.
+// reverse order. A service whose Start is still running is stopped first:
+// its Shutdown waits for the start within a shorter bound, then stops it
+// if it succeeded or abandons it so the outputs retain time to flush.
+// Each service gets a context bounded by its own StopBudget, so a slow
+// drain is contained: it can overrun its own budget and still leave every
+// later service the full allowance. The caller's ctx remains the outer
+// bound — a deadline shorter than a service's budget still wins.
 //
 // Reverse order matters beyond symmetry: producers (probes) stop before
 // the consumer (data store), so the last collected batch reaches a
 // strategy that is still accepting.
 func (s *Supervisor) Shutdown(ctx context.Context) []error {
 	s.mu.Lock()
+	s.stopping = true
+	starting := s.starting
+	s.starting = nil
 	cancel := s.cancel
 	s.cancel = nil
-	services := s.started
+	started := s.started
 	s.started = nil
 	s.mu.Unlock()
 
 	if cancel != nil {
 		cancel()
+	}
+
+	services := make([]Service, len(started), len(started)+1)
+	copy(services, started)
+	if starting != nil {
+		services = append(services, starting)
 	}
 
 	var errs []error
@@ -101,6 +200,21 @@ func (s *Supervisor) Shutdown(ctx context.Context) []error {
 		svcCtx, svcCancel := context.WithTimeout(ctx, budget)
 		err := shutdownBounded(svcCtx, svc, s.logger, budget)
 		svcCancel()
+
+		if errors.Is(err, errStillStarting) {
+			s.logger.Warn().
+				Str("service", svc.GetName()).
+				Dur("duration", time.Since(started)).
+				Msg("Service was still starting when the stop budget for it ran out and was abandoned")
+			continue
+		}
+		if errors.Is(err, errStartFailed) {
+			s.logger.Debug().
+				Str("service", svc.GetName()).
+				Dur("duration", time.Since(started)).
+				Msg("Service did not finish starting; nothing to stop")
+			continue
+		}
 
 		if err != nil {
 			// A backend that does not answer in time is not a failed
