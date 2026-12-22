@@ -5,8 +5,8 @@ host_level: false
 
 # filetail is a log conduit: tailed lines ride the OTLP log rail
 # (agentstate.PublishLog) and are NOT mapped here. Collect() emits only
-# the conduit's own self-metrics: records emitted (#701) and, per tailed
-# file, the read offset and the file size.
+# the conduit's own self-metrics: records emitted (#701), records cut at
+# max_bytes_per_line, and, per tailed file, the read offset and the file size.
 
 metrics:
   - name: "senhub.filetail.records_emitted"
@@ -17,6 +17,17 @@ metrics:
     description: "Cumulative count of log records this file-tail probe has published to the log rail"
     otel:
       name: senhub.filetail.records_emitted
+      unit: "{record}"
+      type: counter
+
+  - name: "senhub.filetail.records_truncated"
+    channel: "filetail_records_truncated"
+    display_name: "File Tail Records Truncated"
+    unit: "#"
+    category: "status"
+    description: "Cumulative count of log records cut at max_bytes_per_line; each one carries senhub.log.truncated=true"
+    otel:
+      name: senhub.filetail.records_truncated
       unit: "{record}"
       type: counter
 
