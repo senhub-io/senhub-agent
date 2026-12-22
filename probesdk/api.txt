@@ -560,6 +560,7 @@ alias Condition = senhub-agent.go/internal/agent/probes/spec.Condition
   field Values []string `json:"values"`
 func For(probeType string) (senhub-agent.go/probesdk/spec.Probe, bool)
 func GroupLabels() map[string]string
+func IsFilePathParam(key string) bool
 func IsTargetParam(key string) bool
 const KindBlock senhub-agent.go/internal/agent/probes/spec.ParamKind = "block"
 const KindBlockList senhub-agent.go/internal/agent/probes/spec.ParamKind = "block_list"
