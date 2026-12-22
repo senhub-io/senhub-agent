@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "influxdb", DisplayName: "InfluxDB", Category: "database",
+		Testable: true,
+		Type:     "influxdb", DisplayName: "InfluxDB", Category: "database",
 		Summary:  "Health, storage reads and writes, query and write requests, goroutines and bucket count of an InfluxDB 2.x server; one instance per server.",
 		DocsPath: "docs/user-guide/docs/probes/influxdb.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

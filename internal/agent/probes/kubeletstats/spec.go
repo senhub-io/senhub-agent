@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "kubelet_stats", DisplayName: "Kubelet Stats", Category: "containers",
+		Testable: true,
+		Type:     "kubelet_stats", DisplayName: "Kubelet Stats", Category: "containers",
 		Summary:  "Per-node CPU, memory, filesystem and network usage from the local kubelet Summary API. Run as a DaemonSet.",
 		DocsPath: "docs/user-guide/docs/probes/kubelet_stats.md", MultiInstance: false, DefaultInterval: 30,
 		Params: []probes.ParamSpec{

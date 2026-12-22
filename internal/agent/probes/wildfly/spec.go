@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "wildfly", DisplayName: "WildFly / JBoss EAP", Category: "web",
+		Testable: true,
+		Type:     "wildfly", DisplayName: "WildFly / JBoss EAP", Category: "web",
 		Summary:  "JVM memory and GC, Undertow requests and threads, JTA transactions and JDBC pools of a WildFly server through the HTTP Management API; one instance per server.",
 		DocsPath: "docs/user-guide/docs/probes/wildfly.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

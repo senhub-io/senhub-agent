@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "envoy", DisplayName: "Envoy Proxy", Category: "web",
+		Testable: true,
+		Type:     "envoy", DisplayName: "Envoy Proxy", Category: "web",
 		Summary:  "Server, listener and upstream cluster statistics from the Envoy admin interface; one instance per proxy.",
 		DocsPath: "docs/user-guide/docs/probes/envoy.md", MultiInstance: true, DefaultInterval: 30,
 		Params: []probes.ParamSpec{

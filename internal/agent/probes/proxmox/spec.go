@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "proxmox", DisplayName: "Proxmox VE", Category: "virtualization",
+		Testable: true,
+		Type:     "proxmox", DisplayName: "Proxmox VE", Category: "virtualization",
 		Summary:  "Nodes, virtual machines, containers and storage pools of a Proxmox VE cluster through its API; one instance per cluster.",
 		DocsPath: "docs/user-guide/docs/probes/proxmox.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

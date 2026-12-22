@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "http_check", DisplayName: "HTTP Check", Category: "web",
+		Testable: true,
+		Type:     "http_check", DisplayName: "HTTP Check", Category: "web",
 		Summary:  "Availability, status and latency of HTTP endpoints; one instance per check policy.",
 		DocsPath: "docs/user-guide/docs/probes/http-check.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

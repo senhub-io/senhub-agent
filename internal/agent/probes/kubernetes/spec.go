@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "kubernetes", DisplayName: "Kubernetes", Category: "containers",
+		Testable: true,
+		Type:     "kubernetes", DisplayName: "Kubernetes", Category: "containers",
 		Summary:  "Nodes, pods, containers, workloads, storage, quotas, autoscalers and events of the cluster the agent belongs to or a kubeconfig points at.",
 		DocsPath: "docs/user-guide/docs/probes/kubernetes.md", MultiInstance: true, DefaultInterval: 30,
 		Params: []probes.ParamSpec{

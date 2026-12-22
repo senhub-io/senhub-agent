@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "consul", DisplayName: "HashiCorp Consul", Category: "integration",
+		Testable: true,
+		Type:     "consul", DisplayName: "HashiCorp Consul", Category: "integration",
 		Summary:  "Catalog services, Serf members, Raft and DNS latency, health checks and leadership of a Consul agent through its HTTP API; one instance per agent.",
 		DocsPath: "docs/user-guide/docs/probes/consul.md", MultiInstance: true, DefaultInterval: 30,
 		Params: []probes.ParamSpec{

@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "postgresql", DisplayName: "PostgreSQL", Category: "database",
+		Testable: true,
+		Type:     "postgresql", DisplayName: "PostgreSQL", Category: "database",
 		Summary:  "Connections, activity, replication, bloat and storage of a PostgreSQL cluster; one instance per cluster.",
 		DocsPath: "docs/user-guide/docs/probes/postgresql.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

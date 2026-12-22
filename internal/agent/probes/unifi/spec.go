@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "unifi", DisplayName: "UniFi Controller", Category: "network",
+		Testable: true,
+		Type:     "unifi", DisplayName: "UniFi Controller", Category: "network",
 		Summary:  "Devices, clients, access points and WAN traffic of one UniFi site through the controller API; one instance per controller site.",
 		DocsPath: "docs/user-guide/docs/probes/unifi.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "nginx", DisplayName: "Nginx", Category: "web",
+		Testable: true,
+		Type:     "nginx", DisplayName: "Nginx", Category: "web",
 		Summary:  "Connections and requests from the nginx stub_status page; one instance per server.",
 		DocsPath: "docs/user-guide/docs/probes/nginx.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

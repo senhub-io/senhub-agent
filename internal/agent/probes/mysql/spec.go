@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "mysql", DisplayName: "MySQL / MariaDB", Category: "database",
+		Testable: true,
+		Type:     "mysql", DisplayName: "MySQL / MariaDB", Category: "database",
 		Summary:  "Connections, queries, InnoDB, replication and storage of a MySQL or MariaDB server; one instance per server.",
 		DocsPath: "docs/user-guide/docs/probes/mysql.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

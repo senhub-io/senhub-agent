@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "prometheus_scrape", DisplayName: "Prometheus Scrape", Category: "integration",
+		Testable: true,
+		Type:     "prometheus_scrape", DisplayName: "Prometheus Scrape", Category: "integration",
 		Summary:  "Scrapes Prometheus exposition endpoints and relays their metrics.",
 		DocsPath: "docs/user-guide/docs/probes/prometheus-scrape.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

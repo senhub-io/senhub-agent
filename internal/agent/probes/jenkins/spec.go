@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "jenkins", DisplayName: "Jenkins", Category: "integration",
+		Testable: true,
+		Type:     "jenkins", DisplayName: "Jenkins", Category: "integration",
 		Summary:  "Job results, last-build durations, nodes, executors and queue depth of a Jenkins controller through its REST API; one instance per controller.",
 		DocsPath: "docs/user-guide/docs/probes/jenkins.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "haproxy", DisplayName: "HAProxy", Category: "web",
+		Testable: true,
+		Type:     "haproxy", DisplayName: "HAProxy", Category: "web",
 		Summary:  "Sessions, traffic, errors and server states from the HAProxy stats CSV; one instance per load balancer.",
 		DocsPath: "docs/user-guide/docs/probes/haproxy.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

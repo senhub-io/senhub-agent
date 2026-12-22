@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "redis", DisplayName: "Redis / Valkey", Category: "database",
+		Testable: true,
+		Type:     "redis", DisplayName: "Redis / Valkey", Category: "database",
 		Summary:  "Health, memory, clients and keyspace of a Redis or Valkey server; one instance per server.",
 		DocsPath: "docs/user-guide/docs/probes/redis.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

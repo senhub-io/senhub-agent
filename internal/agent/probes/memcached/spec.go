@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "memcached", DisplayName: "Memcached", Category: "database",
+		Testable: true,
+		Type:     "memcached", DisplayName: "Memcached", Category: "database",
 		Summary:  "Connections, items, memory, hits, misses and evictions of a Memcached server through the stats command; one instance per server.",
 		DocsPath: "docs/user-guide/docs/probes/memcached.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

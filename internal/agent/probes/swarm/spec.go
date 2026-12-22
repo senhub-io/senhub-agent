@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "swarm", DisplayName: "Docker Swarm", Category: "containers",
+		Testable: true,
+		Type:     "swarm", DisplayName: "Docker Swarm", Category: "containers",
 		Summary:  "Nodes, services, tasks and overlay networks of the swarm this manager node belongs to, through the local Docker Engine.",
 		DocsPath: "docs/user-guide/docs/probes/swarm.md", MultiInstance: false, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

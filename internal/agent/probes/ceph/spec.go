@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "ceph", DisplayName: "Ceph", Category: "storage",
+		Testable: true,
+		Type:     "ceph", DisplayName: "Ceph", Category: "storage",
 		Summary:  "Cluster health, capacity, OSDs, monitor quorum and pool I/O through the Ceph Manager REST API; one instance per cluster.",
 		DocsPath: "docs/user-guide/docs/probes/ceph.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

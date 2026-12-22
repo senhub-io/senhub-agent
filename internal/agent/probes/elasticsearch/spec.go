@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "elasticsearch", DisplayName: "Elasticsearch", Category: "database",
+		Testable: true,
+		Type:     "elasticsearch", DisplayName: "Elasticsearch", Category: "database",
 		Summary:  "Cluster health, nodes and shards, plus JVM heap, indexing, search and thread pools of the local node of an Elasticsearch cluster; one instance per node.",
 		DocsPath: "docs/user-guide/docs/probes/elasticsearch.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

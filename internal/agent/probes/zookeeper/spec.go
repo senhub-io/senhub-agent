@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "zookeeper", DisplayName: "Apache ZooKeeper", Category: "messaging",
+		Testable: true,
+		Type:     "zookeeper", DisplayName: "Apache ZooKeeper", Category: "messaging",
 		Summary:  "Latency, connections, packets, znodes, watches and leader state of a ZooKeeper node through the mntr command; one instance per node.",
 		DocsPath: "docs/user-guide/docs/probes/zookeeper.md", MultiInstance: true, DefaultInterval: 30,
 		Params: []probes.ParamSpec{

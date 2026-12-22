@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "tcp_dial", DisplayName: "TCP Dial", Category: "network",
+		Testable: true,
+		Type:     "tcp_dial", DisplayName: "TCP Dial", Category: "network",
 		Summary:  "Connect success and handshake time of TCP ports; one instance per target set.",
 		DocsPath: "docs/user-guide/docs/probes/tcp-dial.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

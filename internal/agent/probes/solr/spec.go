@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "solr", DisplayName: "Apache Solr", Category: "database",
+		Testable: true,
+		Type:     "solr", DisplayName: "Apache Solr", Category: "database",
 		Summary:  "JVM heap and threads, request count, errors and latency, cache lookups and hits, and per-core documents and index size of a Solr node; one instance per node.",
 		DocsPath: "docs/user-guide/docs/probes/solr.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

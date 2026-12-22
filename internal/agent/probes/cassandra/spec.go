@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "cassandra", DisplayName: "Apache Cassandra", Category: "database",
+		Testable: true,
+		Type:     "cassandra", DisplayName: "Apache Cassandra", Category: "database",
 		Summary:  "Client connections, request counts and latencies, pending compactions, storage load and JVM heap of a Cassandra node through Jolokia; one instance per node.",
 		DocsPath: "docs/user-guide/docs/probes/cassandra.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

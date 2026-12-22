@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "pulsar", DisplayName: "Apache Pulsar", Category: "messaging",
+		Testable: true,
+		Type:     "pulsar", DisplayName: "Apache Pulsar", Category: "messaging",
 		Summary:  "Readiness, message and byte rates, storage and backlog of a Pulsar broker from its admin API and metrics endpoint; one instance per broker.",
 		DocsPath: "docs/user-guide/docs/probes/pulsar.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "tomcat", DisplayName: "Apache Tomcat", Category: "web",
+		Testable: true,
+		Type:     "tomcat", DisplayName: "Apache Tomcat", Category: "web",
 		Summary:  "Sessions, requests, thread pools, JVM memory and GC of a Tomcat instance through Jolokia; one instance per server.",
 		DocsPath: "docs/user-guide/docs/probes/tomcat.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

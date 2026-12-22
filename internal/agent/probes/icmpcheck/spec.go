@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "icmp_check", DisplayName: "ICMP Check", Category: "network",
+		Testable: true,
+		Type:     "icmp_check", DisplayName: "ICMP Check", Category: "network",
 		Summary:  "Reachability, loss and round-trip time of hosts by ping.",
 		DocsPath: "docs/user-guide/docs/probes/icmp-check.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

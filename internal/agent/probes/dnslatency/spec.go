@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "dns_latency", DisplayName: "DNS Latency", Category: "network",
+		Testable: true,
+		Type:     "dns_latency", DisplayName: "DNS Latency", Category: "network",
 		Summary:  "Resolution success, time and answer count of names against one or more resolvers; one instance per name set.",
 		DocsPath: "docs/user-guide/docs/probes/dns-latency.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

@@ -5,7 +5,8 @@ import "senhub-agent.go/internal/agent/probes"
 func init() {
 	saslOn := []probes.Condition{{Key: "sasl_mechanism", Values: []string{"PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"}}}
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "kafka", DisplayName: "Apache Kafka", Category: "messaging",
+		Testable: true,
+		Type:     "kafka", DisplayName: "Apache Kafka", Category: "messaging",
 		Summary:  "Brokers, topic partitions, offsets, replicas and consumer-group lag of a Kafka cluster; one instance per cluster.",
 		DocsPath: "docs/user-guide/docs/probes/kafka.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

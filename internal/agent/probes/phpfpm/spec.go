@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "phpfpm", DisplayName: "PHP-FPM", Category: "web",
+		Testable: true,
+		Type:     "phpfpm", DisplayName: "PHP-FPM", Category: "web",
 		Summary:  "Worker processes, listen queue and slow requests of a PHP-FPM pool from its status page; one instance per pool.",
 		DocsPath: "docs/user-guide/docs/probes/php-fpm.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

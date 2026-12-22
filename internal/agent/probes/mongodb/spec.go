@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "mongodb", DisplayName: "MongoDB", Category: "database",
+		Testable: true,
+		Type:     "mongodb", DisplayName: "MongoDB", Category: "database",
 		Summary:  "Connections, operations, memory, locks, per-database storage and replica set state of a MongoDB server; one instance per server.",
 		DocsPath: "docs/user-guide/docs/probes/mongodb.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

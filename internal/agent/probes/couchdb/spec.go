@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "couchdb", DisplayName: "CouchDB", Category: "database",
+		Testable: true,
+		Type:     "couchdb", DisplayName: "CouchDB", Category: "database",
 		Summary:  "HTTP requests by method and status, database reads and writes, open databases and files of a CouchDB node; one instance per node.",
 		DocsPath: "docs/user-guide/docs/probes/couchdb.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

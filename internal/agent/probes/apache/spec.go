@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "apache", DisplayName: "Apache HTTP Server", Category: "web",
+		Testable: true,
+		Type:     "apache", DisplayName: "Apache HTTP Server", Category: "web",
 		Summary:  "Workers, connections, requests and traffic from the mod_status page; one instance per server.",
 		DocsPath: "docs/user-guide/docs/probes/apache.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

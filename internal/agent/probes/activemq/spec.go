@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "activemq", DisplayName: "Apache ActiveMQ", Category: "messaging",
+		Testable: true,
+		Type:     "activemq", DisplayName: "Apache ActiveMQ", Category: "messaging",
 		Summary:  "Producers, consumers, enqueued messages, memory and store usage of an ActiveMQ broker through Jolokia; one instance per broker.",
 		DocsPath: "docs/user-guide/docs/probes/activemq.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

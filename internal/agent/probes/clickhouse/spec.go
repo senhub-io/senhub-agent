@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "clickhouse", DisplayName: "ClickHouse", Category: "database",
+		Testable: true,
+		Type:     "clickhouse", DisplayName: "ClickHouse", Category: "database",
 		Summary:  "Active queries, connections, memory, parts, merges and query and insert counters of a ClickHouse server, read from its system tables over the HTTP interface; one instance per server.",
 		DocsPath: "docs/user-guide/docs/probes/clickhouse.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

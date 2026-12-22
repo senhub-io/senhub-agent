@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "docker", DisplayName: "Docker", Category: "containers",
+		Testable: true,
+		Type:     "docker", DisplayName: "Docker", Category: "containers",
 		Summary:  "Containers of the local Docker Engine: state, CPU, memory, network, restarts.",
 		DocsPath: "docs/user-guide/docs/probes/docker.md", MultiInstance: false, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

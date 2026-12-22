@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "ntp", DisplayName: "NTP", Category: "network",
+		Testable: true,
+		Type:     "ntp", DisplayName: "NTP", Category: "network",
 		Summary:  "Clock offset, round-trip delay and stratum measured against reference NTP servers; one instance per server set.",
 		DocsPath: "docs/user-guide/docs/probes/ntp.md", MultiInstance: true, DefaultInterval: 300,
 		Params: []probes.ParamSpec{

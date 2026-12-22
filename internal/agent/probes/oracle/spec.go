@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "oracle", DisplayName: "Oracle Database", Category: "database",
+		Testable: true,
+		Type:     "oracle", DisplayName: "Oracle Database", Category: "database",
 		Summary:  "Sessions, SGA and PGA memory, buffer cache, tablespaces, wait classes and deadlocks of an Oracle database; one instance per service.",
 		DocsPath: "docs/user-guide/docs/probes/oracle.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{

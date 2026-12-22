@@ -4,7 +4,8 @@ import "senhub-agent.go/internal/agent/probes"
 
 func init() {
 	probes.RegisterProbeSpec(probes.ProbeSpec{
-		Type: "rabbitmq", DisplayName: "RabbitMQ", Category: "messaging",
+		Testable: true,
+		Type:     "rabbitmq", DisplayName: "RabbitMQ", Category: "messaging",
 		Summary:  "Messages, queues, consumers, connections and node resources of a RabbitMQ broker through the Management API; one instance per broker.",
 		DocsPath: "docs/user-guide/docs/probes/rabbitmq.md", MultiInstance: true, DefaultInterval: 60,
 		Params: []probes.ParamSpec{
