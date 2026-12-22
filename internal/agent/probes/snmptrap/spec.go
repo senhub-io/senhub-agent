@@ -12,7 +12,7 @@ func init() {
 			{Key: "bind_address", Kind: probes.KindString, Default: "127.0.0.1:162", Group: "connection", Description: "UDP listen address; port 162 needs root or CAP_NET_BIND_SERVICE"},
 			{Key: "version", Kind: probes.KindString, Default: "v2c", Enum: []string{"v2c", "v3"}, Group: "connection", Description: "SNMP version of the traps accepted; v3 needs v3.users"},
 			{Key: "community", Kind: probes.KindString, Secret: true, Group: "auth", Description: "v2c community check; empty accepts any"},
-			{Key: "mib_paths", Kind: probes.KindStringList, Group: "metrics", Description: "Local MIB files or folders for OID names"},
+			{Key: "mib_paths", Kind: probes.KindStringList, HostFile: true, Group: "metrics", Description: "Local MIB files or folders for OID names"},
 			{Key: "v3", Kind: probes.KindBlock, Group: "auth", Description: "SNMPv3 users", Fields: []probes.ParamSpec{
 				{Key: "users", Kind: probes.KindBlockList, Required: true, Fields: []probes.ParamSpec{
 					{Key: "username", Kind: probes.KindString, Required: true, Description: "USM user name"},

@@ -9,7 +9,7 @@ func init() {
 		Summary:  "Disk health attributes through smartctl.",
 		DocsPath: "docs/user-guide/docs/probes/smart.md", MultiInstance: false, DefaultInterval: 300,
 		Params: []probes.ParamSpec{
-			{Key: "devices", Kind: probes.KindStringList, Group: "filter", Description: "Device paths to poll; empty means smartctl --scan", Example: "/dev/sda, /dev/nvme0"},
+			{Key: "devices", Kind: probes.KindStringList, HostFile: true, Group: "filter", Description: "Device paths to poll; empty means smartctl --scan", Example: "/dev/sda, /dev/nvme0"},
 			{Key: "exclude_devices", Kind: probes.KindStringList, Group: "filter", Description: "Device paths to skip from the scan, matched exactly"},
 			{Key: "smartctl_path", Kind: probes.KindString, Executable: true, Default: "smartctl", Group: "connection", Description: "Path of the smartctl binary when it is not on PATH"},
 			{Key: "use_sudo", Kind: probes.KindBool, Default: false, Group: "connection", Description: "Prefix every smartctl call with sudo (Unix)"},

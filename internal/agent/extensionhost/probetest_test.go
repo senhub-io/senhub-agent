@@ -49,15 +49,15 @@ func registerProbeTestFake() {
 			Testable:           true,
 			AmbientCredentials: spec.Ambient(false),
 			Params: []spec.ParamSpec{
-				{Key: "host", Destination: true},
-				{Key: "port"},
-				{Key: "password", Secret: true},
-				{Key: "timeout", TestOverridable: true},
-				{Key: "include", TestOverridable: true},
-				{Key: "ca_file"},
-				{Key: "insecure_skip_verify"},
-				{Key: "brokers"},
-				{Key: "uri"},
+				{Key: "host", Kind: spec.KindString, Destination: true},
+				{Key: "port", Kind: spec.KindInt},
+				{Key: "password", Kind: spec.KindString, Secret: true},
+				{Key: "timeout", Kind: spec.KindInt, TestOverridable: true},
+				{Key: "include", Kind: spec.KindString, TestOverridable: true},
+				{Key: "ca_file", Kind: spec.KindString},
+				{Key: "insecure_skip_verify", Kind: spec.KindBool},
+				{Key: "brokers", Kind: spec.KindStringList},
+				{Key: "uri", Kind: spec.KindString},
 			},
 		})
 	})
@@ -71,9 +71,9 @@ func registerProbeTestAmbientFake() {
 			Testable:           true,
 			AmbientCredentials: spec.Ambient(true),
 			Params: []spec.ParamSpec{
-				{Key: "host", Destination: true},
-				{Key: "password", Secret: true},
-				{Key: "uri"},
+				{Key: "host", Kind: spec.KindString, Destination: true},
+				{Key: "password", Kind: spec.KindString, Secret: true},
+				{Key: "uri", Kind: spec.KindString},
 			},
 		})
 	})
@@ -779,8 +779,8 @@ func TestProbeTestAdoptOverridableTargetRefused(t *testing.T) {
 			Testable:           true,
 			AmbientCredentials: spec.Ambient(false),
 			Params: []spec.ParamSpec{
-				{Key: "host", Destination: true, TestOverridable: true},
-				{Key: "password", Secret: true},
+				{Key: "host", Kind: spec.KindString, Destination: true, TestOverridable: true},
+				{Key: "password", Kind: spec.KindString, Secret: true},
 			},
 		})
 	})

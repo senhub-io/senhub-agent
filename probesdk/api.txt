@@ -576,6 +576,7 @@ alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field Fields []senhub-agent.go/internal/agent/probes/spec.ParamSpec `json:"fields,omitempty"`
   field FileOnly bool `json:"file_only,omitempty"`
   field Group string `json:"group,omitempty"`
+  field HostFile bool `json:"-"`
   field Key string `json:"key"`
   field Kind senhub-agent.go/internal/agent/probes/spec.ParamKind `json:"kind"`
   field Label string `json:"label,omitempty"`
@@ -590,6 +591,8 @@ alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field ShowWhen []senhub-agent.go/internal/agent/probes/spec.Condition `json:"show_when,omitempty"`
   field TestOverridable bool `json:"test_overridable,omitempty"`
   field Unit string `json:"unit,omitempty"`
+  method NamesHostFile() bool
+  method TestOverrideAllowed(value any, local any) bool
 alias Probe = senhub-agent.go/internal/agent/probes/spec.Probe
   field AmbientCredentials *bool `json:"ambient_credentials,omitempty"`
   field Category string `json:"category,omitempty"`
@@ -611,6 +614,7 @@ alias Probe = senhub-agent.go/internal/agent/probes/spec.Probe
   method ReadableKeysAt(path string) []string
   method RunsOn(goos string) bool
   method SecretPaths() []string
+  method TestParamsAllowed(params map[string]any) bool
   method UsesAmbientCredentials() bool
 func ProbeEntryV2(p senhub-agent.go/probesdk/spec.Probe, licensed bool) senhub-agent.go/probesdk/spec.CatalogProbeV2
 func Register(p senhub-agent.go/probesdk/spec.Probe)
@@ -702,6 +706,7 @@ type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
   field Fields []senhub-agent.go/internal/agent/probes/spec.ParamSpec `json:"fields,omitempty"`
   field FileOnly bool `json:"file_only,omitempty"`
   field Group string `json:"group,omitempty"`
+  field HostFile bool `json:"-"`
   field Key string `json:"key"`
   field Kind senhub-agent.go/internal/agent/probes/spec.ParamKind `json:"kind"`
   field Label string `json:"label,omitempty"`
@@ -716,6 +721,8 @@ type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
   field ShowWhen []senhub-agent.go/internal/agent/probes/spec.Condition `json:"show_when,omitempty"`
   field TestOverridable bool `json:"test_overridable,omitempty"`
   field Unit string `json:"unit,omitempty"`
+  method NamesHostFile() bool
+  method TestOverrideAllowed(value any, local any) bool
 type senhub-agent.go/internal/agent/probes/spec.Probe struct
   field AmbientCredentials *bool `json:"ambient_credentials,omitempty"`
   field Category string `json:"category,omitempty"`
@@ -737,6 +744,7 @@ type senhub-agent.go/internal/agent/probes/spec.Probe struct
   method ReadableKeysAt(path string) []string
   method RunsOn(goos string) bool
   method SecretPaths() []string
+  method TestParamsAllowed(params map[string]any) bool
   method UsesAmbientCredentials() bool
 type senhub-agent.go/internal/agent/probes/spec.ProblemKind string
   underlying string
