@@ -88,7 +88,7 @@ v2 carries the description the local console renders its forms from, so a fleet 
 
 - `probes` lists the probe types the overlay may manage, with the same rule as v1: `exec` only when `opamp.overlay.managed_probe_types` names it. `licensed` is the licence verdict for this agent, and `platforms` lists the systems a type runs on when it does not run everywhere.
 - `outputs` lists every output type the agent can run. Managed outputs are still not supported in this version.
-- `params` is an ordered list, sorted by `order`, lower first; a missing `order` counts as 0, and entries with equal values keep their declaration order, at every level of `fields`. Each entry keeps its own kind (`duration`, `block`, `map`, `block_list` are not merged), and carries, when it has them: `default`, `description`, `enum`, `group`, `example`, nested `fields`, `essential_when`, `label`, `min` and `max`, `pattern` (a full-match regular expression), `unit`, `show_when` (the field is shown, sent and required only while its conditions hold), `order`, and `destination`. `destination` marks a field that says where the agent connects: when it changes, a stored credential must be entered again, as the agent refuses to send a kept secret to a new target.
+- `params` is an ordered list, sorted by `order`, lower first; a missing `order` counts as 0, and entries with equal values keep their declaration order, at every level of `fields`. Each entry keeps its own kind (`duration`, `block`, `map`, `block_list` are not merged), and carries, when it has them: `default`, `description`, `enum`, `group`, `example`, nested `fields`, `essential_when`, `label`, `min` and `max`, `pattern` (a full-match regular expression), `unit`, `show_when` (the field is shown, sent and required only while its conditions hold), `order`, `destination`, `secret_values` and `readable_keys`. `secret_values` marks a map whose values are secrets. `readable_keys` lists the map keys that may stay clear. `destination` marks a field that says where the agent connects: when it changes, a stored credential must be entered again, as the agent refuses to send a kept secret to a new target.
 - `schema_version` changes only when a reader would misread the new shape.
 
 The agent checks the declared `min`, `max` and `pattern` itself when it validates a configuration. With every probe and output type of the agent, the v2 document is about 150 KB. A v2 document over 1 MiB, or one that cannot be built, is not sent; v1 still is. The console's `/catalog/probes` and `/catalog/outputs` answers carry the same `schema_version` and `group_labels`.
@@ -165,14 +165,14 @@ The agent announces `io.senhub.adopt/v2` beside `adopt/v1`. Under it, a server m
 
 The agent reports its local outputs in the effective configuration under `senhub.local_outputs`: `status`, `truncated` and `outputs`. Each output has `name`, its key in the `strategies.d` file, which is its type for a local output, plus `type`, `enabled`, `env_defined`, `hash`, masked `params`, `target_params`, `local_secret_params`, `file` and `file_probes`. The hash is its own fingerprint, separate from the probes'. `file_probes` is the number of outputs the file defines. The report is capped at 200 outputs.
 
-The overlay merges key by key. A list or a block is replaced whole. Empty parameters keep the local values.
+The overlay merges key by key. A list is replaced whole. The overlay merges keys one by one at the first level. It also replaces blocks, but keeps local secrets and headers that the revision leaves out. A revision cannot remove a header from the local file. Detach the output to do that. Empty parameters keep the local values.
 
 What an overlay may change is declared in each output's catalogue entry. Anything else is refused by default:
 
 - `adopt_overridable` parameters cover delivery tuning: cadence, timeouts, batch and buffer sizes, retries and compression. They may change while the output keeps a local secret.
-- `destination` parameters cover endpoints at any depth, headers, TLS and verification, protocol and tenant. They may change only when every local secret is replaced by a sealed one.
+- `destination` parameters cover endpoints at any depth, headers, TLS and verification, protocol and tenant. They may change only when every local secret is replaced by a sealed one. While a local secret is kept, a change to any parameter that is not `adopt_overridable`, including another header, is refused with `adopt_retarget_with_local_secret:<path>`. The path names the kept secret. A value identical to the local one is not a change.
 - `inbound` parameters cover the listener of the http output, the Zabbix passive listener and the admin key. These parameters, and those naming a file or directory on the host, stay under the control of the local file. An adoption may repeat the local value. A different value is refused at load (`param_file_only`), and the element is inert. While the adopting element is disabled, they are not checked because nothing listens. The local file is the reference again when the element is enabled.
-- A secret is accepted only when sealed (`secret_not_sealed` otherwise).
+- A secret is accepted only when sealed (`secret_not_sealed` otherwise). For a header, the refusal names the header, as in `secret_not_sealed:headers.Authorization`. The same rule applies to the headers of a signal.
 
 The agent runs one output per type. A second element of a type already configured, locally or in the overlay, is refused with `output_singleton`. An output element may carry the name of a probe. The two name spaces are separate.
 
@@ -182,7 +182,7 @@ A disabled element is exempt from `allowed_destinations`. An element without `en
 
 An adoption that the local files no longer allow at load is not applied. The agent logs `OpAMP managed output not applied: the local configuration does not allow it`. The output is listed in `inert_outputs` of `senhub.overlay.applied`. The existing `inert` list stays for probes.
 
-An adopting element identical to the one in the overlay in force never makes a later revision fail because its local file has changed since. If the file was removed, now holds another type, or points at another destination while it keeps a local secret, the element is inert. The local value is kept, and the rest of the revision applies. A new or changed element is still refused with `adopt_target_missing`, `adopt_type_mismatch` or `adopt_retarget_with_local_secret`.
+An adopting element identical to the one in the overlay in force never makes a later revision fail because its local file has changed since. If the file was removed, now holds another type, or points at another destination while it keeps a local secret, the element is inert. The local value is kept, and the rest of the revision applies. A new or changed element is still refused with `adopt_target_missing`, `adopt_type_mismatch` or `adopt_retarget_with_local_secret:<path>`. The path names the kept local secret.
 
 ## Detaching an adopted element (v2)
 
@@ -198,7 +198,7 @@ The agent checks these refusals when it applies the revision, even if the server
 
 - `detach_not_possible:<name>`: the configuration is monolithic, the element is written in `agent.yaml`, it is defined by environment variables, no local element has that name, or the element has another type.
 - `detach_shared_file:<file>`: the file defines several elements, such as several probes in `probes.d` or several outputs in `strategies.d`. A file set aside always holds exactly one element. Split it first, one element per file, as `agent config migrate` writes them.
-- `detach_incomplete:<param>`: an output with `enabled: true` or no `enabled` value does not carry every secret of its local file as a sealed fleet secret, `{"secret":"<name>"}`. This applies at detach and whenever the output is enabled or changed, with or without `detach`. Nothing changes on the host. An output detached with `enabled: false` may omit these secrets. Probes still need every secret at detach.
+- `detach_incomplete:<param>`: an output with `enabled: true` or no `enabled` value does not carry every secret of its local file as a sealed fleet secret, `{"secret":"<name>"}`. The refusal names the header, for example `detach_incomplete:headers.Authorization`. This applies at detach and whenever the output is enabled or changed, with or without `detach`. Nothing changes on the host. An output detached with `enabled: false` may omit these secrets. Probes still need every secret at detach.
 - `detach_not_writable:<dir>`: the agent cannot create and rename a file in `probes.d` or `strategies.d`, for example on a read-only mount or in a container image. On a host installed from the Debian or RPM package, the service may rename in `/etc/senhub-agent/probes.d`.
 - `param_file_only:<name>`: a detached output changes a listening or file-only parameter. See below.
 - `detach_already_set_aside:<name>`: a local file for that output runs again and an earlier `.detached` file of the same output still exists. Nothing is renamed. To keep the new file, delete the old `.detached` file and detach again. To go back to the old one, remove the new file and the managed element, then reattach. A reattach alone is refused with `reattach_name_taken` while the new file exists.
@@ -242,7 +242,7 @@ A managed probe often needs a password or a token. The server never sends it in 
 1. On first start with OpAMP enabled, the agent generates its own key pair: an X25519 key to open sealed values and an Ed25519 key to sign its rotations. The private keys never leave the host. Only the public keys and a proof of possession are sent to the server.
 2. The server seals each secret value for the agent's public key and ships it in the signed overlay. A sealed value opens only on this agent, for this tenant, in this revision, and only for the probe and parameter it was sealed for.
 3. The agent opens the value and stores it in its secret store under a name reserved for the fleet, `fleet.<name>`. A name has 1 to 64 characters: lowercase letters, digits, `.`, `_` and `-`, starting with a letter or a digit.
-4. The managed probe refers to the value as `${secret:fleet.<name>}`. This is the reference the agent resolves when it starts the probe, and the one you see in the applied overlay and in `config show`. The server writes it as `{"secret": "<name>"}` in the overlay; the agent turns it into the reference above. Only a parameter that the catalogue marks as a secret may carry a reference, and only a `fleet.` name is resolved: a managed probe can never read your own secrets, files or environment variables.
+4. The managed probe refers to the value as `${secret:fleet.<name>}`. This is the reference the agent resolves when it starts the probe, and the one you see in the applied overlay and in `config show`. The server writes it as `{"secret": "<name>"}` in the overlay; the agent turns it into the reference above. Only a parameter that the catalogue marks as a secret may carry a reference, and only a `fleet.` name is resolved: a managed probe can never read your own secrets, files or environment variables. A sealed reference is possible only for a first-level parameter of a probe. A sealed reference inside a block or a list of a managed probe is refused with `param_invalid:<path>`. This applies to a new or changed probe and to a probe test.
 
 The value never appears in clear in the agent logs, in `config show --redact`, or in the effective configuration reported to the server. A refused overlay leaves the secret store as it was.
 
@@ -257,6 +257,25 @@ If a secret cannot be opened, the whole overlay is refused as `secret_unsealable
 - the secret store refuses the write.
 
 A key rotation requested by the server for a key the agent does not hold is refused the same way, and the agent does not rotate. An overlay that carries neither sealed values nor a rotation request still applies, so a reinstalled agent stays manageable while its new key waits for approval.
+
+### Sealed headers of an output
+
+Each header of an output travels on its own. In a map the catalogue marks `secret_values`, only the names listed in `readable_keys` may stay clear. The comparison ignores case. Today the list contains `X-Scope-OrgID`.
+
+```json
+{
+  "headers": {
+    "Authorization": {"secret": "<name>"},
+    "X-Scope-OrgID": "tenant-a"
+  }
+}
+```
+
+Every other header has its own sealed reference. A clear value is refused with `secret_not_sealed:headers.<Name>`. The same rule applies to signal headers under `signals.<signal>.headers`. One reference for the whole map is refused with `param_invalid:headers`.
+
+The value is sealed for the full path of the header, for example `signals.metrics.headers.Authorization`. The name is written as in the revision. Two names that differ only by case, an empty value, or a value with a control character are refused with `param_invalid:<path>`. Nothing changes on the host. Masking in the report uses the same list.
+
+If an output that carries sealed values cannot start with them, the revision is put back. It is refused with `start_failed:<output>`.
 
 ## Key rotation
 
@@ -490,10 +509,10 @@ The key pair, with the previous key while a rotation waits for the server, is ke
 | `output_singleton` | A second output of a type already configured, locally or in the overlay, is refused (v2). |
 | `param_file_only` | An adopting or managed output sets a parameter only the local file may change: it is inert (v2). `param_file_only:<output>` refuses the revision for a detached output. See [Listening parameters of a detached output](#listening-parameters-of-a-detached-output). |
 | `detach_already_set_aside:<output>` | A local file for that output runs again and an earlier `.detached` file still exists. See [Detaching an adopted element (v2)](#detaching-an-adopted-element-v2). |
-| `secret_not_sealed` | The core refuses an unsealed secret at load; the element is then inert (v2). |
-| `adopt_retarget_with_local_secret:<output>` | The output adoption changes a destination while the local output keeps a secret the overlay does not replace (v2). |
+| `secret_not_sealed` | The core refuses an unsealed secret at load; the element is then inert (v2). `secret_not_sealed:<path>` refuses the revision for a header sent in clear. |
+| `adopt_retarget_with_local_secret:<path>` | The output adoption changes a parameter that is not `adopt_overridable` while the local output keeps a secret the overlay does not replace. The path names the kept secret (v2). |
 | `name_conflict` | A managed probe has the name of a local probe (v2). |
-| `param_invalid` | A managed probe or output has a type absent from the catalogue, an unknown parameter or a parameter of the wrong type (v2). |
+| `param_invalid` | A managed probe or output has a type absent from the catalogue, an unknown parameter or a parameter of the wrong type (v2). It also refuses one reference for a whole header map, duplicate header names that differ only by case, an empty header value, a control character, or a sealed reference inside a probe block or list. The code carries the path, as in `param_invalid:headers` or `param_invalid:<path>` (v2). |
 | `type_not_licensed` | A managed probe has a type the licence does not cover (v2). |
 | `destination_not_allowed` | A managed output sends to a host outside the signed `allowed_destinations` (v2). |
 | `package_invalid` | The `package` block is malformed (v2). |
