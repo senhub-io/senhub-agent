@@ -317,6 +317,9 @@ alias OutputHealth = senhub-agent.go/internal/agent/services/extension.OutputHea
   field Queue *senhub-agent.go/internal/agent/services/extension.OutputQueue
   field Singleton bool
   field Type string
+alias OutputQueue = senhub-agent.go/internal/agent/services/extension.OutputQueue
+  field Items int
+  field Oldest time.Time
 alias OverlayOutput = senhub-agent.go/internal/agent/services/extension.OverlayOutput
   field File string
   field Name string

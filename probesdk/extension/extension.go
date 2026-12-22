@@ -31,6 +31,7 @@ type (
 	Health       = iextension.Health
 	ProbeHealth  = iextension.ProbeHealth
 	OutputHealth = iextension.OutputHealth
+	OutputQueue  = iextension.OutputQueue
 	ConfigFile   = iextension.ConfigFile
 	CheckLine    = iextension.CheckLine
 	DoctorInput  = iextension.DoctorInput
