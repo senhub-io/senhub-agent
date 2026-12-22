@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-var debugWindowGuardRawKey = regexp.MustCompile(`^(line|message|msg|body|payload|output|stdout|stderr|xml|data|response|response_body|raw|content|command)$`)
+var debugWindowGuardRawKey = regexp.MustCompile(`^(line|message|msg|body|payload|output|stdout|stderr|xml|data|response|response_body|raw|content|record|text|entry|command)$`)
 
 var debugWindowGuardAllowed = map[string]string{
 	"agent/probes/subcollect": "message is a caller-supplied literal",
@@ -121,6 +121,13 @@ func TestDebugWindowExcludesEveryModuleLoggingRawContentAtDebug(t *testing.T) {
 					directory.firstRawSite.location,
 				)
 			}
+		}
+		if len(directory.modules) == 0 {
+			t.Errorf(
+				"%s: raw content is logged at debug level at %s, but the module name could not be resolved; the debug window guard cannot tell whether it is excluded",
+				slashDir,
+				directory.firstRawSite.location,
+			)
 		}
 	}
 }
