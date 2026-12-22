@@ -220,6 +220,11 @@ var DiscriminantTagsRegistry = map[string][]string{
 		"machine",         // sampled active sessions per client machine
 		"query",           // collector self-measurement per query
 	},
+	"oracle_adr": {
+		"log.file.path", "oracle.adr.source", "oracle.adr.home", "oracle.adr.severity",
+		"oracle.error.code", "oracle.service.name", "client.address", "oracle.client.program",
+		"oracle.listener.result", "oracle.audit.dest", "oracle.audit.anomaly",
+	},
 	"vsphere_ha": {
 		"metric_type",     // category filtering
 		"cluster",         // per-vSAN-cluster health / objects / resync
@@ -238,6 +243,7 @@ var DiscriminantTagsRegistry = map[string][]string{
 	"linux_logs":       {},
 	"kubernetes_logs":  {},
 	"windows_eventlog": {},
+	"errpt":            {"errpt_class", "errpt_type"},
 	"snmp_trap":        {},
 
 	// Active checks (Pro): one URL per instance, split by url like their
@@ -633,6 +639,11 @@ type CachedMetric struct {
 	ProbeName  string
 	MetricName string
 	Tags       map[string]string
+
+	// PRTGChannel is the exact name a probe pins with the private
+	// prtg_channel_exact tag; prtg_metric_id stays a push-only override.
+	PRTGChannel string
+
 	// Histogram is the native distribution payload for OTLP-ingested
 	// explicit-bucket histograms. Nil for every scalar metric.
 	Histogram *datapoint.HistogramValue
@@ -896,8 +907,15 @@ func (c *MetricCache) AddDataPointsWithTransformer(dataPoints []datapoint.DataPo
 	for _, dp := range dataPoints {
 		// Convert tags from []tags.Tag to map[string]string
 		tags := make(map[string]string)
+		var prtgChannel string
 		for _, tag := range dp.Tags {
 			if tag.Private {
+				// prtg_metric_id is deliberately ignored here: the pull
+				// endpoint has always rendered transformer names, and
+				// PRTG keys channel history by name.
+				if tag.Key == "prtg_channel_exact" {
+					prtgChannel = tag.Value
+				}
 				continue
 			}
 			tags[tag.Key] = tag.Value
@@ -959,13 +977,14 @@ func (c *MetricCache) AddDataPointsWithTransformer(dataPoints []datapoint.DataPo
 
 		// Store the metric (value already corrected by data_store.go)
 		cachedMetric := CachedMetric{
-			Value:      dp.Value,
-			Timestamp:  now, // Use consistent timestamp for write batch
-			Unit:       unit,
-			ProbeName:  probeName,
-			MetricName: dp.Name,
-			Tags:       tags,
-			Histogram:  dp.Histogram,
+			Value:       dp.Value,
+			Timestamp:   now, // Use consistent timestamp for write batch
+			Unit:        unit,
+			ProbeName:   probeName,
+			MetricName:  dp.Name,
+			Tags:        tags,
+			Histogram:   dp.Histogram,
+			PRTGChannel: prtgChannel,
 		}
 
 		// TSDB approach: Store/replace metric by unique key (deduplication at write-time)

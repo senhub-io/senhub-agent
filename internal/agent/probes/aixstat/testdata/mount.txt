@@ -1,0 +1,14 @@
+  node       mounted        mounted over    vfs       date        options      
+-------- ---------------  ---------------  ------ ------------ --------------- 
+         /dev/hd4         /                jfs2   Dec 01 08:14 rw,log=/dev/hd8 
+         /dev/hd2         /usr             jfs2   Dec 01 08:14 rw,log=/dev/hd8 
+         /dev/hd9var      /var             jfs2   Dec 01 08:14 rw,log=/dev/hd8 
+         /dev/hd3         /tmp             jfs2   Dec 01 08:14 rw,log=/dev/hd8 
+         /dev/hd1         /home            jfs2   Dec 01 08:15 rw,log=/dev/hd8 
+         /dev/hd11admin   /admin           jfs2   Dec 01 08:15 rw,log=/dev/hd8 
+         /proc            /proc            procfs Dec 01 08:15 rw              
+         /dev/hd10opt     /opt             jfs2   Dec 01 08:15 rw,log=/dev/hd8 
+         /dev/livedump    /var/adm/ras/livedump jfs2   Dec 01 08:15 rw,log=/dev/hd8
+         /aha             /aha             ahafs  Dec 01 08:16 rw              
+         /dev/fslv00      /u01             jfs2   Dec 01 08:16 rw,log=INLINE   
+nfs-srv  /export/backup   /backup          nfs3   Dec 01 08:20 bg,hard,intr,vers=3

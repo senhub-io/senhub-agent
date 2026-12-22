@@ -201,8 +201,10 @@ func (f *FormatConverter) transformToPRTGChannelWithFilter(key string, metric Ca
 	// Transform metric name using transformer
 	channelName, unit, valueLookup := f.transformMetricNameForPRTGWithLookup(key, metric)
 
-	// Post-process channel name: remove discriminant tags if ShowTags=false
-	if !filter.ShowTags {
+	if metric.PRTGChannel != "" {
+		channelName = metric.PRTGChannel
+	} else if !filter.ShowTags {
+		// Post-process channel name: remove discriminant tags if ShowTags=false
 		probeType := metric.Tags["probe_type"]
 		if probeType == "" {
 			probeType = metric.ProbeName

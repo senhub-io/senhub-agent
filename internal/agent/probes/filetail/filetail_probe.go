@@ -90,6 +90,9 @@ type FileTailProbe struct {
 	// fileEmitted counts, per followed file, the records published from it.
 	// The probe-wide total hides a silent file behind a busy one.
 	fileEmitted sync.Map // path -> *atomic.Uint64
+
+	// truncated counts the records cut at max_bytes_per_line
+	truncated atomic.Uint64
 }
 
 // NewFileTailProbe constructs the probe. Validation of paths and the
@@ -173,6 +176,7 @@ func (p *FileTailProbe) Collect() ([]data_store.DataPoint, error) {
 	now := time.Now()
 	points := []data_store.DataPoint{
 		{Name: "senhub.filetail.records_emitted", Value: float64(p.emitted.Load()), Timestamp: now},
+		{Name: "senhub.filetail.records_truncated", Value: float64(p.truncated.Load()), Timestamp: now},
 	}
 	points = append(points, p.tailPositionPoints(now)...)
 	return p.BaseProbe.EnrichDataPointsWithProbeName(points, p.GetName()), p.unreadableError()
@@ -1124,7 +1128,7 @@ func (p *FileTailProbe) consume(file string, ts *tailState, startOffset int64, f
 	}()
 
 	feed := func(text string, readTime time.Time) int {
-		records := asm.Append(strings.TrimSuffix(text, "\r"))
+		records := asm.AppendRecords(strings.TrimSuffix(text, "\r"))
 		for _, logical := range records {
 			p.publish(p.config.Parser, logical, readTime, probeName, file)
 		}
@@ -1205,7 +1209,7 @@ read:
 			// periodic flush then paired with the new file's fingerprint,
 			// and a restart in between resumed the new file at the old
 			// offset, skipping or replaying its lines (#999).
-			for _, logical := range asm.Flush() {
+			for _, logical := range asm.FlushRecords() {
 				p.publish(p.config.Parser, logical, time.Now(), probeName, file)
 			}
 			lastOffset = 0
@@ -1226,7 +1230,7 @@ read:
 			continue
 		case <-idleC:
 			idleC = nil
-			for _, logical := range asm.Flush() {
+			for _, logical := range asm.FlushRecords() {
 				p.publish(p.config.Parser, logical, time.Now(), probeName, file)
 			}
 			ts.committed.Store(lastOffset)
@@ -1257,7 +1261,7 @@ read:
 			// the pre-truncation hash; a later fingerprint poll sees a changed
 			// file and restarts from 0, re-emitting lines already read. Record
 			// the restart state now so the poll compares against this restart.
-			for _, logical := range asm.Flush() {
+			for _, logical := range asm.FlushRecords() {
 				p.publish(p.config.Parser, logical, time.Now(), probeName, file)
 			}
 			lastOffset = 0
@@ -1301,7 +1305,7 @@ read:
 	if ts.superseded.Load() {
 		return
 	}
-	if held := asm.Flush(); len(held) > 0 {
+	if held := asm.FlushRecords(); len(held) > 0 {
 		for _, logical := range held {
 			p.publish(p.config.Parser, logical, time.Now(), probeName, file)
 		}
@@ -1396,15 +1400,25 @@ func (p *FileTailProbe) stopVanishedTail(file string, ts *tailState) {
 	p.info().Str("file", file).Msg("followed file was deleted; no longer followed")
 }
 
-func (p *FileTailProbe) publish(pc ParserConfig, line string, readTime time.Time, probeName, file string) {
-	rec, ok := logparse.ParseLine(pc, line, readTime, probeName, ProbeType)
+func (p *FileTailProbe) publish(pc ParserConfig, r logparse.Record, readTime time.Time, probeName, file string) {
+	if r.Truncated {
+		p.truncated.Add(1)
+	}
+	rec, ok := logparse.ParseLine(pc, r.Text, readTime, probeName, ProbeType)
 	if !ok {
-		p.debug().Str("file", file).Str("line", logparse.Truncate(line, 200)).
+		p.debug().Str("file", file).Str("line", logparse.Truncate(r.Text, 200)).
 			Msg("line did not parse as declared json; skipping")
 		return
 	}
 	if file != "" {
 		rec.Attributes["log.file.path"] = file
+	}
+	if r.Truncated {
+		rec.Attributes["senhub.log.truncated"] = "true"
+		if rec.TypedAttributes == nil {
+			rec.TypedAttributes = make(map[string]any)
+		}
+		rec.TypedAttributes["senhub.log.truncated"] = true
 	}
 	rec.TargetStrategies = p.LogTargets()
 	agentstate.PublishLog(rec)

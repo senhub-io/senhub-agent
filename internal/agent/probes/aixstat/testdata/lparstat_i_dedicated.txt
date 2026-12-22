@@ -1,0 +1,18 @@
+Node Name                                  : lpar-test-02
+Partition Name                             : lpar-test-02
+Partition Number                           : 3
+Type                                       : Dedicated-SMT-8
+Mode                                       : Capped
+Entitled Capacity                          : 4.00
+Partition Group-ID                         : 32771
+Shared Pool ID                             : -
+Online Virtual CPUs                        : 4
+Maximum Virtual CPUs                       : 4
+Minimum Virtual CPUs                       : 1
+Online Memory                              : 65536 MB
+Maximum Memory                             : 65536 MB
+Minimum Memory                             : 8192 MB
+Variable Capacity Weight                   : -
+Minimum Capacity                           : 1.00
+Maximum Capacity                           : 4.00
+Capacity Increment                         : 1.00

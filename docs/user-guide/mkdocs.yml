@@ -92,6 +92,7 @@ nav:
       - Installation: installation.md
       - Downloading and verifying releases: releases.md
       - Container: container.md
+      - AIX support (experimental): aix.md
       - Deploying at scale:
           - Overview: deploying/index.md
           - Ansible: ansible.md
@@ -129,6 +130,7 @@ nav:
       - Logical disk: probes/logicaldisk.md
       - Linux logs: probes/linux-logs.md
       - Windows Event Log: probes/windows-eventlog.md
+      - AIX error log: probes/errpt.md
       - File tail: probes/filetail.md
       - Process Monitor: probes/process.md
       - Systemd Units: probes/systemd.md
@@ -156,6 +158,7 @@ nav:
       - IBM i / AS400: probes/ibmi.md
       - SQL Server AlwaysOn: probes/mssql_ha.md
       - Oracle Database (Enterprise): probes/oracle_enterprise.md
+      - Oracle ADR diagnostic files: probes/oracle_adr.md
       - Hyper-V HA: probes/hyperv_ha.md
       - VMware vSphere HA: probes/vsphere_ha.md
       - Azure AD Connect Health: probes/ad_hybrid.md

@@ -1251,13 +1251,14 @@ As with `linux_logs`: no `definitions/windows_eventlog.yaml`, no DataPoint. It n
 - [OTel Logs Data Model §4.2](https://opentelemetry.io/docs/specs/otel/logs/data-model/) (SeverityNumber + SeverityText)
 - [OTel `log.file.*` attributes](https://opentelemetry.io/docs/specs/semconv/attributes-registry/log/) (`log.file.path`)
 
-**Strategy:** generic and cross-platform, the flat-file counterpart of `linux_logs`/`windows_eventlog`. **A producer on the logs signal, plus three self-metrics (§4.17.5).** Mapping in `internal/agent/probes/logparse/parser.go::ParseLine` (shared by every line conduit; `log.file.path` is added by filetail). Flow: `github.com/nxadm/tail (rotation/reopen) → assemblage multiline → parser (regex/json/logfmt/raw) → LogRecord → agentstate.LogChannel → OTLP logs`.
+**Strategy:** generic and cross-platform, the flat-file counterpart of `linux_logs`/`windows_eventlog`. **A producer on the logs signal, plus self-metrics (§4.17.5).** Mapping in `internal/agent/probes/logparse/parser.go::ParseLine` (shared by every line conduit; `log.file.path` is added by filetail). Flow: `github.com/nxadm/tail (rotation/reopen) → assemblage multiline → parser (regex/json/logfmt/raw) → LogRecord → agentstate.LogChannel → OTLP logs`.
 
 #### 4.17.1 Attributes produced
 
 | Attribute | Source | Notes |
 |---|---|---|
 | `log.file.path` | path of the tailed file | canonical OTel `log.file.*` attribute |
+| `senhub.log.truncated` | filetail | `true` on a record cut at `max_bytes_per_line`; absent on a whole record. OTel defines no attribute for a cut log body, hence the `senhub.` namespace |
 | `<parsed field>` | regex named group / JSON key / logfmt key | every extracted field becomes an attribute |
 | `senhub.probe.name` / `senhub.probe.type` | framework | `senhub.probe.type = "filetail"` |
 
@@ -1282,6 +1283,7 @@ The tailed lines ride the logs signal only (requires `storage[otlp].signals.logs
 | Metric | Type | Unit | Attributes | Notes |
 |---|---|---|---|---|
 | `senhub.filetail.records_emitted` | counter | `{record}` | — | cumulative records published to the log rail (Prometheus `senhub_filetail_records_emitted_total`) |
+| `senhub.filetail.records_truncated` | counter | `{record}` | — | cumulative records cut at `max_bytes_per_line` (Prometheus `senhub_filetail_records_truncated_total`), counted even when the cut text then fails to parse |
 | `senhub.filetail.file_records_emitted` | counter | `{record}` | `log.file.path` | records published from that file since the probe started; a file whose size grows while this stays flat sends nothing |
 | `senhub.filetail.read_offset` | gauge | `By` | `log.file.path` | byte offset the tail has read up to (Prometheus `senhub_filetail_read_offset_bytes`) |
 | `senhub.filetail.file_size` | gauge | `By` | `log.file.path` | file size from `os.Stat` at collection time; omitted when the stat fails (Prometheus `senhub_filetail_file_size_bytes`) |
@@ -2171,6 +2173,83 @@ keeps the name the probe has always used for the count.
 
 The machine-wide values the probe also reports are in 4.44.
 
+### 4.46 Probe `oracle_adr` (Oracle ADR diagnostic files)
+
+The `oracle_adr` probe reads database, ASM and listener diagnostic logs on the database host and can read the audit directory. Alert and ASM records become OTLP log records with FATAL, ERROR, WARN or INFO severity derived from the ADR level, with selected incident and ORA errors raised to ERROR. Failed listener connections and TNS errors are emitted as ERROR records, successful listener connections are counted instead of logged individually, and privileged audit sessions use `oracle.audit.session` with WARN severity for a nonzero status. Counters are cumulative since the agent started, and every metric datapoint also has `metric_type=oracle_adr`.
+
+| Metric | Type / unit | Attributes | Notes |
+|---|---|---|---|
+| `senhub.oracle.adr.records` | Counter / `{record}` | `oracle.adr.source`, `oracle.adr.home`, `oracle.adr.severity` | OTLP log records emitted; source is `alert`, `asm`, `listener` or `audit` |
+| `senhub.oracle.adr.errors` | Counter / `{error}` | `oracle.adr.source`, `oracle.adr.home`, `oracle.error.code` | ORA or TNS code; at most 200 distinct codes, then `other` |
+| `senhub.oracle.listener.connections` | Counter / `{connection}` | `oracle.adr.home`, `oracle.service.name`, `client.address`, `oracle.client.program`, `oracle.listener.result` | Result is `success` or `failure`; combinations beyond `listener_max_clients` per home use `other` |
+| `senhub.oracle.adr.read` | Counter / `By` | `log.file.path` | Bytes read from the followed file |
+| `senhub.oracle.adr.rotations` | Counter / `{rotation}` | `log.file.path` | Rotations detected for the followed file |
+| `senhub.oracle.adr.truncations` | Counter / `{truncation}` | `log.file.path` | Truncations detected for the followed file |
+| `senhub.oracle.adr.decode_errors` | Counter / `{error}` | `log.file.path` | Record decoding errors for the followed file |
+| `senhub.oracle.adr.files` | Gauge / `{file}` | `oracle.adr.source` | Current number of followed alert, ASM or listener files |
+| `senhub.oracle.audit.files` | Gauge / `{file}` | `oracle.audit.dest` | Current number of files found in the audit directory |
+| `senhub.oracle.audit.size` | Gauge / `By` | `oracle.audit.dest` | Current total size of files found in the audit directory |
+| `senhub.oracle.audit.oldest.age` | Gauge / `s` | `oracle.audit.dest` | Age of the oldest file found in the audit directory |
+| `senhub.oracle.audit.anomalies` | Counter / `{anomaly}` | `oracle.audit.dest`, `oracle.audit.anomaly` | Audit files or records not readable as declared (length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error, rewritten) |
+| `senhub.oracle.audit.files_not_exported` | Counter / `{file}` | `oracle.audit.dest` | Audit files whose parsing stopped at a structure break |
+
+| Attribute | Type | Source | Notes |
+|---|---|---|---|
+| `oracle.adr.source` | string | Probe | `alert`, `asm`, `listener` or `audit` |
+| `oracle.adr.home` | string | Probe | ADR home associated with the record, for example `diag/rdbms/orcl/ORCL` |
+| `log.file.path` | string | File reader | Full path of the file containing the record |
+| `log.file.name` | string | File reader | Base name of the file containing the record |
+| `oracle.adr.org_id` | string | ADR XML record | ADR organization identifier |
+| `oracle.adr.comp_id` | string | ADR XML record | ADR component identifier |
+| `oracle.adr.msg_id` | string | ADR XML record | ADR message identifier |
+| `oracle.adr.msg_type` | string | ADR XML record | ADR message type, including `INCIDENT_ERROR` when present |
+| `oracle.adr.msg_group` | string | ADR XML record | ADR message group |
+| `oracle.adr.level` | int | ADR XML record | Numeric ADR severity level |
+| `host.name` | string | ADR XML record | Copied from ADR `host_id` |
+| `process.pid` | int | ADR XML record | Process identifier written by Oracle |
+| `oracle.pdb.name` | string | ADR XML record | Copied from ADR `con_name` |
+| `oracle.con_id` | int | ADR XML record | Container identifier |
+| `oracle.con_uid` | string | ADR XML record | Container unique identifier |
+| `oracle.incident.problem_key` | string | ADR XML record | Incident problem key |
+| `oracle.error.codes` | string | Probe | Comma-separated ORA or TNS codes extracted from the record |
+| `oracle.error.code` | string | Probe | First extracted code, for example `ORA-00600` |
+| `oracle.trace.file` | string | ADR XML record | Trace file associated with the record |
+| `oracle.incident.id` | int | ADR XML record | Incident identifier |
+| `oracle.content_omitted` | string | Alert, ASM or listener record | Set to `"true"` when lines outside the allowed diagnostic forms were dropped from the body |
+| `EventName` | string | Probe | `oracle.adr.incident` for INCIDENT_ERROR records |
+| `oracle.listener.command` | string | Listener record | Listener command associated with the connection or request |
+| `oracle.service.name` | string | Listener record | Service named by the listener record |
+| `client.address` | string | Listener record | Client address |
+| `oracle.client.program` | string | Listener record | Client program |
+| `oracle.client.host` | string | Listener record | Client host |
+| `oracle.client.user` | string | Listener record | Client user |
+| `oracle.listener.rc` | int | Listener record | Listener return code |
+| `oracle.audit.action` | string | Audit record | Audited action |
+| `oracle.audit.sql_text_omitted` | string | Audit record | Set to `"true"` when `audit_sql_text` is set but the statement holds a credential keyword, and only the verb is exported |
+| `oracle.audit.db_user` | string | Audit record | Database user |
+| `oracle.audit.privilege` | string | Audit record | Privilege used by the session |
+| `oracle.audit.os_user` | string | Audit record | Operating-system user |
+| `oracle.audit.terminal` | string | Audit record | Terminal associated with the session |
+| `oracle.audit.userhost` | string | Audit record | User host associated with the session |
+| `oracle.audit.status` | int | Audit record | Audit return status; nonzero produces WARN severity |
+| `oracle.audit.anomaly` | string | Audit anomaly record | length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error or rewritten; event name `oracle.audit.anomaly` |
+| `oracle.audit.dbid` | string | Audit record | Database identifier written in the audit record |
+| `oracle.audit.session_id` | string | Audit record | Session identifier written in the audit record |
+
+Alert, ASM and listener record bodies contain only lines that strictly match a known diagnostic form at column 0. The permitted forms are `ORA-` and `TNS-` messages, which are dropped when they contain a credential keyword, `Errors in file <trace>.trc`, `Incident details in: <dir>`, ADR timestamp lines, and fixed informational lines. The fixed informational lines are `Thread N advanced to log sequence`, `Current log#`, `cannot allocate new log`, `Checkpoint not complete`, log switch checkpoint lines, `Starting ORACLE instance (normal)`, `Shutting down instance (immediate)`, `Instance shutdown complete`, `Archived Log entry ...` and `Deleted Oracle managed file`. Every other line, including SQL statements, is dropped. No SQL statement text is ever published in alert, ASM or listener bodies. When lines are dropped, the body ends with `[n lines omitted]` and the record carries `oracle.content_omitted=true`. ORA codes, the incident id and the trace file are extracted from the kept lines. Listener connection fields, namely service, client address, program, user and return code, are still extracted from the connection line as attributes.
+
+Credential keywords are case insensitive substrings of the raw text: `IDENTIFIED`, `PASSWORD`, `PWD`, `SECRET`, `KEYSTORE`, `WALLET`, `REPLACE`, `USING`, `BY VALUES` and `CREDENTIAL`. No masking is done anywhere. Text that holds one is omitted.
+
+By default, audit records export only the statement verb of the action, such as `CONNECT` or `ALTER USER`. With `audit_sql_text: true`, the full statement text is exported only when it holds no credential keyword. Otherwise, only the verb is exported and `oracle.audit.sql_text_omitted=true` is set. Identity fields, namely database user, OS user, host, terminal, privilege and status, are exported as written when the record parsed cleanly, the value holds no line break and it fits in 256 bytes. Otherwise, a value with a credential keyword is omitted and other values are cut at the first line break and to 256 bytes.
+
+Audit files are re-parsed from their first byte each time they change. Identity is kept per file by name, inode, size, mtime and the number of records already published. Only complete records not yet published are sent, and a record still being written waits for the next scan. Each scan re-parses at most `audit_max_files` changed files and 32 MiB in round robin, so one large or busy file does not delay the others. A file larger than `audit_max_file_size`, which defaults to 8 MiB and accepts 64 KiB to 64 MiB, is not read and is reported as `oversized` again whenever it grows. Files not changed, by inode change time, for 24 hours are no longer tracked.
+
+Audit anomalies use the event `oracle.audit.anomaly` and the counter `senhub.oracle.audit.anomalies`. Their values are `length_mismatch`, `oversized`, `future_mtime`, `read_error`, `duplicate_field`, `xml_error` and `rewritten`. A `length_mismatch` covers a declared length beyond the file or the limit, a missing closing quote, or a last record still cut once the file is settled. Parsing of that file stops there and records before it are sent. A `rewritten` anomaly means the file now holds fewer complete records than were already sent, and nothing is sent again. A `future_mtime` anomaly reports a modification time more than 5 minutes ahead of the agent clock, and that time is never used for ordering. A `read_error` is retried on the next scan. For a `duplicate_field`, the first value is kept.
+
+A skipped alert or listener record, because it is too large for `max_read_bytes` or is not decodable, is published as a fixed message giving only its size, file and offset. Its content is never published, and a skip in progress survives a restart and a rotation.
+
+The log-record timestamp is the time written by Oracle. The observed timestamp is the time at which the probe read the record.
+
 ## 6. Process for adding a convention
 
 1. Read the §1 sources for the domain in question
@@ -2181,6 +2260,77 @@ The machine-wide values the probe also reports are in 4.44.
    - alignment with an existing pattern (windows_exporter, node_exporter…) where relevant
 4. Review with the team before publishing
 5. Update the YAML of the probe concerned
+
+### 4.46 AIX host collection and the `errpt` probe
+
+**Primary sources:** IBM AIX command references for `lparstat`, `vmstat`, `svmon`, `lsps`, `mount`, `iostat`, `ps` and `errpt`; [OTel system metrics](https://opentelemetry.io/docs/specs/semconv/system/system-metrics/) for the names reused as is.
+
+**Strategy:** on AIX the `cpu`, `memory`, `logicaldisk`, `process` and `network` probes emit the **same internal names and the same OTel mapping** as on Linux; only the source changes. The commands are parsed by `internal/agent/probes/aixstat` (no cgo: libperfstat cannot be linked without a C toolchain on AIX, and cross-compiling with cgo is not possible). Values AIX does not expose are left out rather than sent as zero: per-core usage, disk operation counts and busy time, interface bytes, open file counts, `memory_buffers`.
+
+#### 4.46.1 Mapping of the AIX sources
+
+| Internal name | Source | Note |
+|---|---|---|
+| `cpu_user`, `cpu_system`, `cpu_iowait`, `cpu_idle` | `lparstat 1 1` (`%user`, `%sys`, `%wait`, `%idle`) | a one-second sample per collection |
+| `cpu_usage_total` | `%user + %sys` | |
+| `cpu_count` | `lcpu=` of `lparstat` | logical processors |
+| `cpu_interrupts`, `cpu_context_switches` | `vmstat -s` (`device interrupts`, `cpu context switches`) | per-second rates from the cumulative counters |
+| `memory_total`, `memory_free` | `svmon -G -O unit=KB` (`size`, `free`) | fallback `vmstat -v` (`memory pages`, `free pages`, 4 KB frames) |
+| `memory_cached` | `pers + clnt` in use (fallback `file pages`) | `system.memory.state=cached` |
+| `memory_used` | `size - free - cached` (the computational pages) | excludes the file cache, as on Linux |
+| `swap_*` | `pg space` row of `svmon -G` (fallback `lsps -s`) | `system.paging.*` |
+| `memory_page_faults` | `vmstat -s` `total address trans. faults` | rate |
+| `diskio_read_bytes`, `diskio_write_bytes` | `iostat -d` `Kb_read`, `Kb_wrtn` × 1024 | since boot; `system.device` = `hdiskN` |
+| mount list | `mount` | `statfs` per mount as on Linux; `namefs`, `ahafs`, `cdrfs`, `udfs`, `nfs3`, `stnfs`, `procfs` excluded |
+| process snapshot | `ps -e -o pid,user,pcpu,rssize,vsz,thcount,etime,comm` | `process.creation.time` from `pr_start` of `/proc/<pid>/psinfo` when it agrees with `etime` within 2 minutes, else `now - etime` |
+
+#### 4.46.2 `senhub.aix.lpar.*` extensions (cpu probe)
+
+**Rationale:** OTel has no convention for a logical partition. On a shared-processor (micro-)partition, `system.cpu.utilization` is relative to what the partition received, which can be far below or above its entitlement; the physical consumption and the entitlement are needed to read it. All are gauges, AIX only.
+
+| Senhub metric | Unit | Internal name | Source |
+|---|---|---|---|
+| `senhub.aix.lpar.cpu.physical` | `{cpu}` | `cpu_lpar_physc` | `physc` |
+| `senhub.aix.lpar.cpu.entitlement` | `{cpu}` | `cpu_lpar_entitlement` | `ent=` (shared partitions) |
+| `senhub.aix.lpar.cpu.entitlement.utilization` | `1` | `cpu_lpar_entc` | `%entc` ÷ 100; above 1 when an uncapped partition borrows |
+| `senhub.aix.lpar.cpu.logical.utilization` | `1` | `cpu_lpar_lbusy` | `lbusy` ÷ 100 |
+| `senhub.aix.lpar.cpu.pool.available` | `{cpu}` | `cpu_lpar_pool_idle` | `app` (needs pool utilisation authority) |
+| `senhub.aix.lpar.cpu.pool.size` | `{cpu}` | `cpu_lpar_pool_size` | `psize=` |
+| `senhub.aix.lpar.cpu.virtual` | `{cpu}` | `cpu_lpar_vcpus` | `Online Virtual CPUs` of `lparstat -i` |
+| `senhub.aix.lpar.cpu.smt` | `{thread}` | `cpu_lpar_smt` | `smt=` |
+
+Attributes (tag → attribute): `lpar_type` → `senhub.aix.lpar.type` (`shared`, `dedicated`), `lpar_mode` → `senhub.aix.lpar.mode` (`capped`, `uncapped`, `donating`).
+
+#### 4.46.3 Probe `errpt` (AIX error log → OTLP logs)
+
+The probe reads only the `errpt` summary listing, using `errpt -s <mmddHHMMyy>` when a start minute is needed. Each fixed format line contains an identifier, a timestamp with minute precision, a type letter, a class letter, a resource name, and a description. Parsing is strict in `aixstat.ParseErrptSummary`. A line that does not match is skipped, never interpreted, and counted in `senhub.errpt.parse_errors`. The record mapping is in `internal/agent/probes/errpt/errpt_probe.go`.
+
+The probe never reads `errpt -a`. Detail Data, probable causes, recommended actions, VPD, and location are not sent.
+
+The saved position contains the last minute processed and the number of times each distinct line was already handled in that minute. Each poll lists entries from that minute minus two minutes. Older lines are ignored. For the saved minute, only occurrences beyond the stored count are new, while lines in later minutes are all new. Identical entries in the same minute are counted rather than merged. If `errclear` cleared the log, the stored counts shrink to what the listing shows, and older lines are never sent again.
+
+Lines dated more than five minutes ahead of the host clock wait until the clock catches up. A saved position dated in the future is discarded. With `start_at` set to `end`, the default, the first start records the newest minute and sends nothing. With `start_at` set to `beginning`, the first start sends the whole log once, oldest first.
+
+| Field | Value |
+|---|---|
+| Body | Entry description |
+| Timestamp | Entry minute |
+| Severity | `PERM`, `PEND` → ERROR (17); `TEMP`, `PERF`, `UNKN` → WARN (13); `INFO` → INFO (9); SeverityText = the type word |
+| Attributes | `aix.errpt.identifier`, `aix.errpt.type` (`PERM`, `TEMP`, `INFO`, `UNKN`), `aix.errpt.class` (`H`, `S`, `O`, `U`), `aix.errpt.resource.name` |
+
+The log attributes take the producer's vocabulary (`aix.errpt.*`), as `winlog.*` does for the Windows Event Log; the metrics stay under `senhub.*`.
+
+Design note: the summary listing was chosen because the `Detail Data` section in `errpt -a` is free text chosen by whatever logged the entry and can imitate other entries. Detail enrichment is deferred.
+
+Self-metrics (`definitions/errpt.yaml`, `DiscriminantTagsRegistry["errpt"] = {errpt_class, errpt_type}`):
+
+| Metric | Type | Unit | Attributes |
+|---|---|---|---|
+| `senhub.errpt.records_emitted` | counter | `{record}` | none |
+| `senhub.errpt.entries` | counter | `{entry}` | `aix.errpt.class`, `aix.errpt.type` |
+| `senhub.errpt.parse_errors` | counter | `{line}` | none |
+
+Filters remain `classes`, `types`, and `exclude_identifiers`. The default interval is 60 s. The probe is available on the free tier, supports AIX only, is experimental, and has not yet run on a real partition.
 
 ## 6bis. Single vocabulary, two transports — Prometheus + OTLP
 
@@ -2246,7 +2396,7 @@ VictoriaMetrics — a common bug to diagnose.
 ### Logs signal — OTel convention observed
 
 The logs signal (the `syslog`, `event` and `linux_logs` probes) is purely
-OTel: there is no `senhub.*` convention at the log-record level itself —
+OTel: there is no `senhub.*` convention at the log-record level itself (the one exception is `senhub.log.truncated`, see §4.17.1) —
 the attributes are the standard ones (`syslog.facility`,
 `syslog.hostname`, `syslog.appname`, `systemd.unit`, `process.pid`,
 `process.executable.name`). None of them is `host.name`: the host lives

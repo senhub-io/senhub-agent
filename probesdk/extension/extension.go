@@ -62,6 +62,9 @@ type (
 	ProbeTestPoint  = iextension.ProbeTestPoint
 	ProbeTestResult = iextension.ProbeTestResult
 	ProbeTester     = iextension.ProbeTester
+
+	// DebugWindowHost is the optional Host side of a temporary debug log level.
+	DebugWindowHost = iextension.DebugWindowHost
 )
 
 // ProbeTestMaxSample bounds the point sample returned by a probe test.
