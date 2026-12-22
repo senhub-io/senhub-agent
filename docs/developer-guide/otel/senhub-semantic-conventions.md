@@ -2188,7 +2188,7 @@ The `oracle_adr` probe reads database, ASM and listener diagnostic logs on the d
 | `senhub.oracle.audit.files` | Gauge / `{file}` | `oracle.audit.dest` | Current number of files found in the audit directory |
 | `senhub.oracle.audit.size` | Gauge / `By` | `oracle.audit.dest` | Current total size of files found in the audit directory |
 | `senhub.oracle.audit.oldest.age` | Gauge / `s` | `oracle.audit.dest` | Age of the oldest file found in the audit directory |
-| `senhub.oracle.audit.anomalies` | Counter / `{anomaly}` | `oracle.audit.dest`, `oracle.audit.anomaly` | Audit files or records not readable as declared (length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error) |
+| `senhub.oracle.audit.anomalies` | Counter / `{anomaly}` | `oracle.audit.dest`, `oracle.audit.anomaly` | Audit files or records not readable as declared (length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error, rewritten) |
 
 | Attribute | Type | Source | Notes |
 |---|---|---|---|
@@ -2212,6 +2212,7 @@ The `oracle_adr` probe reads database, ASM and listener diagnostic logs on the d
 | `oracle.error.code` | string | Probe | First extracted code, for example `ORA-00600` |
 | `oracle.trace.file` | string | ADR XML record | Trace file associated with the record |
 | `oracle.incident.id` | int | ADR XML record | Incident identifier |
+| `oracle.content_omitted` | string | Alert, ASM or listener record | Set to `"true"` when lines outside the allowed diagnostic forms were dropped from the body |
 | `EventName` | string | Probe | `oracle.adr.incident` for INCIDENT_ERROR records |
 | `oracle.listener.command` | string | Listener record | Listener command associated with the connection or request |
 | `oracle.service.name` | string | Listener record | Service named by the listener record |
@@ -2221,15 +2222,28 @@ The `oracle_adr` probe reads database, ASM and listener diagnostic logs on the d
 | `oracle.client.user` | string | Listener record | Client user |
 | `oracle.listener.rc` | int | Listener record | Listener return code |
 | `oracle.audit.action` | string | Audit record | Audited action |
+| `oracle.audit.sql_text_omitted` | string | Audit record | Set to `"true"` when `audit_sql_text` is set but the statement holds a credential keyword, and only the verb is exported |
 | `oracle.audit.db_user` | string | Audit record | Database user |
 | `oracle.audit.privilege` | string | Audit record | Privilege used by the session |
 | `oracle.audit.os_user` | string | Audit record | Operating-system user |
 | `oracle.audit.terminal` | string | Audit record | Terminal associated with the session |
 | `oracle.audit.userhost` | string | Audit record | User host associated with the session |
 | `oracle.audit.status` | int | Audit record | Audit return status; nonzero produces WARN severity |
-| `oracle.audit.anomaly` | string | Audit anomaly record | length_mismatch, oversized, future_mtime, read_error, duplicate_field or xml_error; event name `oracle.audit.anomaly` |
+| `oracle.audit.anomaly` | string | Audit anomaly record | length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error or rewritten; event name `oracle.audit.anomaly` |
 | `oracle.audit.dbid` | string | Audit record | Database identifier written in the audit record |
 | `oracle.audit.session_id` | string | Audit record | Session identifier written in the audit record |
+
+Alert, ASM and listener record bodies contain only lines that strictly match a known diagnostic form at column 0. The permitted forms are `ORA-` and `TNS-` messages, which are dropped when they contain a credential keyword, `Errors in file <trace>.trc`, `Incident details in: <dir>`, ADR timestamp lines, and fixed informational lines. The fixed informational lines are `Thread N advanced to log sequence`, `Current log#`, `cannot allocate new log`, `Checkpoint not complete`, log switch checkpoint lines, `Starting ORACLE instance (normal)`, `Shutting down instance (immediate)`, `Instance shutdown complete`, `Archived Log entry ...` and `Deleted Oracle managed file`. Every other line, including SQL statements, is dropped. No SQL statement text is ever published in alert, ASM or listener bodies. When lines are dropped, the body ends with `[n lines omitted]` and the record carries `oracle.content_omitted=true`. ORA codes, the incident id and the trace file are extracted from the kept lines. Listener connection fields, namely service, client address, program, user and return code, are still extracted from the connection line as attributes.
+
+Credential keywords are case insensitive substrings of the raw text: `IDENTIFIED`, `PASSWORD`, `PWD`, `SECRET`, `KEYSTORE`, `WALLET`, `REPLACE`, `USING`, `BY VALUES` and `CREDENTIAL`. No masking is done anywhere. Text that holds one is omitted.
+
+By default, audit records export only the statement verb of the action, such as `CONNECT` or `ALTER USER`. With `audit_sql_text: true`, the full statement text is exported only when it holds no credential keyword. Otherwise, only the verb is exported and `oracle.audit.sql_text_omitted=true` is set. Identity fields, namely database user, OS user, host, terminal, privilege and status, are exported as written when the record parsed cleanly, the value holds no line break and it fits in 256 bytes. Otherwise, a value with a credential keyword is omitted and other values are cut at the first line break and to 256 bytes.
+
+Audit files are re-parsed from their first byte each time they change. Identity is kept per file by name, inode, size, mtime and the number of records already published. Only complete records not yet published are sent, and a record still being written waits for the next scan. Each scan re-parses at most `audit_max_files` changed files and 32 MiB in round robin, so one large or busy file does not delay the others. A file larger than `audit_max_file_size`, which defaults to 8 MiB and accepts 64 KiB to 64 MiB, is not read and is reported as `oversized` again whenever it grows. Files not changed, by inode change time, for 24 hours are no longer tracked.
+
+Audit anomalies use the event `oracle.audit.anomaly` and the counter `senhub.oracle.audit.anomalies`. Their values are `length_mismatch`, `oversized`, `future_mtime`, `read_error`, `duplicate_field`, `xml_error` and `rewritten`. A `length_mismatch` covers a declared length beyond the file or the limit, a missing closing quote, or a last record still cut once the file is settled. Parsing of that file stops there and records before it are sent. A `rewritten` anomaly means the file now holds fewer complete records than were already sent, and nothing is sent again. A `future_mtime` anomaly reports a modification time more than 5 minutes ahead of the agent clock, and that time is never used for ordering. A `read_error` is retried on the next scan. For a `duplicate_field`, the first value is kept.
+
+A skipped alert or listener record, because it is too large for `max_read_bytes` or is not decodable, is published as a fixed message giving only its size, file and offset. Its content is never published, and a skip in progress survives a restart and a rotation.
 
 The log-record timestamp is the time written by Oracle. The observed timestamp is the time at which the probe read the record.
 

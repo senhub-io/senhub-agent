@@ -177,7 +177,7 @@ metrics:
     unit: "#"
     category: "status"
     multi_instance_labels: ["oracle.audit.dest", "oracle.audit.anomaly"]
-    description: "Cumulative count of audit files or records the probe could not read as declared: length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error"
+    description: "Cumulative count of audit files or records the probe could not read as declared: length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error, rewritten"
     otel:
       name: senhub.oracle.audit.anomalies
       unit: "{anomaly}"

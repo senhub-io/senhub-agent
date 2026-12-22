@@ -21,7 +21,6 @@ The probe needs no database account and runs no SQL. It emits OTLP log records a
 
 ### Basic Configuration
 
-```yaml
 # probes.d/40-oracle-adr.yaml: each file under probes.d/ is a YAML array of probes
 - name: oracle-adr-db1
   type: oracle_adr
@@ -30,13 +29,11 @@ The probe needs no database account and runs no SQL. It emits OTLP log records a
     audit_dest: "/u01/app/oracle/admin/ORCL/adump"
     sources: ["alert", "asm", "listener"]
     start_at: end
-```
 
 `adr_base` is the ADR base, normally the database `diagnostic_dest`. At least one of `adr_base`, `alert_logs` or `audit_dest` is required. The default `sources` value follows all three log sources: `alert`, `asm` and `listener`.
 
 ### Explicit Log Files and Text Format
 
-```yaml
 # probes.d/40-oracle-adr.yaml
 - name: oracle-adr-explicit
   type: oracle_adr
@@ -47,7 +44,6 @@ The probe needs no database account and runs no SQL. It emits OTLP log records a
     format: text
     start_at: beginning
     bookmark_path: "/var/lib/senhub-agent/oracle-adr-explicit.oracle_adr.json"
-```
 
 Explicit entries in `alert_logs` are followed in addition to discovered files. A `.xml` entry is read as XML, and any other extension is read as text. `format` selects the format for discovered logs: `xml` by default, or `text`.
 
@@ -55,7 +51,7 @@ Explicit entries in `alert_logs` are followed in addition to discovered files. A
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
-<!-- sha256:817e65d9ee63205f1cbd0794a279648eff4a169eecebf38b25e50a9288f194e7 -->
+<!-- sha256:f565dd4863ef1bc8dd20bdee5ed860c9cf4d18c15bec41832dd47e74bf01fb53 -->
 
 | Parameter | Must set | Default | Description |
 |---|---|---|---|
@@ -64,12 +60,13 @@ Explicit entries in `alert_logs` are followed in addition to discovered files. A
 | `sources` | No | `[alert asm listener]` | Discovered source subset; supported values are alert, asm, and listener. Defaults to all three. Example: `alert,listener` |
 | `format` | No | `xml` | Format of discovered alert and listener logs. One of `xml`, `text`. Example: `xml` |
 | `audit_dest` | No | - | audit_file_dest directory containing .aud files; empty disables audit collection. Example: `/u01/app/oracle/admin/ORCL/adump` |
-| `audit_sql_text` | No | `false` | Export the audited statement text, with passwords and keystore secrets masked; false exports only the statement verb (CONNECT, ALTER USER) |
+| `audit_sql_text` | No | `false` | Export the audited statement text when it holds no credential keyword (IDENTIFIED, PASSWORD, SECRET, USING...), else only its verb; false exports only the statement verb (CONNECT, ALTER USER) |
 | `poll_interval` | No | `2` | Polling interval in seconds for database and ASM alert logs; minimum 1. Example: `2` |
 | `listener_poll_interval` | No | `5` | Polling interval in seconds for listener logs; minimum 1. Example: `5` |
 | `audit_scan_interval` | No | `60` | Interval in seconds between audit directory scans; minimum 5. Example: `60` |
 | `max_read_bytes` | No | `1048576` | Maximum bytes read per file per poll; minimum 4096. Example: `1048576` |
-| `audit_max_files` | No | `200` | Maximum audit files examined per scan; minimum 1. Example: `200` |
+| `audit_max_files` | No | `200` | Maximum audit files re-parsed per scan; minimum 1. Example: `200` |
+| `audit_max_file_size` | No | `8388608` | Largest audit file parsed, in bytes (64 KiB to 64 MiB); a larger file is reported as oversized and not read |
 | `start_at` | No | `end` | Position used for files without a usable bookmark. One of `end`, `beginning`. Example: `end` |
 | `listener_max_clients` | No | `50` | Maximum distinct listener client tuples before aggregation into other; minimum 1. Example: `50` |
 | `bookmark_path` | No | - | Bookmark file path; empty uses the agent state directory and probe name. Example: `/var/lib/senhub-agent/oracle-adr.oracle_adr.json` |
@@ -79,7 +76,7 @@ Explicit entries in `alert_logs` are followed in addition to discovered files. A
 
 Alert and ASM logs are polled every `poll_interval` seconds, with a default of 2. Listener logs use `listener_poll_interval`, with a default of 5. The audit directory is scanned every `audit_scan_interval` seconds, with a default of 60. The minimum values are 1, 1 and 5 seconds respectively.
 
-Each file read is bounded by `max_read_bytes` per poll, which defaults to 1048576 bytes and has a minimum of 4096. Each audit scan processes at most `audit_max_files` files, which defaults to 200, and reads at most 64 KiB from each audit file per scan; a larger file is read across several scans from where the previous one stopped.
+Alert, ASM and listener reads are bounded by `max_read_bytes` per poll. Each audit scan re-parses at most `audit_max_files` changed files and reads at most 32 MiB in round robin, so one large or busy file does not delay the others. A file larger than `audit_max_file_size` (8 MiB by default, 64 KiB to 64 MiB) is not read and is reported as oversized again whenever it grows.
 
 The read position is stored in `bookmark_path`. By default, the bookmark is `<probe name>.oracle_adr.json` in the agent state directory. After an agent restart, reading resumes from this bookmark. At the first start without a bookmark, `start_at: end` starts at the end of each existing file, while `start_at: beginning` reads the existing content once.
 
@@ -105,11 +102,17 @@ Every database alert and ASM record becomes one OTLP log record. ADR severity le
 
 Failed listener connections, meaning a return code other than 0, and records containing TNS errors are emitted as ERROR records. Routine listener commands such as `service_update`, `status` and `ping` are dropped. Successful connections are represented only by `senhub.oracle.listener.connections`.
 
-Audit records use the event name `oracle.audit.session`, one record per audited action. A file is followed by name, inode, size and read offset, so actions the database appends to a session's file later (statements audited with `AUDIT_SYS_OPERATIONS`) are read once each. Values are read by their declared length, so a value that contains a line break or text shaped like another field stays in its field.
+Alert, ASM and listener record bodies contain only lines that strictly match a known diagnostic form at column 0. These forms are ORA- and TNS- messages, dropped when they contain a credential keyword, `Errors in file <trace>.trc`, `Incident details in: <dir>`, ADR timestamp lines, and fixed informational lines. The informational lines cover log switches (`Thread N advanced to log sequence`, `Current log#`, `cannot allocate new log`, `Checkpoint not complete`, and log switch checkpoint lines), instance startup and shutdown (`Starting ORACLE instance (normal)`, `Shutting down instance (immediate)`, and `Instance shutdown complete`), archived logs (`Archived Log entry ...`) and deleted managed files (`Deleted Oracle managed file`). Every other line is dropped, including SQL statements. The body then ends with `[n lines omitted]`, and the record carries `oracle.content_omitted=true`. ORA codes, the incident id and the trace file are extracted from the kept lines. Listener connection fields (service, client address, program, user and return code) are extracted from the connection line as attributes.
 
-By default the probe exports only the statement verb of an audited action (`CONNECT`, `ALTER USER`), never the statement text. With `audit_sql_text: true` it exports the text with passwords and keystore secrets masked (`IDENTIFIED BY ***`, `PASSWORD ***`, `SECRET ***`, `USING ***` of a key backup). The same masking applies to every alert and listener record.
+Credential keywords are matched as a case-insensitive substring of the raw text: `IDENTIFIED`, `PASSWORD`, `PWD`, `SECRET`, `KEYSTORE`, `WALLET`, `REPLACE`, `USING`, `BY VALUES` and `CREDENTIAL`. No masking is done anywhere. Text that holds one is omitted.
 
-When the probe cannot read an audit file as declared, it does not skip it silently: it sends a WARN record with the event name `oracle.audit.anomaly` and counts it in `senhub.oracle.audit.anomalies`. The anomalies are `length_mismatch` (a value whose declared length does not match its closing quote), `oversized` (a record larger than the per-scan budget, or an XML audit file over 1 MiB), `future_mtime` (a modification time more than 5 minutes ahead of the agent clock: the file is read, but it does not move the scan position, so it cannot hide later files) `read_error` (the file is read again at the next scan), `duplicate_field` (a field given twice in one record: the first value is kept) and `xml_error` (an XML audit record that cannot be decoded). Values are exported on one line: line breaks and control characters in an audit value are replaced by spaces.
+Audit records use the event name `oracle.audit.session`, one record per audited action. A file is re-parsed from its first byte each time it changes. Identity is kept per file by name, inode, size, mtime and the number of records already published. Only complete records not yet published are sent, and a record still being written waits for the next scan. A file whose inode change time has not changed for 24 hours is no longer tracked.
+
+By default the probe exports only the statement verb of an audited action (`CONNECT`, `ALTER USER`). With `audit_sql_text: true`, the full statement text is exported only when it holds no credential keyword. Otherwise only the verb is exported and the record carries `oracle.audit.sql_text_omitted=true`. Identity fields (database user, OS user, host, terminal, privilege and status) are exported as written when the record parsed cleanly and the value has no line break and fits in 256 bytes. Otherwise, a value with a credential keyword is omitted, and other values are cut at the first line break and to 256 bytes.
+
+When the probe encounters an audit anomaly, it sends a WARN record with the event name `oracle.audit.anomaly` and counts it in `senhub.oracle.audit.anomalies`. The anomalies are `oversized`, `length_mismatch`, `rewritten`, `future_mtime`, `read_error`, `duplicate_field` and `xml_error`. A `length_mismatch` is a declared length beyond the file or the limit, a missing closing quote, or a last record still cut once the file is settled. Parsing of that file stops there and records before it are sent. A `rewritten` file now holds fewer complete records than were already sent, and nothing is sent again. A `future_mtime` is a modification time more than 5 minutes ahead of the agent clock. It is reported and never used for ordering. A `read_error` is retried next scan. For `duplicate_field`, the first value is kept.
+
+A skipped alert or listener record, because it is too large for `max_read_bytes` or not decodable, is published as a fixed message giving only its size, file and offset. Its content is never published, and a skip in progress survives a restart and a rotation.
 
 A status other than 0 produces WARN severity. INCIDENT_ERROR alert records use the event name `oracle.adr.incident`.
 
@@ -156,7 +159,7 @@ For `senhub.oracle.adr.errors`, at most 200 distinct `oracle.error.code` values 
 | `senhub.oracle.audit.files` | `senhub.oracle.audit.files` | Oracle Audit Files {oracle.audit.dest} | # | Current number of audit files found in an audit directory |
 | `senhub.oracle.audit.size` | `senhub.oracle.audit.size` | Oracle Audit Size {oracle.audit.dest} | bytes | Current total size in bytes of audit files found in an audit directory |
 | `senhub.oracle.audit.oldest.age` | `senhub.oracle.audit.oldest.age` | Oracle Audit Oldest File Age {oracle.audit.dest} | s | Current age in seconds of the oldest audit file found in an audit directory |
-| `senhub.oracle.audit.anomalies` | `senhub.oracle.audit.anomalies` | Oracle Audit Anomalies {oracle.audit.dest} {oracle.audit.anomaly} | # | Cumulative count of audit files or records the probe could not read as declared: length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error |
+| `senhub.oracle.audit.anomalies` | `senhub.oracle.audit.anomalies` | Oracle Audit Anomalies {oracle.audit.dest} {oracle.audit.anomaly} | # | Cumulative count of audit files or records the probe could not read as declared: length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error, rewritten |
 
 <!-- schema:metrics:end -->
 
