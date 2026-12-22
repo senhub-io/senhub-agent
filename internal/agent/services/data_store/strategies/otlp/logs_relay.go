@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"sync"
 	"time"
 
@@ -109,7 +110,7 @@ func newHTTPLogBatchForwarder(cfg Config, reporter *partialSuccessReporter) (*ht
 	return &httpLogBatchForwarder{
 		reporter: reporter,
 		client:   &http.Client{Transport: transport},
-		url:      scheme + "://" + rt.endpoint + "/v1/logs",
+		url:      (&neturl.URL{Scheme: scheme, Host: rt.endpoint, Path: "/v1/logs"}).String(),
 		headers:  rt.headers,
 		gzip:     cfg.Compression == "gzip",
 	}, nil
