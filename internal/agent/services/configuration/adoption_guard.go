@@ -1,6 +1,9 @@
 package configuration
 
-import "senhub-agent.go/internal/agent/services/extension"
+import (
+	"senhub-agent.go/internal/agent/probes/spec"
+	"senhub-agent.go/internal/agent/services/extension"
+)
 
 // Refusal codes of AdoptionRefusal; they are the overlay's adoption codes.
 const (
@@ -38,7 +41,7 @@ func AdoptionRefusal(local ProbeConfig, p extension.ManagedProbe, configPath str
 
 	retargets := false
 	for k := range p.Params {
-		if extension.IsTargetParam(k) {
+		if isAdoptionTarget(p.Type, k) {
 			if _, exists := local.Params[k]; !exists || !sameParamValue(p.Params[k], local.Params[k]) {
 				retargets = true
 				break
@@ -60,4 +63,13 @@ func AdoptionRefusal(local ProbeConfig, p extension.ManagedProbe, configPath str
 		}
 	}
 	return ""
+}
+
+// isAdoptionTarget reports whether key says where a probe of that type
+// connects: declared Destination in its spec, or recognised by name.
+func isAdoptionTarget(probeType, key string) bool {
+	if p, ok := spec.For(probeType); ok {
+		return p.IsTarget(key)
+	}
+	return extension.IsTargetParam(key)
 }
