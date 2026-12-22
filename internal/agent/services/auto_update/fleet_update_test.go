@@ -2,6 +2,7 @@ package auto_update
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1092,6 +1093,51 @@ func TestFleetUpdate_RecordsUpdateAvailability(t *testing.T) {
 			offered, newer, known := agentstate.GetUpdateAvailability()
 			if !known || offered != "0.7.2" || newer != c.wantNewer {
 				t.Errorf("availability = (%q, %v, %v), want (\"0.7.2\", %v, true)", offered, newer, known, c.wantNewer)
+			}
+		})
+	}
+}
+
+// TestStart_ADirectiveSetBeforeStartRulesTheFirstCheck verifies that a
+// pre-start directive controls the initial registry check.
+func TestStart_ADirectiveSetBeforeStartRulesTheFirstCheck(t *testing.T) {
+	tests := []struct {
+		name      string
+		directive *Directive
+		wantCalls bool
+	}{
+		{name: "held by a server", directive: &Directive{Auto: false}, wantCalls: false},
+		{name: "local file alone", directive: nil, wantCalls: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cleanUpdateState(t)
+			srv, calls := newCountingRegistry(t)
+			cfg := newMockConfiguration("", `{"agent":{"version":"latest","registry_url":"`+srv.URL+`","update_enabled":true}}`)
+			a := newTestAutoUpdate(cfg, srv.Client())
+			a.stateDir = t.TempDir()
+
+			SetDirective(tt.directive)
+			if err := a.Start(context.Background()); err != nil {
+				t.Fatalf("Start() error = %v", err)
+			}
+			a.onConfigChange("test")
+
+			if tt.wantCalls {
+				deadline := time.Now().Add(2 * time.Second)
+				for calls.Load() == 0 && time.Now().Before(deadline) {
+					time.Sleep(10 * time.Millisecond)
+				}
+			} else {
+				time.Sleep(300 * time.Millisecond)
+			}
+
+			if err := a.Shutdown(context.Background()); err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+			if got := calls.Load() > 0; got != tt.wantCalls {
+				t.Errorf("registry called = %v, want %v (calls = %d)", got, tt.wantCalls, calls.Load())
 			}
 		})
 	}
