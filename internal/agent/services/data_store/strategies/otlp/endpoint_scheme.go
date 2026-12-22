@@ -59,21 +59,29 @@ func splitEndpointScheme(raw string) (hostPort string, tls *bool, err error) {
 
 // checkHostPort refuses an endpoint a URL parser and a dialer could read as
 // two different hosts: a user part, a path or query character, a space, or
-// a port that is not a number from 1 to 65535. A bare host is accepted.
+// a port that is not a number from 1 to 65535. A bare host is accepted. The
+// errors never quote the value: it may carry a credential.
 func checkHostPort(hostPort string) error {
-	if strings.ContainsAny(hostPort, "@/?#\\ \t") {
-		return fmt.Errorf("endpoint %q must be host:port", hostPort)
+	if strings.Contains(hostPort, "@") {
+		return errors.New("credentials do not belong in the endpoint; use headers")
+	}
+	if strings.ContainsAny(hostPort, "/?#\\ \t") {
+		return errors.New("endpoint must be host:port")
+	}
+	if strings.IndexFunc(hostPort, func(r rune) bool {
+		return r == '%' || r < 0x21 || r == 0x7f
+	}) >= 0 {
+		return errors.New("endpoint must be host:port")
 	}
 	if !strings.Contains(hostPort, ":") {
 		return nil
 	}
 	host, port, err := net.SplitHostPort(hostPort)
-	if err != nil {
-		return fmt.Errorf("endpoint %q must be host:port: %w", hostPort, err)
+	if err != nil || host == "" {
+		return errors.New("endpoint must be host:port")
 	}
-	n, err := strconv.ParseUint(port, 10, 16)
-	if host == "" || err != nil || n == 0 {
-		return fmt.Errorf("endpoint %q needs a port from 1 to 65535", hostPort)
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		return errors.New("endpoint needs a port from 1 to 65535")
 	}
 	return nil
 }
