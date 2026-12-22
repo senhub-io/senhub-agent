@@ -420,7 +420,9 @@ func NewModuleLogger(base *senhub-agent.go/probesdk/logger.Logger, module string
 == senhub-agent.go/probesdk/logparse (package logparse) ==
 alias Assembler = senhub-agent.go/internal/agent/probes/logparse.Assembler
   method (*senhub-agent.go/internal/agent/probes/logparse.Assembler) Append(line string) []string
+  method (*senhub-agent.go/internal/agent/probes/logparse.Assembler) AppendRecords(line string) []senhub-agent.go/internal/agent/probes/logparse.Record
   method (*senhub-agent.go/internal/agent/probes/logparse.Assembler) Flush() []string
+  method (*senhub-agent.go/internal/agent/probes/logparse.Assembler) FlushRecords() []senhub-agent.go/internal/agent/probes/logparse.Record
   method (*senhub-agent.go/internal/agent/probes/logparse.Assembler) Pending() bool
 const DefaultMaxBytesPerLine untyped int = 1048576
 alias MultilineConfig = senhub-agent.go/internal/agent/probes/logparse.MultilineConfig
@@ -634,6 +636,9 @@ type senhub-agent.go/internal/agent/probes/logparse.ParserConfig struct
   method Compiled() bool
 type senhub-agent.go/internal/agent/probes/logparse.ParserType string
   underlying string
+type senhub-agent.go/internal/agent/probes/logparse.Record struct
+  field Text string
+  field Truncated bool
 type senhub-agent.go/internal/agent/probes/spec.ParamKind string
   underlying string
 type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct

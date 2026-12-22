@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"senhub-agent.go/internal/agent/cliArgs"
+	"senhub-agent.go/internal/agent/probes/logparse"
 	"senhub-agent.go/internal/agent/probes/types"
 	"senhub-agent.go/internal/agent/services/logger"
 )
@@ -45,7 +46,7 @@ func TestFileTail_RecordsEmittedSelfMetric(t *testing.T) {
 
 	pc := ParserConfig{Type: ParserRaw}
 	for i := 0; i < 3; i++ {
-		p.publish(pc, "a log line", time.Now(), p.GetName(), "/var/log/app.log")
+		p.publish(pc, logparse.Record{Text: "a log line"}, time.Now(), p.GetName(), "/var/log/app.log")
 	}
 
 	if got := recordsEmitted(t, p); got != 3 {
@@ -80,7 +81,7 @@ func TestFileTail_FileRecordsEmittedIsCountedPerFile(t *testing.T) {
 
 	pc := ParserConfig{Type: ParserRaw}
 	for i := 0; i < 4; i++ {
-		p.publish(pc, "a log line", time.Now(), p.GetName(), busy)
+		p.publish(pc, logparse.Record{Text: "a log line"}, time.Now(), p.GetName(), busy)
 	}
 
 	pts := collectPoints(t, p)

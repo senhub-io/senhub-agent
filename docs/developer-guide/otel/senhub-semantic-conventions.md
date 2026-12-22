@@ -1251,13 +1251,14 @@ As with `linux_logs`: no `definitions/windows_eventlog.yaml`, no DataPoint. It n
 - [OTel Logs Data Model §4.2](https://opentelemetry.io/docs/specs/otel/logs/data-model/) (SeverityNumber + SeverityText)
 - [OTel `log.file.*` attributes](https://opentelemetry.io/docs/specs/semconv/attributes-registry/log/) (`log.file.path`)
 
-**Strategy:** generic and cross-platform, the flat-file counterpart of `linux_logs`/`windows_eventlog`. **A producer on the logs signal, plus three self-metrics (§4.17.5).** Mapping in `internal/agent/probes/logparse/parser.go::ParseLine` (shared by every line conduit; `log.file.path` is added by filetail). Flow: `github.com/nxadm/tail (rotation/reopen) → assemblage multiline → parser (regex/json/logfmt/raw) → LogRecord → agentstate.LogChannel → OTLP logs`.
+**Strategy:** generic and cross-platform, the flat-file counterpart of `linux_logs`/`windows_eventlog`. **A producer on the logs signal, plus self-metrics (§4.17.5).** Mapping in `internal/agent/probes/logparse/parser.go::ParseLine` (shared by every line conduit; `log.file.path` is added by filetail). Flow: `github.com/nxadm/tail (rotation/reopen) → assemblage multiline → parser (regex/json/logfmt/raw) → LogRecord → agentstate.LogChannel → OTLP logs`.
 
 #### 4.17.1 Attributes produced
 
 | Attribute | Source | Notes |
 |---|---|---|
 | `log.file.path` | path of the tailed file | canonical OTel `log.file.*` attribute |
+| `senhub.log.truncated` | filetail | `true` on a record cut at `max_bytes_per_line`; absent on a whole record. OTel defines no attribute for a cut log body, hence the `senhub.` namespace |
 | `<parsed field>` | regex named group / JSON key / logfmt key | every extracted field becomes an attribute |
 | `senhub.probe.name` / `senhub.probe.type` | framework | `senhub.probe.type = "filetail"` |
 
@@ -1282,6 +1283,7 @@ The tailed lines ride the logs signal only (requires `storage[otlp].signals.logs
 | Metric | Type | Unit | Attributes | Notes |
 |---|---|---|---|---|
 | `senhub.filetail.records_emitted` | counter | `{record}` | — | cumulative records published to the log rail (Prometheus `senhub_filetail_records_emitted_total`) |
+| `senhub.filetail.records_truncated` | counter | `{record}` | — | cumulative records cut at `max_bytes_per_line` (Prometheus `senhub_filetail_records_truncated_total`), counted even when the cut text then fails to parse |
 | `senhub.filetail.file_records_emitted` | counter | `{record}` | `log.file.path` | records published from that file since the probe started; a file whose size grows while this stays flat sends nothing |
 | `senhub.filetail.read_offset` | gauge | `By` | `log.file.path` | byte offset the tail has read up to (Prometheus `senhub_filetail_read_offset_bytes`) |
 | `senhub.filetail.file_size` | gauge | `By` | `log.file.path` | file size from `os.Stat` at collection time; omitted when the stat fails (Prometheus `senhub_filetail_file_size_bytes`) |
@@ -2394,7 +2396,7 @@ VictoriaMetrics — a common bug to diagnose.
 ### Logs signal — OTel convention observed
 
 The logs signal (the `syslog`, `event` and `linux_logs` probes) is purely
-OTel: there is no `senhub.*` convention at the log-record level itself —
+OTel: there is no `senhub.*` convention at the log-record level itself (the one exception is `senhub.log.truncated`, see §4.17.1) —
 the attributes are the standard ones (`syslog.facility`,
 `syslog.hostname`, `syslog.appname`, `systemd.unit`, `process.pid`,
 `process.executable.name`). None of them is `host.name`: the host lives
