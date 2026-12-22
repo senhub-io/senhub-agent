@@ -225,12 +225,12 @@ func (s *sensor) refreshLicenseLocked(cfg configuration.ConfigurationData) bool 
 	s.license = f.License
 	s.armLicenceTimerLocked(f.NextChange())
 	publishLicense(s.licenseValidator, f.License)
-	license.Publish(f)
 
 	agentstate.ClearLicenseInvalid()
 	if f.Reason != "" {
 		agentstate.SetLicenseInvalid(f.Reason)
 	}
+	license.Publish(f)
 
 	switch f.State {
 	case license.StateValid:
@@ -577,17 +577,20 @@ func (s *sensor) Start(ctx context.Context) error {
 	s.runCtx = ctx
 	s.mu.Unlock()
 
+	// Subscribe before the first sync so changes arriving while probes start are not lost.
+	// A callback during that sync waits for the sensor lock, then syncs the latest configuration.
+	s.configProvider.OnConfigChanged(func(string) {
+		if err := s.SyncConfiguration(); err != nil {
+			s.moduleLogger.Error().Err(err).Msg("Failed to sync configuration on config change")
+		}
+	})
+
 	if err := s.SyncConfiguration(); err != nil {
 		return fmt.Errorf("failed to sync configuration: %w", err)
 	}
 
 	s.moduleLogger.Info().Msg("Starting sensor service")
 	go s.retryFailedProbes(ctx)
-	s.configProvider.OnConfigChanged(func(string) {
-		if err := s.SyncConfiguration(); err != nil {
-			s.moduleLogger.Error().Err(err).Msg("Failed to sync configuration on config change")
-		}
-	})
 	return nil
 }
 

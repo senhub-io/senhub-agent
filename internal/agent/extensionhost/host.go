@@ -115,10 +115,12 @@ func (h *host) ConfigBlock(name string) (map[string]any, bool) {
 }
 
 func (h *host) OnConfigChange(fn func()) {
-	if h.deps.Config == nil || fn == nil {
-		return
+	if h.deps.Config != nil && fn != nil {
+		h.deps.Config.OnConfigChanged(func(string) { fn() })
 	}
-	h.deps.Config.OnConfigChanged(func(string) { fn() })
+	// Configuration observers run in no fixed order, so a reload's call can come
+	// before the new licence is in force; the licence call always comes after.
+	license.OnChange(fn)
 }
 
 func (h *host) Identity() extension.Identity {

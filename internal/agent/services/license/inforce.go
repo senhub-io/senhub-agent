@@ -160,17 +160,36 @@ func (r *Resolver) Resolve(token, agentKey string, list *RevocationList) InForce
 // Package-level publication: the sensor publishes, every reader (extension
 // identity, metrics) reads without revalidating.
 var current = struct {
-	mu sync.Mutex
-	f  InForce
-	ok bool
+	mu        sync.Mutex
+	f         InForce
+	ok        bool
+	observers []func()
 }{}
 
-// Publish records the licence in force as the process-wide current value.
+// OnChange registers fn to be called after each Publish, in its own goroutine.
+// The publisher may hold locks, and fn may trigger a configuration reload.
+func OnChange(fn func()) {
+	if fn == nil {
+		return
+	}
+	current.mu.Lock()
+	current.observers = append(current.observers, fn)
+	current.mu.Unlock()
+}
+
+// Publish records the licence in force as the process-wide current value. The
+// caller publishes only a changed licence, after everything readers look at is
+// updated.
 func Publish(f InForce) {
 	current.mu.Lock()
 	current.f = f
 	current.ok = true
+	observers := append([]func(){}, current.observers...)
 	current.mu.Unlock()
+
+	for _, fn := range observers {
+		go fn()
+	}
 }
 
 // Current returns the last published InForce; false before anything was
@@ -181,11 +200,12 @@ func Current() (InForce, bool) {
 	return current.f, current.ok
 }
 
-// ResetCurrentForTest clears the published value. Test-only.
+// ResetCurrentForTest clears the published value and observers. Test-only.
 func ResetCurrentForTest() {
 	current.mu.Lock()
 	current.f = InForce{}
 	current.ok = false
+	current.observers = nil
 	current.mu.Unlock()
 }
 
