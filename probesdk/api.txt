@@ -422,6 +422,7 @@ alias UpdateDirective = senhub-agent.go/internal/agent/services/extension.Update
   field TargetVersion string
 alias UpdateStatus = senhub-agent.go/internal/agent/services/extension.UpdateStatus
   field InstallKind string
+  field LocalEnabled bool
   field Reason string
   field SelfReplace bool
   field State string
@@ -1013,6 +1014,7 @@ type senhub-agent.go/internal/agent/services/extension.UpdateDirective struct
   field TargetVersion string
 type senhub-agent.go/internal/agent/services/extension.UpdateStatus struct
   field InstallKind string
+  field LocalEnabled bool
   field Reason string
   field SelfReplace bool
   field State string

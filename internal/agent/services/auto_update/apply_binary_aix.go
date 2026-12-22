@@ -11,6 +11,6 @@ import (
 var errSelfUpdateUnsupported = errors.New("applying an update is not supported on AIX; replace the binary manually")
 
 // applyBinary reports that the self-update library has no AIX support.
-func applyBinary(binary io.Reader, target string) error {
+func applyBinary(binary io.Reader, target string, _ func() error) error {
 	return fmt.Errorf("replacing %s: %w", target, errSelfUpdateUnsupported)
 }

@@ -124,7 +124,11 @@ func (a *autoUpdate) applyMsiUpdate(msiURL, version string) error {
 
 	// Detached so the installer survives this service stopping mid-upgrade.
 	// /qn silent; the MSI's MajorUpgrade + ServiceControl restart the service.
-	if err := a.launchMsiInstaller(msiPath, logPath); err != nil {
+	err = a.settingChanged()
+	if err == nil {
+		err = a.launchMsiInstaller(msiPath, logPath)
+	}
+	if err != nil {
 		a.rollbackEnvFor("").removePath(filepath.Join(a.rollbackEnvFor("").stateDir, pendingFileName))
 		return fmt.Errorf("launching msiexec: %w", err)
 	}
@@ -155,7 +159,7 @@ func (a *autoUpdate) stageVerifiedMsi(msiURL, version string) (msiPath, logPath,
 	// persistently failing install cannot grow the disk unboundedly (M2).
 	sweepStagedUpdates(updateStagingBaseDir(), stagedUpdateMaxAge, a.logger)
 
-	resp, err := a.httpClient.Get(msiURL) // #nosec G107 - URL is validated for HTTPS scheme above
+	resp, err := a.registryClient().Get(msiURL) // #nosec G107 - URL is validated for HTTPS scheme above
 	if err != nil {
 		return "", "", "", fmt.Errorf("downloading MSI: %w", err)
 	}
@@ -186,6 +190,9 @@ func (a *autoUpdate) stageVerifiedMsi(msiURL, version string) (msiPath, logPath,
 		return "", "", "", fmt.Errorf("MSI too small: %d bytes (expected at least %d)", len(body), minMSISize)
 	}
 
+	if err := a.settingChanged(); err != nil {
+		return "", "", "", err
+	}
 	// Verify BEFORE trusting the file — never hand an unverified MSI to msiexec.
 	// Feed the same update_rejected self-metric the ZIP path uses so a
 	// mis-published or tampered MSI is visible to fleet monitoring (m3, #266).
@@ -258,6 +265,7 @@ func (a *autoUpdate) launchMsiInstaller(msiPath, logPath string) error {
 // older one, configuration under %ProgramData% is preserved. Never uninstall:
 // a full uninstall wipes the configuration.
 func (a *autoUpdate) launchMsiRollback(version string) error {
+	a = a.outsideCheck()
 	if a.dryRun {
 		a.logger.Info().Str("version", version).Msg("Dry run: skipping MSI rollback")
 		return nil

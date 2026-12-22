@@ -2,6 +2,7 @@ package auto_update
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -229,6 +230,9 @@ func FetchAllVersions(httpClient *http.Client, registryUrl string, includeBeta b
 
 	beta, err := fetchVersionListBeta(httpClient, registryUrl)
 	if err != nil {
+		if errors.Is(err, errSettingChanged) {
+			return nil, err
+		}
 		// Beta fetch failure is non-fatal: continue with the stable channel.
 		if log != nil {
 			log.Warn().

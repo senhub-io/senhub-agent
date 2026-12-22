@@ -95,7 +95,7 @@ The agent checks the declared `min`, `max` and `pattern` itself when it validate
 
 ## Auto-update pause (v2)
 
-`auto_update: paused` from the server suspends the agent's hourly update check. Withdrawing the overlay, disabling OpAMP, or stopping the service resumes it. The pause is kept across a restart while the stored overlay verifies, and it holds from the first update check after that restart: the agent makes no check until the pause is restored. `senhub-agent status` shows it (`Paused by an extension`, and `agent.update.paused` in `--json`), and the self-metric `senhub.agent.update.paused` is 1 while it lasts.
+`auto_update: paused` from the server suspends the agent's hourly update check. A revision without the pause resumes the check. The pause is in force from the first update check after a restart. It ends or is kept as described in [When the update setting ends](#when-the-update-setting-ends). `senhub-agent status` shows it (`Paused by an extension`, and `agent.update.paused` in `--json`), and the self-metric `senhub.agent.update.paused` is 1 while it lasts.
 
 ## Updates driven by the server (v2)
 
@@ -114,9 +114,11 @@ A fleet server can turn the automatic update on or off for an agent and give it 
 
 The block is decoded strictly: an unknown field, a wrong type or a malformed version is refused with `schema`, and so is a block sent together with `auto_update` (which pauses the update; with the `update` block, `update.auto` takes its place) or sent to an agent that does not announce v2.
 
-**Precedence.** While an accepted block is in force it replaces `auto_update.enabled` and `auto_update.version` of the local file. `auto_update.url` and `auto_update.include_beta` stay local. The agent checks within a second of accepting the block, without waiting for the hourly check. When a later revision no longer carries the block, or the overlay is withdrawn or expires, the agent goes back to the local file at once, without a restart: if the file says `enabled: true` and `latest`, it resumes following the latest version by itself. The block is kept across a restart with the rest of the overlay, and `senhub.overlay.applied` echoes the accepted block.
+**Precedence.** While an accepted block is in force it replaces `auto_update.enabled` and `auto_update.version` of the local file. `auto_update.url` and `auto_update.include_beta` stay local. The agent checks within a second of accepting the block, without waiting for the hourly check. When the update setting ends, the agent goes back to the local file at once, without a restart. If the file says `enabled: true` and `latest`, it resumes following the latest version by itself. See [When the update setting ends](#when-the-update-setting-ends). The block is kept across a restart with the rest of the overlay, and `senhub.overlay.applied` echoes the accepted block.
 
 **Which versions are allowed.** The agent reads the registry list (`/releases/releases.json`, or `/releases/beta/releases.json` for a beta target, whatever `include_beta` says) and the detached signature published next to it (`releases.json.minisig`). It checks that signature against the key built into the agent before using the list. A list that cannot be fetched or whose signature does not verify refuses the target with the reason `signature`. The signature carries a trusted comment, `senhub-releases channel=<stable|beta> seq=<integer>`, where `seq` is the Unix publication time. The agent refuses a list whose comment is missing or malformed, whose channel is not that of the path it fetched, or whose `seq` is lower than the highest one already accepted for that channel (kept in the agent state directory; a fresh state accepts the first valid list), so an old signed list cannot be replayed. All of these report the reason `signature`; the detail is in the agent log. A version is allowed while the signed list names it. The packages themselves still come from the registry, checked by SHA-256, minisign signature and, for an MSI, Authenticode; the server signs no package.
+
+Each update check follows the setting it starts with: the server's setting, or the local file's setting when the server has none. If the server setting arrives, changes or ends, if updates are paused, or if the agent stops, a check in progress stops without sending more requests to the registry or installing anything. It is not reported as a failed update and does not use the server's one-time retry. The new setting is then checked, while an installation that has already begun continues.
 
 **Refusals.** A refused block leaves the agent as it was and shows in `senhub.update.state` and `senhub.update.reason`.
 
@@ -138,8 +140,30 @@ The block is decoded strictly: an unknown field, a wrong type or a malformed ver
 | `senhub.update.reason` | A code from the table above, or `download`, `signature`, `install` when an attempt failed. |
 | `senhub.install.kind` | `msi`, `zip`, `deb`, `rpm`, `tarball` or `unknown`. |
 | `senhub.update.self_replace` | `true` when the agent can install a new version by itself (an MSI, a ZIP or tarball install, or a `.deb`/`.rpm` whose root update unit is enabled), `false` otherwise. A server reads it to refuse a target with `not_replaceable` before sending it. |
+| `senhub.update.local_enabled` | `true` when `auto_update.enabled` is on in the local file, whatever the server setting in force. The agent reports it again when the file changes. A server reads it to find agents that would update by themselves once its setting ends. |
 
 `service.version` stays the running version; after a successful installation the agent restarts and the new version is reported. The install kind comes from what the installers leave behind: the MSI registry marker, any other Windows install as `zip`, and on Linux a binary owned by a package (known to `dpkg` or `rpm`, as `/usr/bin/senhub-agent` is) as `deb` or `rpm`, otherwise `tarball`.
+
+### When the update setting ends
+
+The server can set the automatic update through a signed overlay. The overlay can carry a pause or an `update` block.
+
+The update setting ends, and control returns to the local file, in these cases:
+
+- A later signed revision no longer carries the setting.
+- The operator sets `opamp.enabled: false`.
+- The operator sets `opamp.overlay.enabled: false`.
+- The operator removes the `opamp` block.
+
+The agent logs a warning when the operator ends the setting.
+
+Loss for another reason does not return control to the local file by itself. If the overlay still verifies against the pinned signing keys and still matches the tenant and the agent in the current configuration, the exact setting stays. This applies, for example, when only the licence no longer grants OpAMP.
+
+In every other case, the agent reduces the setting to a hold. The automatic update is off. There is no target version, downgrade, or retry. This happens when the signing key is no longer pinned, the tenant changes, the `opamp` block cannot be read, or the stored overlay is unreadable.
+
+The result is the same in a running agent and after a restart. Stopping the agent changes nothing. When the overlay verifies again, for example after the block is repaired, its exact setting replaces the hold.
+
+The agent logs one warning for the loss. The warning names the three ways for the operator to give control back to the local file.
 
 ## Adopting a local probe (v2)
 

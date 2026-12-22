@@ -250,3 +250,99 @@ func TestApplyMsiUpdate_RefusesAnotherVersion(t *testing.T) {
 		t.Errorf("pending marker written for a refused MSI: %v", err)
 	}
 }
+
+// TestApplyMsiUpdate_StopsWhenTheSettingChanged verifies that an MSI update stops when automatic updates are disabled while a request is being answered.
+func TestApplyMsiUpdate_StopsWhenTheSettingChanged(t *testing.T) {
+	for _, suffix := range []string{".msi", ".msi.minisig"} {
+		t.Run(suffix, func(t *testing.T) {
+			t.Setenv("ProgramData", t.TempDir())
+			cleanUpdateState(t)
+			agentstate.ResetUpdateRejectedForTest()
+
+			priv := withSigningKey(t)
+			body := msiFixtureBody()
+			sig := minisign.Sign(priv, body)
+			srv := serveMSI(body, sig, true)
+			defer srv.Close()
+
+			inner := srv.Config.Handler
+			var lastPath atomic.Value
+			srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				lastPath.Store(r.URL.Path)
+				if strings.HasSuffix(r.URL.Path, suffix) {
+					SetDirective(&Directive{Auto: false})
+				}
+				inner.ServeHTTP(w, r)
+			})
+
+			au := newSigningTestUpdater(t, srv)
+			au.stateDir = t.TempDir()
+			au.scope = &checkScope{directive: CurrentDirective()}
+
+			var launched atomic.Int32
+			au.launchInstaller = func(msiPath, logPath string) error {
+				launched.Add(1)
+				return nil
+			}
+
+			err := au.applyMsiUpdate(srv.URL+"/dl/agent.msi", "9.9.9")
+			if !errors.Is(err, errSettingChanged) {
+				t.Fatalf("applyMsiUpdate() error = %v, want errSettingChanged", err)
+			}
+			if got := launched.Load(); got != 0 {
+				t.Fatalf("launchInstaller called %d times, want 0", got)
+			}
+			path, _ := lastPath.Load().(string)
+			if !strings.HasSuffix(path, suffix) {
+				t.Fatalf("last requested path = %q, want suffix %q", path, suffix)
+			}
+			if _, statErr := os.Stat(filepath.Join(au.stateDir, pendingFileName)); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatalf("pending marker remains or could not be checked: %v", statErr)
+			}
+			if got := len(agentstate.GetUpdateRejectedByReason()); got != 0 {
+				t.Fatalf("update rejection reasons = %d, want 0", got)
+			}
+		})
+	}
+}
+
+// TestLaunchMsiRollback_IsNotStoppedByAnUpdateSetting verifies rollback launch.
+func TestLaunchMsiRollback_IsNotStoppedByAnUpdateSetting(t *testing.T) {
+	cleanUpdateState(t)
+	t.Setenv("ProgramData", t.TempDir())
+
+	priv := withSigningKey(t)
+	body := msiFixtureBody()
+	sig := minisign.Sign(priv, body)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, ".minisig"):
+			_, _ = w.Write(sig)
+		case strings.HasSuffix(r.URL.Path, ".msi"):
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write(body)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	au := newSigningTestUpdater(t, srv)
+	au.stateDir = t.TempDir()
+	au.configSource = newMockConfiguration("", `{"agent":{"registry_url":"`+srv.URL+`"}}`)
+	au.readMsiVersion = func(string) (string, error) { return "0.7.1", nil }
+	var launches int
+	au.launchRollback = func(_, _ string) error {
+		launches++
+		return nil
+	}
+	au.scope = &checkScope{directive: nil}
+	SetDirective(&Directive{Auto: false})
+
+	if err := au.launchMsiRollback("0.7.1"); err != nil {
+		t.Fatalf("launchMsiRollback: %v", err)
+	}
+	if launches != 1 {
+		t.Fatalf("launchRollback called %d times, want 1", launches)
+	}
+}

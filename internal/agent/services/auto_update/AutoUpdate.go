@@ -94,6 +94,8 @@ type autoUpdate struct {
 	// rerunCycle records a check that arrived during a cycle, so a reload
 	// is not lost until the next scheduled tick.
 	rerunCycle atomic.Bool
+	// scope is the setting the check in progress started with; nil outside a check. Guarded by cycleMu.
+	scope *checkScope
 	// acquireUpdateLock replaces the cross-process update lock in tests.
 	acquireUpdateLock func() (func(), error)
 	// targetPath is the executable to replace; empty means the running
@@ -231,6 +233,7 @@ func (a *autoUpdate) createScheduler() {
 }
 
 func (a *autoUpdate) Start(ctx context.Context) error {
+	a.stopRequested.Store(false)
 	a.runCtx = ctx
 	enabled, _ := a.effectiveSettings()
 	a.noteEnabled(enabled)
@@ -254,6 +257,8 @@ func (a *autoUpdate) Start(ctx context.Context) error {
 }
 
 func (a *autoUpdate) Shutdown(ctx context.Context) error {
+	// First of all: a check in progress then stops before it can install.
+	a.stopRequested.Store(true)
 	setResumeHook(nil)
 	setDirectiveHook(nil)
 	setSettingHook(nil)
@@ -326,6 +331,9 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 			expectedVersionStr,
 			a.GetRegistryUrl(registry),
 		)
+		if err := a.settingChanged(); err != nil {
+			return false, err
+		}
 	}
 	a.resolved = expectedVersion
 
@@ -444,7 +452,9 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 		}
 		a.logger.Info().Str("msi_url", msiURL).Msg("Applying MSI-managed update")
 		if err := a.msiInstaller()(msiURL, expectedVersion); err != nil {
-			a.logger.Error().Err(err).Msg("Failed to apply MSI update")
+			if !errors.Is(err, errSettingChanged) {
+				a.logger.Error().Err(err).Msg("Failed to apply MSI update")
+			}
 			return false, err
 		}
 		return true, nil
@@ -487,9 +497,11 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 
 	err = a.doUpdate(binaryUrl, expectedVersion)
 	if err != nil {
-		a.logger.Error().
-			Err(err).
-			Msg("Failed to update binary")
+		if !errors.Is(err, errSettingChanged) {
+			a.logger.Error().
+				Err(err).
+				Msg("Failed to update binary")
+		}
 		return false, err
 	}
 
@@ -572,6 +584,9 @@ func (a *autoUpdate) doUpdate(downloadURL, toVersion string) error {
 		return fail(ReasonDownload, fmt.Errorf("update archive too small: %d bytes (expected at least 1MB)", size))
 	}
 
+	if err := a.settingChanged(); err != nil {
+		return err
+	}
 	// Verify the detached minisign signature of the archive BEFORE
 	// parsing it as a ZIP: integrity must not rest on TLS to a
 	// config-settable registry URL (#266). A missing or invalid
@@ -639,7 +654,7 @@ func (a *autoUpdate) doUpdate(downloadURL, toVersion string) error {
 	}
 
 	setStatus(Status{State: StateInstalling, Target: toVersion})
-	if err := applyBinary(rc, target); err != nil {
+	if err := applyBinary(rc, target, a.settingChanged); err != nil {
 		return fail(ReasonInstall, fmt.Errorf("failed to apply update: %w", err))
 	}
 
@@ -730,7 +745,7 @@ func (a *autoUpdate) downloadArchiveOnce(downloadURL string, file *os.File) (dig
 	req.Header.Set("User-Agent", "senhub-agent/"+cliArgs.Version)
 	req.Header.Set("Accept-Encoding", "identity")
 
-	resp, err := a.httpClient.Do(req)
+	resp, err := a.registryClient().Do(req)
 	if err != nil {
 		return nil, 0, false, fmt.Errorf("failed to download update: %w", err)
 	}
@@ -774,7 +789,7 @@ func (a *autoUpdate) downloadArchiveOnce(downloadURL string, file *os.File) (dig
 // fetchSignature downloads the detached minisign signature published
 // next to the release archive (<archive-url>.minisig).
 func (a *autoUpdate) fetchSignature(signatureURL string) ([]byte, error) {
-	resp, err := a.httpClient.Get(signatureURL) // #nosec G107 - derived from the HTTPS-validated archive URL
+	resp, err := a.registryClient().Get(signatureURL) // #nosec G107 - derived from the HTTPS-validated archive URL
 	if err != nil {
 		return nil, fmt.Errorf("downloading signature: %w", err)
 	}
@@ -837,12 +852,15 @@ func (a *autoUpdate) checkForUpdateOnce() error {
 	// auto_update.enabled can be turned off while the agent runs: the
 	// updater started with it on keeps its scheduler, so every check reads
 	// the setting in force.
+	d := CurrentDirective()
+	a.scope = &checkScope{directive: d}
+	defer func() { a.scope = nil }()
 	a.noteSelfReplace()
-	enabled, expectedVersion := a.effectiveSettings()
+	enabled, expectedVersion := a.settingsUnder(d)
 	if !enabled {
 		a.logger.Debug().Msg("Update check skipped: auto_update is disabled")
 		agentstate.ClearUpdateAvailability()
-		if CurrentDirective() != nil {
+		if d != nil {
 			settleStatus(a.rollbackEnvFor("").stateDir)
 		}
 		return nil
@@ -862,7 +880,7 @@ func (a *autoUpdate) checkForUpdateOnce() error {
 	registryUrl := a.configSource.GetConfiguration().Agent.RegistryUrl
 
 	var updateApplied bool
-	if d := CurrentDirective(); d != nil {
+	if d != nil {
 		updateApplied, err = a.updateForDirective(*d, registryUrl)
 	} else {
 		updateApplied, err = a.Update(
@@ -870,10 +888,18 @@ func (a *autoUpdate) checkForUpdateOnce() error {
 			registryUrl,
 		)
 		if err != nil {
-			setStatus(Status{State: StateFailed, Target: a.resolved, Reason: failureReason(err)})
+			reportFailure(a.resolved, err)
 		} else if !updateApplied {
 			settleStatus(a.rollbackEnvFor("").stateDir)
 		}
+	}
+	if errors.Is(err, errSettingChanged) {
+		if a.scope.undoRetry != nil {
+			a.scope.undoRetry()
+		}
+		settleStatus(a.rollbackEnvFor("").stateDir)
+		a.logger.Info().Msg("Update check stopped: the update setting it started with is no longer in force, or the agent is stopping")
+		return nil
 	}
 	if err != nil {
 		a.logger.Error().
@@ -975,8 +1001,11 @@ func (a *autoUpdate) resolveVersion(expectedVersionStr string, registryUrl strin
 			Msg("Version alias 'latest' requested, fetching from registry")
 
 		if includeBeta {
-			versions, err := FetchAllVersions(a.httpClient, registryUrl, true, a.logger)
+			versions, err := FetchAllVersions(a.registryClient(), registryUrl, true, a.logger)
 			if err != nil {
+				if errors.Is(err, errSettingChanged) {
+					return "", err
+				}
 				a.logger.Warn().Err(err).Msg("Failed to fetch latest version from registry, skipping update")
 				return "", fmt.Errorf("cannot reach the update registry %s: %w", registryUrl, err)
 			}
@@ -993,11 +1022,14 @@ func (a *autoUpdate) resolveVersion(expectedVersionStr string, registryUrl strin
 		}
 
 		bestMatch, err := FetchBestMatchingVersion(
-			a.httpClient,
+			a.registryClient(),
 			registryUrl,
 			version.MustConstraints(version.NewConstraint(">= 0")),
 		)
 		if err != nil {
+			if errors.Is(err, errSettingChanged) {
+				return "", err
+			}
 			a.logger.Warn().Err(err).Msg("Failed to fetch latest version from registry, skipping update")
 			return "", fmt.Errorf("cannot reach the update registry %s: %w", registryUrl, err)
 		}
@@ -1024,7 +1056,7 @@ func (a *autoUpdate) resolveVersion(expectedVersionStr string, registryUrl strin
 
 	// In case expected version is an exact match, try to get its metadata
 	expectedVersionMetadata, err := fetchVersionMetadata(
-		a.httpClient,
+		a.registryClient(),
 		registryUrl,
 		expectedVersionStr,
 	)
@@ -1082,11 +1114,14 @@ func (a *autoUpdate) resolveVersion(expectedVersionStr string, registryUrl strin
 		Msg("Update required")
 
 	metadata, err := FetchBestMatchingVersion(
-		a.httpClient,
+		a.registryClient(),
 		registryUrl,
 		constraint,
 	)
 	if err != nil {
+		if errors.Is(err, errSettingChanged) {
+			return "", err
+		}
 		a.logger.Error().
 			Err(err).
 			Msg("Failed to fetch best matching version")
@@ -1105,7 +1140,9 @@ func (a *autoUpdate) resolveVersion(expectedVersionStr string, registryUrl strin
 func (a *autoUpdate) getExpectedVersion(expectedVersionStr string, registryUrl string) string {
 	resolved, err := a.resolveVersion(expectedVersionStr, registryUrl)
 	if err != nil {
-		a.logger.Warn().Err(err).Str("expected_version", expectedVersionStr).Msg("Update skipped: the expected version could not be resolved")
+		if !errors.Is(err, errSettingChanged) {
+			a.logger.Warn().Err(err).Str("expected_version", expectedVersionStr).Msg("Update skipped: the expected version could not be resolved")
+		}
 		return cliArgs.Version
 	}
 	return resolved
