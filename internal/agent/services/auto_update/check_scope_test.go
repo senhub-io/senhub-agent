@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -198,7 +199,9 @@ func TestACheckStopsWhenItsSettingIsNoLongerInForce(t *testing.T) {
 
 	for _, start := range starts {
 		for _, step := range steps {
-			if start.directive == nil && step.suffix == "releases.json.minisig" {
+			// On Linux the agent never installs by itself under the local file.
+			noArchive := runtime.GOOS == "linux" && strings.HasPrefix(step.suffix, ".zip")
+			if start.directive == nil && (step.suffix == "releases.json.minisig" || noArchive) {
 				continue
 			}
 			for _, change := range settingChanges() {
