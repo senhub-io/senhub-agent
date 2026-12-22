@@ -2213,24 +2213,34 @@ Attributes (tag → attribute): `lpar_type` → `senhub.aix.lpar.type` (`shared`
 
 #### 4.46.3 Probe `errpt` (AIX error log → OTLP logs)
 
-A polling log conduit: `errpt -a [-s <mmddHHMMyy>]` every interval only discovers the sequence numbers above the bookmark; candidates are checked in increasing sequence order, each read with `errpt -a -l <seq>`, parsed up to its `Detail Data` (`aixstat.ParseErrptFirst`), and published through `agentstate.PublishLog` only when the returned entry carries that sequence. Detail Data is free text chosen by whatever logged the entry, such as an application or `errlogger`, and can imitate an entry in the bulk listing, so the bulk parse is never trusted for content or for the bookmark. A successful read without that sequence rejects only that candidate. A nonzero exit marks the candidate failed: it is retried at the next polls, its consecutive failure count is saved with the bookmark, and after three failures it is rejected with a warning and the scan continues. While retries continue, entries confirmed below the candidate are published, the bookmark does not move to or past it, and later candidates wait, preventing transient failures from skipping entries and limiting a failing imitation to three polls. Only a command start failure or timeout stops the poll; on a first start either leaves no bookmark and retries at the next poll. A scan limited to a few hundred checks per poll logs a warning and resumes from its scan cursor on the next poll, with the same limit and resume behavior for the lower scan. Since errpt numbers entries consecutively, real entries are always confirmed before any imitation with a higher number. The bookmark is the highest verified sequence, a jump above 100,000 is only logged, newness with a sequence bookmark is decided by sequence only, its time is clamped to now + 5 min, and a bookmark dated in the future is discarded on load. Log recreation requires the saved entry itself to be confirmed absent or to fail three times, after which lower entries are checked. A first start that verifies nothing stores a time only bookmark, meaning sequence 0 and now; for a time only bookmark and a recreated log, entries are new when dated after the saved time minus 5 min of clock tolerance. Design note: the summary listing (`errpt` without `-a`) has no free text but no sequence number either, and only minute precision times, so it cannot order or deduplicate entries logged in the same minute; the sequence plus verification design was kept. Mapping in `internal/agent/probes/errpt/errpt_probe.go::toLogRecord`.
+The probe reads only the `errpt` summary listing, using `errpt -s <mmddHHMMyy>` when a start minute is needed. Each fixed format line contains an identifier, a timestamp with minute precision, a type letter, a class letter, a resource name, and a description. Parsing is strict in `aixstat.ParseErrptSummary`. A line that does not match is skipped, never interpreted, and counted in `senhub.errpt.parse_errors`. The record mapping is in `internal/agent/probes/errpt/errpt_probe.go`.
+
+The probe never reads `errpt -a`. Detail Data, probable causes, recommended actions, VPD, and location are not sent.
+
+The saved position contains the last minute processed and the number of times each distinct line was already handled in that minute. Each poll lists entries from that minute minus two minutes. Older lines are ignored. For the saved minute, only occurrences beyond the stored count are new, while lines in later minutes are all new. Identical entries in the same minute are counted rather than merged. If `errclear` cleared the log, the stored counts shrink to what the listing shows, and older lines are never sent again.
+
+Lines dated more than five minutes ahead of the host clock wait until the clock catches up. A saved position dated in the future is discarded. With `start_at` set to `end`, the default, the first start records the newest minute and sends nothing. With `start_at` set to `beginning`, the first start sends the whole log once, oldest first.
 
 | Field | Value |
 |---|---|
-| Body | `Description` section (lines joined by `; `), else the label |
-| Timestamp | `Date/Time`, parsed in the agent's time zone |
-| Severity | `PERM`, `PEND` → ERROR (17); `TEMP`, `PERF`, `UNKN` → WARN (13); `INFO` → INFO (9); SeverityText = the errpt type |
-| Attributes | `aix.errpt.label`, `aix.errpt.identifier`, `aix.errpt.sequence` (also typed int), `aix.errpt.class`, `aix.errpt.type`, `aix.errpt.resource.name`, `aix.errpt.resource.class`, `aix.errpt.resource.type`, `aix.errpt.location`, `aix.errpt.wpar`, `aix.errpt.probable_causes`, `aix.errpt.user_causes`, `aix.errpt.install_causes`, `aix.errpt.failure_causes`, `aix.errpt.recommended_actions` |
+| Body | Entry description |
+| Timestamp | Entry minute |
+| Severity | `PERM`, `PEND` → ERROR (17); `TEMP`, `PERF`, `UNKN` → WARN (13); `INFO` → INFO (9); SeverityText = the type word |
+| Attributes | `aix.errpt.identifier`, `aix.errpt.type` (`PERM`, `TEMP`, `INFO`, `UNKN`), `aix.errpt.class` (`H`, `S`, `O`, `U`), `aix.errpt.resource.name` |
 
 The log attributes take the producer's vocabulary (`aix.errpt.*`), as `winlog.*` does for the Windows Event Log; the metrics stay under `senhub.*`.
+
+Design note: the summary listing was chosen because the `Detail Data` section in `errpt -a` is free text chosen by whatever logged the entry and can imitate other entries. Detail enrichment is deferred.
 
 Self-metrics (`definitions/errpt.yaml`, `DiscriminantTagsRegistry["errpt"] = {errpt_class, errpt_type}`):
 
 | Metric | Type | Unit | Attributes |
 |---|---|---|---|
-| `senhub.errpt.records_emitted` | counter | `{record}` | — |
+| `senhub.errpt.records_emitted` | counter | `{record}` | none |
 | `senhub.errpt.entries` | counter | `{entry}` | `aix.errpt.class`, `aix.errpt.type` |
-| `senhub.errpt.last_sequence` | gauge | `1` | — |
+| `senhub.errpt.parse_errors` | counter | `{line}` | none |
+
+Filters remain `classes`, `types`, and `exclude_identifiers`. The default interval is 60 s. The probe is available on the free tier, supports AIX only, is experimental, and has not yet run on a real partition.
 
 ## 6bis. Single vocabulary, two transports — Prometheus + OTLP
 

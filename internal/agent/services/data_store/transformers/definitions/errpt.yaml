@@ -34,14 +34,14 @@ metrics:
     tag_to_attribute:
       errpt_class: aix.errpt.class
       errpt_type: aix.errpt.type
-  - name: "senhub.errpt.last_sequence"
+  - name: "senhub.errpt.parse_errors"
     platforms: ["aix"]
-    channel: "errpt_last_sequence"
-    display_name: "AIX Error Log Last Sequence"
+    channel: "errpt_parse_errors"
+    display_name: "AIX Error Log Parse Errors"
     unit: "#"
     category: "status"
-    description: "Sequence number of the newest entry read"
+    description: "Cumulative count of errpt summary lines skipped because they did not match the expected format"
     otel:
-      name: senhub.errpt.last_sequence
-      unit: "1"
-      type: gauge
+      name: senhub.errpt.parse_errors
+      unit: "{line}"
+      type: counter

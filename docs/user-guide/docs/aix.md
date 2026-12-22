@@ -26,7 +26,7 @@
 | [logicaldisk](probes/logicaldisk.md) | Space and inodes of every local file system (JFS2, JFS); bytes read and written per disk since boot | `mount`, `statfs`, `iostat -d` |
 | [network](probes/network.md) | Packets, errors and drops per interface; bytes are not reported | `netstat -idn` |
 | [process](probes/process.md) | Name, user, CPU, resident and virtual memory, threads and start time per process; open file counts are not reported | `ps`, `/proc/<pid>/psinfo` |
-| [errpt](probes/errpt.md) | New entries of the AIX error log as logs, with counters by class and type | `errpt -a` |
+| [errpt](probes/errpt.md) | New entries of the AIX error log as logs, with counters by class and type | `errpt` |
 
 ### Partition metrics
 

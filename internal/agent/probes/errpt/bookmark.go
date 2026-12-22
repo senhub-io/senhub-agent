@@ -10,15 +10,12 @@ import (
 )
 
 type bookmark struct {
-	LastSequence uint64         `json:"last_sequence"`
-	LastTime     time.Time      `json:"last_time"`
-	Failed       map[uint64]int `json:"failed,omitempty"`
-	NewerCursor  uint64         `json:"newer_cursor,omitempty"`
-	LowerCursor  uint64         `json:"lower_cursor,omitempty"`
+	Minute time.Time      `json:"minute"`
+	Seen   map[string]int `json:"seen,omitempty"`
 }
 
 func loadBookmark(path string) (bookmark, bool, error) {
-	data, err := os.ReadFile(path) // #nosec G304 - the bookmark path is the operator's configuration or the state directory
+	data, err := os.ReadFile(path) // #nosec G304 - the bookmark path is the operator configuration or the state directory
 	if errors.Is(err, os.ErrNotExist) {
 		return bookmark{}, false, nil
 	}

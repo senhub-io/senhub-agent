@@ -10,11 +10,10 @@
 
 # AIX Error Log Probe
 
-The `errpt` probe reads the AIX error log, the one `errpt` prints, and ships
+The `errpt` probe reads the summary listing of the AIX error log and ships
 each new entry as a structured OTel log record through the
 [OTLP storage](../otlp.md). It also counts the entries it publishes by class
-and type, so a dashboard or an alert rule can watch for hardware errors
-without reading the logs.
+and type. It has not yet been run on a real AIX partition.
 
 ## Quick start
 
@@ -45,36 +44,18 @@ without reading the logs.
 
 <!-- schema:params:end -->
 
-- `start_at: end` (the default) skips the entries already in the log the
-  first time the probe runs on a host: it records the newest sequence number
-  and publishes what comes after it. `start_at: beginning` publishes the whole
-  log once.
+- `start_at: end` (the default) records the newest minute on the first start
+  and sends nothing. `start_at: beginning` sends the whole log once, oldest
+  first.
 - `classes` are the errpt classes: `H` hardware, `S` software, `O` operator
   notices, `U` undetermined. `types` are the errpt types: `PERM` permanent,
   `PEND` impending loss of availability, `TEMP` temporary, `PERF` performance,
   `INFO` informational, `UNKN` unknown. Both are matched without regard to
   case; empty means everything.
-- `exclude_identifiers` drops entries by their 8-digit errpt identifier (the
-  `IDENTIFIER` column), for example a known noisy message.
+- `exclude_identifiers` drops entries by their 8-digit errpt identifier, for
+  example a known noisy message.
 - Without `bookmark_path`, the position is kept in the agent's state
   directory under the probe's name.
-
-## How it reads the log
-
-Every `interval` seconds the probe runs `errpt -a`, limited with `-s` to the
-entries logged since the minute of the last one it read, to find the sequence
-numbers logged after the last one it published. It then reads each of those
-entries on its own with `errpt -a -l <sequence>` and publishes what that
-command returns, read up to the entry's `Detail Data` section. The position
-(sequence number and time of the newest entry) is saved after each poll, so a
-restart neither repeats nor loses entries. Entries removed by the filters
-still move the position forward.
-
-The second read is a safeguard: the `Detail Data` of an entry is free text chosen by whatever logged it, such as an application or `errlogger`, and could imitate a whole entry in the listing. Candidates are checked in increasing sequence order, and only an entry returned by `errpt -a -l` under its own sequence number is published, so an imitation is neither published nor able to move the position. A candidate is rejected when the command succeeds without that entry. If the command exits nonzero, the candidate is retried at the next polls, and after three consecutive failures it is rejected with a warning. These failure counts are saved with the position. Only a command that cannot start or times out stops the poll. While a failed candidate is being retried, entries confirmed below it are published, the position does not move to or past it, and entries above it wait. A transient error therefore never skips an entry, and a failing imitation stops holding the scan after three polls. A scan that reaches its limit of a few hundred checks per poll logs a warning, and the next poll resumes where it stopped. Since errpt numbers entries consecutively, real entries are always confirmed before any imitation with a higher number. With a sequence number saved, only sequence numbers decide what is new. A first start that confirms nothing saves a time only position, and a first start whose command cannot start or times out retries without a position. For that position and for a recreated log, an entry is new when dated after the saved time minus five minutes of clock tolerance. A recreated log is detected when the saved entry is confirmed absent or fails three times, then lower entries are checked with the same per poll limit and warning. The probe never saves a time more than five minutes ahead of the host clock, discards a saved position dated in the future, and logs a warning when the sequence number jumps by more than 100,000.
-
-If the error log was cleared and recreated (`errclear`, a new `errlog` file),
-its sequence numbers start again below the saved one: the probe logs a warning
-and publishes the entries logged after the saved time.
 
 ## Output
 
@@ -83,29 +64,46 @@ Each entry becomes one log record:
 | Field | Value |
 |---|---|
 | Body | The entry's description, for example `DISK OPERATION ERROR` |
-| Timestamp | The entry's `Date/Time`, read in the host's time zone |
-| Severity | ERROR for `PERM` and `PEND`; WARN for `TEMP`, `PERF` and `UNKN`; INFO for `INFO`. The severity text is the errpt type |
-| `aix.errpt.label`, `aix.errpt.identifier`, `aix.errpt.sequence` | The entry's label, identifier and sequence number |
-| `aix.errpt.class`, `aix.errpt.type` | Class letter and type, as errpt prints them |
-| `aix.errpt.resource.name`, `aix.errpt.resource.class`, `aix.errpt.resource.type`, `aix.errpt.location` | The resource the entry is about, for example `hdisk3`, `disk`, `mpioosdisk` |
-| `aix.errpt.wpar` | The workload partition, `Global` outside a WPAR |
-| `aix.errpt.probable_causes`, `aix.errpt.user_causes`, `aix.errpt.install_causes`, `aix.errpt.failure_causes`, `aix.errpt.recommended_actions` | The corresponding sections, lines joined by `; ` |
+| Timestamp | The entry's minute, read in the host's time zone |
+| Severity | ERROR for `PERM` and `PEND`; WARN for `TEMP`, `PERF` and `UNKN`; INFO for `INFO`. The severity text is the errpt type word |
+| `aix.errpt.identifier` | The entry's errpt identifier |
+| `aix.errpt.type` | The entry type, for example `PERM`, `TEMP`, `INFO` or `UNKN` |
+| `aix.errpt.class` | The class letter: `H`, `S`, `O` or `U` |
+| `aix.errpt.resource.name` | The resource the entry is about, for example `hdisk3` |
 
-The `Detail Data` and `VPD` sections are not sent.
+Detail Data, probable causes, recommended actions, VPD and location are not
+sent.
 
 The records need the OTLP logs export (`signals.logs: true` on the OTLP
 storage). The counters below go to every metric output.
 
 ## Operational notes
 
+- **Reading.** Every `interval` seconds the probe reads only the summary
+  listing with `errpt`, or `errpt -s <mmddHHMMyy>` when limiting the listing
+  by time. It never reads the detailed listing with `errpt -a`. Each summary
+  line has a fixed format: identifier, timestamp to the minute, type letter,
+  class letter, resource name and description. Parsing is strict. A line that
+  does not match is skipped, never interpreted, and counted in
+  `senhub.errpt.parse_errors`.
+- **Position.** The saved position contains the last minute processed and how
+  many times each distinct line was already handled in that minute. Each poll
+  lists from two minutes before the saved minute, and older lines are ignored.
+  For the saved minute, only occurrences beyond the stored count for the same
+  line are new. Later lines are all new. Identical entries in the same minute
+  are counted, not merged.
+- **Cleared logs.** If the log was cleared with `errclear`, the stored counts
+  shrink to what the listing shows. Older lines are never sent again.
+- **Clock.** Lines dated more than five minutes ahead of the host clock wait
+  until the clock catches up. A saved position dated in the future is
+  discarded.
 - **Privileges.** `errpt` reads `/var/adm/ras/errlog`, readable by every user
   on a default AIX installation; no extra right is needed.
-- **Volume.** The error log is small (1 MB by default) and the `-s` filter
-  keeps each poll short, so a 60-second interval costs little.
+- **Volume.** The error log is small (1 MB by default) and the summary listing
+  keeps each poll short, so the default 60 second interval costs little.
 - **Time zone.** Entry times are read in the agent's time zone, which is the
-  host's when the agent runs as a service. If the agent's `TZ` differs from the
-  system's, record times are shifted; the position itself relies on sequence
-  numbers and is not affected.
+  host's when the agent runs as a service. If the agent's `TZ` differs from
+  the system's, record times are shifted.
 
 ## Metric reference
 
@@ -122,6 +120,6 @@ series' tags.
 |---|---|---|---|---|
 | `senhub.errpt.records_emitted` | `senhub.errpt.records_emitted` | AIX Error Log Records Emitted | # | Cumulative count of error log entries published as logs |
 | `senhub.errpt.entries` | `senhub.errpt.entries` | AIX Error Log Entries {errpt_class} {errpt_type} | # | Entries published since the probe started by class and type |
-| `senhub.errpt.last_sequence` | `senhub.errpt.last_sequence` | AIX Error Log Last Sequence | # | Sequence number of the newest entry read |
+| `senhub.errpt.parse_errors` | `senhub.errpt.parse_errors` | AIX Error Log Parse Errors | # | Cumulative count of errpt summary lines skipped because they did not match the expected format |
 
 <!-- schema:metrics:end -->

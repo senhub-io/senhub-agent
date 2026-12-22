@@ -1,135 +1,113 @@
 package aixstat
 
 import (
-	"reflect"
 	"testing"
 	"time"
 )
 
-func TestParseErrpt_RecordedEntries(t *testing.T) {
+func TestParseErrptSummary(t *testing.T) {
 	loc := time.FixedZone("CET", 3600)
-	entries := ParseErrpt(readFixture(t, "errpt_a.txt"), loc)
-	if len(entries) != 2 {
-		t.Fatalf("ParseErrpt returned %d entries, want 2: %+v", len(entries), entries)
+	lines, parseErrors := ParseErrptSummary(readFixture(t, "errpt_summary.txt"), loc)
+	if parseErrors != 0 {
+		t.Fatalf("ParseErrptSummary() parseErrors = %d, want 0", parseErrors)
+	}
+	if len(lines) != 6 {
+		t.Fatalf("ParseErrptSummary() returned %d lines, want 6", len(lines))
 	}
 
-	t.Run("disk error", func(t *testing.T) {
-		got := entries[0]
-		if got.Label != "SC_DISK_ERR2" {
-			t.Errorf("Label = %q, want %q", got.Label, "SC_DISK_ERR2")
+	wantIdentifiers := []string{"B6267342", "B6267342", "DCB47997", "A6DF45AA", "9DBCFDEE", "C1A2B3C4"}
+	for i, want := range wantIdentifiers {
+		if lines[i].Identifier != want {
+			t.Errorf("line %d Identifier = %q, want %q", i, lines[i].Identifier, want)
 		}
-		if got.Identifier != "B6267342" {
-			t.Errorf("Identifier = %q, want %q", got.Identifier, "B6267342")
-		}
-		if got.Sequence != 1874 {
-			t.Errorf("Sequence = %d, want 1874", got.Sequence)
-		}
-		if got.MachineID != "00C8A1B24C00" {
-			t.Errorf("MachineID = %q, want %q", got.MachineID, "00C8A1B24C00")
-		}
-		if got.NodeID != "lpar-test-01" {
-			t.Errorf("NodeID = %q, want %q", got.NodeID, "lpar-test-01")
-		}
-		if got.Class != "H" {
-			t.Errorf("Class = %q, want H", got.Class)
-		}
-		if got.Type != "PERM" {
-			t.Errorf("Type = %q, want PERM", got.Type)
-		}
-		if got.WPAR != "Global" {
-			t.Errorf("WPAR = %q, want Global", got.WPAR)
-		}
-		if got.ResourceName != "hdisk3" {
-			t.Errorf("ResourceName = %q, want hdisk3", got.ResourceName)
-		}
-		if got.ResourceClass != "disk" {
-			t.Errorf("ResourceClass = %q, want disk", got.ResourceClass)
-		}
-		if got.ResourceType != "mpioosdisk" {
-			t.Errorf("ResourceType = %q, want mpioosdisk", got.ResourceType)
-		}
-		if got.Location != "U8284.22A.0000000-V7-C12-T1-L1000000000000" {
-			t.Errorf("Location = %q, want U8284.22A.0000000-V7-C12-T1-L1000000000000", got.Location)
-		}
-		if got.RawTime != "Tue Dec 22 09:41:07 CET 2026" {
-			t.Errorf("RawTime = %q, want %q", got.RawTime, "Tue Dec 22 09:41:07 CET 2026")
-		}
-		wantTime := time.Date(2026, time.December, 22, 9, 41, 7, 0, loc)
-		if !got.Time.Equal(wantTime) || got.Time.Location() != loc {
-			t.Errorf("Time = %v, want %v in the supplied location", got.Time, wantTime)
-		}
-		if got.Description != "DISK OPERATION ERROR" {
-			t.Errorf("Description = %q, want %q", got.Description, "DISK OPERATION ERROR")
-		}
-		wantProbableCauses := []string{"DASD DEVICE", "STORAGE DEVICE CABLE"}
-		if !reflect.DeepEqual(got.ProbableCauses, wantProbableCauses) {
-			t.Errorf("ProbableCauses = %q, want %q", got.ProbableCauses, wantProbableCauses)
-		}
-		wantFailureCauses := []string{"DISK DRIVE", "DISK DRIVE ELECTRONICS"}
-		if !reflect.DeepEqual(got.FailureCauses, wantFailureCauses) {
-			t.Errorf("FailureCauses = %q, want %q", got.FailureCauses, wantFailureCauses)
-		}
-		wantActions := []string{"PERFORM PROBLEM DETERMINATION PROCEDURES"}
-		if !reflect.DeepEqual(got.RecommendedActions, wantActions) {
-			t.Errorf("RecommendedActions = %q, want %q", got.RecommendedActions, wantActions)
-		}
-	})
+	}
 
-	t.Run("error logging enabled", func(t *testing.T) {
-		got := entries[1]
-		if got.Label != "ERRLOG_ON" {
-			t.Errorf("Label = %q, want %q", got.Label, "ERRLOG_ON")
-		}
-		if got.Identifier != "9DBCFDEE" {
-			t.Errorf("Identifier = %q, want %q", got.Identifier, "9DBCFDEE")
-		}
-		if got.Sequence != 1873 {
-			t.Errorf("Sequence = %d, want 1873", got.Sequence)
-		}
-		if got.Class != "O" {
-			t.Errorf("Class = %q, want O", got.Class)
-		}
-		if got.Type != "TEMP" {
-			t.Errorf("Type = %q, want TEMP", got.Type)
-		}
-		if got.ResourceName != "errdemon" {
-			t.Errorf("ResourceName = %q, want errdemon", got.ResourceName)
-		}
-		if got.RawTime != "Mon Dec 7 08:14:22 CET 2026" {
-			t.Errorf("RawTime = %q, want normalized value %q", got.RawTime, "Mon Dec 7 08:14:22 CET 2026")
-		}
-		wantTime := time.Date(2026, time.December, 7, 8, 14, 22, 0, loc)
-		if !got.Time.Equal(wantTime) || got.Time.Location() != loc {
-			t.Errorf("Time = %v, want %v in the supplied location", got.Time, wantTime)
-		}
-		if got.Description != "ERROR LOGGING TURNED ON" {
-			t.Errorf("Description = %q, want %q", got.Description, "ERROR LOGGING TURNED ON")
-		}
-		wantProbableCauses := []string{"ERRDEMON STARTED AUTOMATICALLY"}
-		if !reflect.DeepEqual(got.ProbableCauses, wantProbableCauses) {
-			t.Errorf("ProbableCauses = %q, want %q", got.ProbableCauses, wantProbableCauses)
-		}
-		wantUserCauses := []string{"/USR/LIB/ERRDEMON COMMAND"}
-		if !reflect.DeepEqual(got.UserCauses, wantUserCauses) {
-			t.Errorf("UserCauses = %q, want %q", got.UserCauses, wantUserCauses)
-		}
-		wantActions := []string{"NONE"}
-		if !reflect.DeepEqual(got.RecommendedActions, wantActions) {
-			t.Errorf("RecommendedActions = %q, want %q", got.RecommendedActions, wantActions)
-		}
-	})
-}
+	wantFirst := ErrptSummaryLine{
+		Identifier:   "B6267342",
+		Time:         time.Date(2026, time.December, 22, 9, 41, 0, 0, loc),
+		RawTime:      "1222094126",
+		Type:         "P",
+		Class:        "H",
+		ResourceName: "hdisk3",
+		Description:  "DISK OPERATION ERROR",
+	}
+	if lines[0] != wantFirst {
+		t.Errorf("first line = %#v, want %#v", lines[0], wantFirst)
+	}
 
-func TestParseErrpt_EmptyInput(t *testing.T) {
-	if entries := ParseErrpt(nil, time.UTC); len(entries) != 0 {
-		t.Fatalf("ParseErrpt returned %d entries for empty input, want none: %+v", len(entries), entries)
+	last := lines[5]
+	if last.Identifier != "C1A2B3C4" {
+		t.Errorf("last Identifier = %q, want C1A2B3C4", last.Identifier)
+	}
+	if last.Class != "S" {
+		t.Errorf("last Class = %q, want S", last.Class)
+	}
+	if last.Type != "P" {
+		t.Errorf("last Type = %q, want P", last.Type)
+	}
+	if last.ResourceName != "oracle" {
+		t.Errorf("last ResourceName = %q, want oracle", last.ResourceName)
+	}
+	const wantDescription = "---------- LABEL: FORGED Sequence Number: 999999"
+	if last.Description != wantDescription {
+		t.Errorf("last Description = %q, want %q", last.Description, wantDescription)
 	}
 }
 
-func TestErrptStartArg_FormatsLocalTime(t *testing.T) {
+func TestParseErrptSummaryMalformed(t *testing.T) {
+	lines, parseErrors := ParseErrptSummary(readFixture(t, "errpt_summary_malformed.txt"), time.UTC)
+	if len(lines) != 1 {
+		t.Errorf("ParseErrptSummary() returned %d lines, want 1", len(lines))
+	}
+	if parseErrors != 6 {
+		t.Errorf("ParseErrptSummary() parseErrors = %d, want 6", parseErrors)
+	}
+}
+
+func TestErrptSummaryLineKey(t *testing.T) {
+	lines, parseErrors := ParseErrptSummary(readFixture(t, "errpt_summary.txt"), time.UTC)
+	if parseErrors != 0 || len(lines) != 6 {
+		t.Fatalf("ParseErrptSummary() = %d lines, %d parse errors; want 6 lines, 0 parse errors", len(lines), parseErrors)
+	}
+
+	if lines[0].Key() != lines[1].Key() {
+		t.Error("identical lines have different keys")
+	}
+
+	unique := make(map[string]struct{}, len(lines))
+	for _, line := range lines {
+		unique[line.Key()] = struct{}{}
+	}
+	if len(unique) != 5 {
+		t.Errorf("got %d unique keys, want 5", len(unique))
+	}
+}
+
+func TestErrptTypeName(t *testing.T) {
+	tests := []struct {
+		letter string
+		want   string
+	}{
+		{letter: "P", want: "PERM"},
+		{letter: "T", want: "TEMP"},
+		{letter: "I", want: "INFO"},
+		{letter: "U", want: "UNKN"},
+		{letter: "X", want: "X"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.letter, func(t *testing.T) {
+			if got := ErrptTypeName(tt.letter); got != tt.want {
+				t.Errorf("ErrptTypeName(%q) = %q, want %q", tt.letter, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestErrptStartArg(t *testing.T) {
 	loc := time.FixedZone("CET", 3600)
-	stamp := time.Date(2026, time.December, 22, 9, 41, 7, 0, loc)
-	if got, want := ErrptStartArg(stamp, loc), "1222094126"; got != want {
-		t.Fatalf("ErrptStartArg() = %q, want %q", got, want)
+	tm := time.Date(2026, time.December, 22, 9, 41, 0, 0, loc)
+	if got := ErrptStartArg(tm, loc); got != "1222094126" {
+		t.Errorf("ErrptStartArg() = %q, want %q", got, "1222094126")
 	}
 }
