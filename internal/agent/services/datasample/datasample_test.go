@@ -199,7 +199,7 @@ func TestRecord_MasksSecrets(t *testing.T) {
 	b.Record([]datapoint.DataPoint{dp("db", "sql", "query", 1,
 		tags.Tag{Key: "password", Value: "hunter2-SECRET"},
 		tags.Tag{Key: "api_token", Value: "tok-SECRET"},
-		tags.Tag{Key: "endpoint", Value: "https://user:pw-SECRET@example.invalid/x?access_token=q-SECRET"},
+		tags.Tag{Key: "endpoint", Value: "https://user:pw-SECRET@example.invalid/x?access_token=q-SECRET"}, // #nosec G101 -- masking fixture, not a credential
 		tags.Tag{Key: "message", Value: "login failed password=msg-SECRET"},
 		tags.Tag{Key: "host", Value: "db1"},
 	)}, nil)

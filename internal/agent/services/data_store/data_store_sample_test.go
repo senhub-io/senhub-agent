@@ -138,7 +138,7 @@ func TestGetCallback_SampleMasksSecretTags(t *testing.T) {
 		"cpu",
 		1,
 		tags.Tag{Key: "password", Value: "p-SECRET"},
-		tags.Tag{Key: "endpoint", Value: "https://u:pw-SECRET@example.invalid/"},
+		tags.Tag{Key: "endpoint", Value: "https://u:pw-SECRET@example.invalid/"}, // #nosec G101 -- masking fixture, not a credential
 	))
 
 	snapshot := datasample.Default().Snapshot("", 20)
