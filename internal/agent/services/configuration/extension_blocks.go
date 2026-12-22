@@ -33,16 +33,16 @@ func (lc *LocalConfiguration) ExtensionBlock(name string) (map[string]interface{
 }
 
 // ExtensionBlockOf returns a deep copy of the named extension block of
-// data. A block written as something other than a mapping is reported
-// absent.
+// data. A block written as something other than a mapping returns a nil
+// map and true; an empty or missing block returns nil, false.
 func ExtensionBlockOf(data LocalConfigurationData, name string) (map[string]interface{}, bool) {
 	v, ok := data.Extensions[name]
-	if !ok {
+	if !ok || v == nil {
 		return nil, false
 	}
 	block, ok := deepCopyValue(v).(map[string]interface{})
 	if !ok {
-		return nil, false
+		return nil, true
 	}
 	return block, true
 }

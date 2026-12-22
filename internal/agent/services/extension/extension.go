@@ -58,8 +58,9 @@ type Host interface {
 	// Logger is the agent's logger.
 	Logger() *logger.Logger
 	// ConfigBlock returns a copy of the named top-level block of the
-	// configuration, references substituted. Only a block an extension
-	// declared as its ConfigBlock is kept by the loader.
+	// configuration, references substituted. A block written as something
+	// other than a mapping gives a nil map and true. Only a block an
+	// extension declared as its ConfigBlock is kept by the loader.
 	ConfigBlock(name string) (map[string]any, bool)
 	// OnConfigChange registers fn, called after each configuration
 	// reload that changed something.

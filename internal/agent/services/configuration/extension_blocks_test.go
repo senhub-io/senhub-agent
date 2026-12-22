@@ -140,3 +140,51 @@ func TestExtensionBlockChangeIsAReload(t *testing.T) {
 		t.Error("an identical extension block must not be reported as changed")
 	}
 }
+
+// TestABlockThatIsNotAMappingIsPresent verifies extension block lookup
+// for non-mapping and missing values.
+func TestABlockThatIsNotAMappingIsPresent(t *testing.T) {
+	tests := []struct {
+		name        string
+		value       interface{}
+		want        map[string]interface{}
+		wantPresent bool
+	}{
+		{name: "mapping", value: map[string]interface{}{"a": 1}, want: map[string]interface{}{"a": 1}, wantPresent: true},
+		{name: "empty mapping", value: map[string]interface{}{}, want: map[string]interface{}{}, wantPresent: true},
+		{name: "text", value: "x", want: nil, wantPresent: true},
+		{name: "list", value: []interface{}{"x"}, want: nil, wantPresent: true},
+		{name: "nil", value: nil, want: nil, wantPresent: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := LocalConfigurationData{Extensions: map[string]interface{}{"sample": tt.value}}
+			got, present := ExtensionBlockOf(data, "sample")
+			if present != tt.wantPresent {
+				t.Fatalf("ExtensionBlockOf() present = %v, want %v", present, tt.wantPresent)
+			}
+			if tt.want == nil {
+				if got != nil {
+					t.Fatalf("ExtensionBlockOf() = %#v, want nil", got)
+				}
+				return
+			}
+			if got == nil || len(got) != len(tt.want) {
+				t.Fatalf("ExtensionBlockOf() = %#v, want %#v", got, tt.want)
+			}
+			for key, wantValue := range tt.want {
+				gotValue, ok := got[key]
+				if !ok || gotValue != wantValue {
+					t.Errorf("ExtensionBlockOf()[%q] = %#v, %v; want %#v, true", key, gotValue, ok, wantValue)
+				}
+			}
+		})
+	}
+
+	data := LocalConfigurationData{Extensions: map[string]interface{}{}}
+	got, present := ExtensionBlockOf(data, "sample")
+	if got != nil || present {
+		t.Errorf("ExtensionBlockOf() for missing name = %#v, %v; want nil, false", got, present)
+	}
+}
