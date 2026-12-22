@@ -5,6 +5,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"senhub-agent.go/internal/agent/services/data_store/outputspec"
 	"senhub-agent.go/internal/agent/services/extension"
 )
 
@@ -35,7 +36,7 @@ func (t *overlayTarget) withReportedParams(outputs []extension.OverlayOutput) []
 
 		var targetParams []string
 		for key := range masked[name] {
-			if extension.IsTargetParam(key) {
+			if outputTargetParam(outputs[i].Type, key) {
 				targetParams = append(targetParams, key)
 			}
 		}
@@ -70,6 +71,10 @@ func (t *overlayTarget) typeConfigured(outputType string) bool {
 
 func (t *overlayTarget) AddOutput(o extension.ManagedOutput) bool {
 	if o.Name == "" || o.Type == "" || t.typeConfigured(o.Type) {
+		return false
+	}
+	if refusal := OutputAdoptionRefusal(nil, o, t.configPath); refusal != "" {
+		log.Warn().Str("output", o.Name).Str("reason", refusal).Msg("Managed output not added")
 		return false
 	}
 
@@ -108,32 +113,9 @@ func (t *overlayTarget) AdoptOutput(o extension.ManagedOutput) bool {
 	}
 
 	local := t.cfg.Storage[i]
-	if local.Name != o.Type {
+	if refusal := OutputAdoptionRefusal(&local, o, t.configPath); refusal != "" {
+		log.Warn().Str("output", o.Name).Str("reason", refusal).Msg("Adoption not applied")
 		return false
-	}
-
-	retargets := false
-	for k, v := range o.Params {
-		if !extension.IsTargetParam(k) {
-			continue
-		}
-		localValue, exists := local.Params[k]
-		if !exists || !sameParamValue(v, localValue) {
-			retargets = true
-			break
-		}
-	}
-	if retargets {
-		_, secretBearing, ok := reportedOutputs(t.configPath)
-		list, listed := secretBearing[o.Name]
-		if !ok || !listed {
-			return false
-		}
-		for _, name := range list {
-			if _, exists := o.Params[name]; !exists {
-				return false
-			}
-		}
 	}
 
 	resolved, err := resolveManagedParams(o.Params)
@@ -171,4 +153,20 @@ func (t *overlayTarget) AdoptOutput(o extension.ManagedOutput) bool {
 	storage[i] = adopted
 	t.cfg.Storage = storage
 	return true
+}
+
+// outputTargetParam reports whether a top-level parameter of the output type
+// says where data goes or where the output listens, as its specification
+// declares; without a specification the key name decides.
+func outputTargetParam(outputType, key string) bool {
+	out, ok := outputspec.For(outputType)
+	if !ok {
+		return extension.IsTargetParam(key)
+	}
+	for _, p := range out.Params {
+		if p.Key == key {
+			return p.Destination || p.Inbound
+		}
+	}
+	return false
 }

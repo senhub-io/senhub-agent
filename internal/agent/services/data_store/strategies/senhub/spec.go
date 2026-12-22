@@ -11,7 +11,7 @@ func init() {
 		Summary:  "Pushes metrics to the SenHub intake, authenticated by the agent key.",
 		DocsPath: "docs/user-guide/docs/configuration.md",
 		Params: []spec.ParamSpec{
-			{Key: "interval", Kind: spec.KindDuration, Default: "5s", Essential: true, Group: "delivery", Description: "Push cadence"},
+			{Key: "interval", Kind: spec.KindDuration, Default: "5s", Essential: true, Group: "delivery", Description: "Push cadence", AdoptOverridable: true},
 		},
 	})
 }

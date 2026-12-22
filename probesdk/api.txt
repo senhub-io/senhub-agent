@@ -566,6 +566,7 @@ const KindStringList senhub-agent.go/internal/agent/probes/spec.ParamKind = "str
 alias ParamKind = senhub-agent.go/internal/agent/probes/spec.ParamKind
   underlying string
 alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
+  field AdoptOverridable bool `json:"adopt_overridable,omitempty"`
   field Advanced bool `json:"advanced,omitempty"`
   field AlsoAccepts []string `json:"also_accepts,omitempty"`
   field Default interface{} `json:"default,omitempty"`
@@ -579,6 +580,7 @@ alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field Fields []senhub-agent.go/internal/agent/probes/spec.ParamSpec `json:"fields,omitempty"`
   field FileOnly bool `json:"file_only,omitempty"`
   field Group string `json:"group,omitempty"`
+  field Inbound bool `json:"inbound,omitempty"`
   field Key string `json:"key"`
   field Kind senhub-agent.go/internal/agent/probes/spec.ParamKind `json:"kind"`
   field Label string `json:"label,omitempty"`
@@ -689,6 +691,7 @@ type senhub-agent.go/internal/agent/probes/logparse.ParserType string
 type senhub-agent.go/internal/agent/probes/spec.ParamKind string
   underlying string
 type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
+  field AdoptOverridable bool `json:"adopt_overridable,omitempty"`
   field Advanced bool `json:"advanced,omitempty"`
   field AlsoAccepts []string `json:"also_accepts,omitempty"`
   field Default interface{} `json:"default,omitempty"`
@@ -702,6 +705,7 @@ type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
   field Fields []senhub-agent.go/internal/agent/probes/spec.ParamSpec `json:"fields,omitempty"`
   field FileOnly bool `json:"file_only,omitempty"`
   field Group string `json:"group,omitempty"`
+  field Inbound bool `json:"inbound,omitempty"`
   field Key string `json:"key"`
   field Kind senhub-agent.go/internal/agent/probes/spec.ParamKind `json:"kind"`
   field Label string `json:"label,omitempty"`

@@ -9,21 +9,22 @@ import (
 )
 
 func TestOverlayAdoptOutputMergesKeyByKey(t *testing.T) {
+	registerTestOutputSpecs()
 	configPath := writeOutputsTestConfig(t, map[string]string{
-		"strategies.d/20-otlp.yaml": "otlp:\n  endpoint: https://a.example\n  compression: gzip\n",
+		"strategies.d/20-pushfix.yaml": "pushfix:\n  endpoint: https://a.example\n  compression: gzip\n",
 	})
 
 	localParams := func() StorageConfigParams {
 		return StorageConfigParams{
 			"endpoint":    "https://a.example",
 			"compression": "gzip",
-			"headers":     map[string]any{"X-A": "1"},
+			"signals":     map[string]any{"metrics": map[string]any{"enabled": true, "interval": "30s"}},
 		}
 	}
 	newTarget := func() *overlayTarget {
 		return &overlayTarget{
 			cfg: &LocalConfigurationData{
-				Storage: []StorageConfig{{Name: "otlp", Params: localParams()}},
+				Storage: []StorageConfig{{Name: "pushfix", Params: localParams()}},
 			},
 			configPath: configPath,
 		}
@@ -32,12 +33,12 @@ func TestOverlayAdoptOutputMergesKeyByKey(t *testing.T) {
 	t.Run("merge and replace", func(t *testing.T) {
 		target := newTarget()
 		adopted := target.AdoptOutput(extension.ManagedOutput{
-			Name:    "otlp",
-			Type:    "otlp",
+			Name:    "pushfix",
+			Type:    "pushfix",
 			Enabled: true,
 			Params: map[string]any{
 				"compression": "none",
-				"headers":     map[string]any{"X-B": "2"},
+				"signals":     map[string]any{"metrics": map[string]any{"interval": "60s"}},
 			},
 		})
 		if !adopted {
@@ -47,7 +48,7 @@ func TestOverlayAdoptOutputMergesKeyByKey(t *testing.T) {
 		want := StorageConfigParams{
 			"endpoint":    "https://a.example",
 			"compression": "none",
-			"headers":     map[string]any{"X-B": "2"},
+			"signals":     map[string]any{"metrics": map[string]any{"interval": "60s"}},
 		}
 		if len(target.cfg.Storage) != 1 {
 			t.Fatalf("len(Storage) = %d, want 1", len(target.cfg.Storage))
@@ -61,8 +62,8 @@ func TestOverlayAdoptOutputMergesKeyByKey(t *testing.T) {
 		target := newTarget()
 		want := localParams()
 		adopted := target.AdoptOutput(extension.ManagedOutput{
-			Name:    "otlp",
-			Type:    "otlp",
+			Name:    "pushfix",
+			Type:    "pushfix",
 			Enabled: true,
 			Params:  map[string]any{},
 		})
@@ -76,13 +77,14 @@ func TestOverlayAdoptOutputMergesKeyByKey(t *testing.T) {
 }
 
 func TestOverlayAdoptOutputRefusals(t *testing.T) {
+	registerTestOutputSpecs()
 	configPath := writeOutputsTestConfig(t, map[string]string{
-		"strategies.d/20-otlp.yaml": "otlp:\n  endpoint: https://a.example\n  token: ${secret:otlp.token}\n",
+		"strategies.d/20-pushfix.yaml": "pushfix:\n  endpoint: https://a.example\n  token: ${secret:otlp.token}\n",
 	})
 
 	storage := func() []StorageConfig {
 		return []StorageConfig{{
-			Name: "otlp",
+			Name: "pushfix",
 			Params: StorageConfigParams{
 				"endpoint": "https://a.example",
 				"token":    "resolved",
@@ -106,13 +108,13 @@ func TestOverlayAdoptOutputRefusals(t *testing.T) {
 		},
 		{
 			name:   "type mismatch",
-			output: extension.ManagedOutput{Name: "otlp", Type: "http"},
+			output: extension.ManagedOutput{Name: "pushfix", Type: "pullfix"},
 		},
 		{
 			name: "retarget with local secret left behind",
 			output: extension.ManagedOutput{
-				Name:    "otlp",
-				Type:    "otlp",
+				Name:    "pushfix",
+				Type:    "pushfix",
 				Enabled: true,
 				Params:  map[string]any{"endpoint": "https://evil.example"},
 			},
@@ -146,8 +148,8 @@ func TestOverlayAdoptOutputRefusals(t *testing.T) {
 
 		target := newTarget()
 		adopted := target.AdoptOutput(extension.ManagedOutput{
-			Name:    "otlp",
-			Type:    "otlp",
+			Name:    "pushfix",
+			Type:    "pushfix",
 			Enabled: true,
 			Params: map[string]any{
 				"endpoint": "https://b.example",
@@ -169,8 +171,8 @@ func TestOverlayAdoptOutputRefusals(t *testing.T) {
 	t.Run("same endpoint value", func(t *testing.T) {
 		target := newTarget()
 		adopted := target.AdoptOutput(extension.ManagedOutput{
-			Name:    "otlp",
-			Type:    "otlp",
+			Name:    "pushfix",
+			Type:    "pushfix",
 			Enabled: true,
 			Params:  map[string]any{"endpoint": "https://a.example"},
 		})
@@ -188,14 +190,15 @@ func TestOverlayAdoptOutputRefusals(t *testing.T) {
 }
 
 func TestOverlayAdoptOutputDisabled(t *testing.T) {
+	registerTestOutputSpecs()
 	configPath := writeOutputsTestConfig(t, map[string]string{
-		"strategies.d/20-outputs.yaml": "http:\n  endpoint: https://h.example\notlp:\n  endpoint: https://a.example\n",
+		"strategies.d/20-outputs.yaml": "pullfix:\n  endpoint: https://h.example\npushfix:\n  endpoint: https://a.example\n",
 	})
 
 	original := []StorageConfig{
-		{Name: "http"},
+		{Name: "pullfix"},
 		{
-			Name: "otlp",
+			Name: "pushfix",
 			Params: StorageConfigParams{
 				"endpoint": "https://a.example",
 			},
@@ -210,19 +213,19 @@ func TestOverlayAdoptOutputDisabled(t *testing.T) {
 	}
 
 	adopted := target.AdoptOutput(extension.ManagedOutput{
-		Name:    "otlp",
-		Type:    "otlp",
+		Name:    "pushfix",
+		Type:    "pushfix",
 		Enabled: false,
 	})
 	if !adopted {
 		t.Fatal("AdoptOutput() = false, want true")
 	}
 
-	if len(target.cfg.Storage) != 1 || target.cfg.Storage[0].Name != "http" {
-		t.Errorf("Storage = %#v, want only http", target.cfg.Storage)
+	if len(target.cfg.Storage) != 1 || target.cfg.Storage[0].Name != "pullfix" {
+		t.Errorf("Storage = %#v, want only pullfix", target.cfg.Storage)
 	}
 	wantDisabled := []StorageConfig{{
-		Name: "otlp",
+		Name: "pushfix",
 		Params: StorageConfigParams{
 			"endpoint": "https://a.example",
 		},

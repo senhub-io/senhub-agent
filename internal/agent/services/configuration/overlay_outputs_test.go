@@ -38,16 +38,17 @@ func writeOutputsTestConfig(t *testing.T, files map[string]string) string {
 }
 
 func TestOverlayOutputsReportMaskedParams(t *testing.T) {
+	registerTestOutputSpecs()
 	configPath := writeOutputsTestConfig(t, map[string]string{
-		"strategies.d/00-http.yaml": "http:\n  port: 8080\n",
-		"strategies.d/20-otlp.yaml": "otlp:\n  endpoint: https://collector.example:4318\n  headers:\n    Authorization: Bearer abc123\n  token: s3cret\n",
+		"strategies.d/00-pullfix.yaml": "pullfix:\n  port: 8080\n",
+		"strategies.d/20-pushfix.yaml": "pushfix:\n  endpoint: https://collector.example:4318\n  headers:\n    Authorization: Bearer abc123\n  token: s3cret\n",
 	})
 
 	target := overlayTarget{
 		cfg: &LocalConfigurationData{
 			Storage: []StorageConfig{
-				{Name: "http", Params: StorageConfigParams{"port": 8080}},
-				{Name: "otlp", Params: StorageConfigParams{"endpoint": "https://collector.example:4318"}},
+				{Name: "pullfix", Params: StorageConfigParams{"port": 8080}},
+				{Name: "pushfix", Params: StorageConfigParams{"endpoint": "https://collector.example:4318"}},
 			},
 		},
 		configPath: configPath,
@@ -61,48 +62,49 @@ func TestOverlayOutputsReportMaskedParams(t *testing.T) {
 	var httpOutput, otlpOutput *extension.OverlayOutput
 	for i := range outputs {
 		switch outputs[i].Name {
-		case "http":
+		case "pullfix":
 			httpOutput = &outputs[i]
-		case "otlp":
+		case "pushfix":
 			otlpOutput = &outputs[i]
 		}
 	}
 	if httpOutput == nil {
-		t.Fatal("http output is missing")
+		t.Fatal("pullfix output is missing")
 	}
 	if otlpOutput == nil {
-		t.Fatal("otlp output is missing")
+		t.Fatal("pushfix output is missing")
 	}
 
-	if otlpOutput.File != "strategies.d/20-otlp.yaml" {
-		t.Errorf("otlp File = %q, want %q", otlpOutput.File, "strategies.d/20-otlp.yaml")
+	if otlpOutput.File != "strategies.d/20-pushfix.yaml" {
+		t.Errorf("pushfix File = %q, want %q", otlpOutput.File, "strategies.d/20-pushfix.yaml")
 	}
-	if otlpOutput.Type != "otlp" {
-		t.Errorf("otlp Type = %q, want %q", otlpOutput.Type, "otlp")
+	if otlpOutput.Type != "pushfix" {
+		t.Errorf("pushfix Type = %q, want %q", otlpOutput.Type, "pushfix")
 	}
 	if got := otlpOutput.Params["token"]; got != "***" {
-		t.Errorf("otlp token = %#v, want %q", got, "***")
+		t.Errorf("pushfix token = %#v, want %q", got, "***")
 	}
 	if !containsOutputString(otlpOutput.TargetParams, "endpoint") {
-		t.Errorf("otlp TargetParams = %v, want endpoint", otlpOutput.TargetParams)
+		t.Errorf("pushfix TargetParams = %v, want endpoint", otlpOutput.TargetParams)
 	}
 	if !containsOutputString(otlpOutput.SecretParams, "token") {
-		t.Errorf("otlp SecretParams = %v, want token", otlpOutput.SecretParams)
+		t.Errorf("pushfix SecretParams = %v, want token", otlpOutput.SecretParams)
 	}
 
 	reported := fmt.Sprint(otlpOutput.Params)
 	for _, secret := range []string{"s3cret", "abc123"} {
 		if strings.Contains(reported, secret) {
-			t.Errorf("reported otlp params contain secret %q: %s", secret, reported)
+			t.Errorf("reported pushfix params contain secret %q: %s", secret, reported)
 		}
 	}
 
 	if want := []string{"port"}; !reflect.DeepEqual(httpOutput.TargetParams, want) {
-		t.Errorf("http TargetParams = %v, want %v", httpOutput.TargetParams, want)
+		t.Errorf("pullfix TargetParams = %v, want %v", httpOutput.TargetParams, want)
 	}
 }
 
 func TestOverlayAddOutput(t *testing.T) {
+	registerTestOutputSpecs()
 	originalResolveSecret := resolveSecretFunc
 	resolveSecretFunc = func(name, def string, optional bool) (string, error) {
 		return "", errors.New("secret resolution disabled")
@@ -123,32 +125,32 @@ func TestOverlayAddOutput(t *testing.T) {
 		{
 			name: "enabled output",
 			output: extension.ManagedOutput{
-				Name:    "otlp",
-				Type:    "otlp",
+				Name:    "pushfix",
+				Type:    "pushfix",
 				Enabled: true,
 				Params:  map[string]any{"endpoint": "https://a.example"},
 			},
 			wantOK:      true,
 			wantStorage: 2,
-			wantName:    "otlp",
+			wantName:    "pushfix",
 		},
 		{
 			name: "labeled output",
 			output: extension.ManagedOutput{
 				Name:    "central",
-				Type:    "otlp",
+				Type:    "pushfix",
 				Enabled: true,
 			},
 			wantOK:      true,
 			wantStorage: 2,
-			wantName:    "otlp",
+			wantName:    "pushfix",
 			wantLabel:   "central",
 		},
 		{
 			name: "type already configured",
 			output: extension.ManagedOutput{
 				Name:    "http2",
-				Type:    "http",
+				Type:    "pullfix",
 				Enabled: true,
 			},
 			wantStorage: 1,
@@ -156,27 +158,27 @@ func TestOverlayAddOutput(t *testing.T) {
 		{
 			name: "empty name",
 			output: extension.ManagedOutput{
-				Type: "otlp",
+				Type: "pushfix",
 			},
 			wantStorage: 1,
 		},
 		{
 			name: "disabled output",
 			output: extension.ManagedOutput{
-				Name:    "otlp",
-				Type:    "otlp",
+				Name:    "pushfix",
+				Type:    "pushfix",
 				Enabled: false,
 			},
 			wantOK:       true,
 			wantStorage:  1,
 			wantDisabled: 1,
-			wantName:     "otlp",
+			wantName:     "pushfix",
 		},
 		{
 			name: "environment reference is not resolvable",
 			output: extension.ManagedOutput{
-				Name:    "otlp",
-				Type:    "otlp",
+				Name:    "pushfix",
+				Type:    "pushfix",
 				Enabled: true,
 				Params:  map[string]any{"token": "${env:X}"},
 			},
@@ -188,7 +190,7 @@ func TestOverlayAddOutput(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			target := overlayTarget{
 				cfg: &LocalConfigurationData{
-					Storage: []StorageConfig{{Name: "http"}},
+					Storage: []StorageConfig{{Name: "pullfix"}},
 				},
 			}
 			initialStorage := append([]StorageConfig(nil), target.cfg.Storage...)
