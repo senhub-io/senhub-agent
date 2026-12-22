@@ -1,5 +1,5 @@
 !!! info
-    **License: Free** — part of the universal collection tier.
+    **License: Core** — part of the universal collection.
 
 !!! warning
     **AIX only, experimental.** The probe reads the AIX error log with the

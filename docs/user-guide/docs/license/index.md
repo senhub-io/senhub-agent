@@ -45,7 +45,7 @@ estate from the license control: not the number of agents, nor their
 identity, nor the probes you enable, nor the machines you monitor.
 
 **Expiry degrades, it does not stop.** The licensed probes keep working
-for at least seven days after a token expires, then stop collecting. The agent keeps running, the free
+for at least seven days after a token expires, then stop collecting. The agent keeps running, the Core
 probes keep collecting, and the configured outputs keep sending.
 
 ## Third-party components
@@ -62,6 +62,8 @@ The probe catalogue marks each type. In the web console, the Probes page
 shows a lock on a type that needs one and names the reason; a type that
 does not run on your operating system says so instead, so a lock always
 means a license and never a platform.
+
+In licence files and configuration the tier values remain `free`, `pro` and `enterprise`; `free` is the Core offer, `pro` and `enterprise` are the Enterprise offer.
 
 From the command line:
 

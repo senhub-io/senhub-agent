@@ -2,7 +2,7 @@
 
 # http_check — HTTP(S) checks with TLS expiry
 
-Free tier. Checks a list of URLs every cycle: status validation, latency
+Core offer. Checks a list of URLs every cycle: status validation, latency
 broken down by phase (DNS, connect, TLS handshake, time-to-first-byte,
 total), response size, optional content matching — and the remaining
 validity of the TLS certificate as a first-class metric.

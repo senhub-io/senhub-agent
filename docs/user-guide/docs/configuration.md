@@ -193,7 +193,7 @@ has an answer that does not require reading the file.
 
 ### Available Probe Types
 
-The complete list of probe types lives in the [probe catalog](probes/index.md). Each catalog page documents the probe's `type` value, its parameters and metrics, and carries a Free/Pro tier badge.
+The complete list of probe types lives in the [probe catalog](probes/index.md). Each catalog page documents the probe's `type` value, its parameters and metrics, and carries a Core/Enterprise tier badge.
 
 ### Common Probe Parameters
 
@@ -475,7 +475,7 @@ probes:
 
 ### System Monitoring Configuration
 
-A complete system monitoring setup with all free-tier probes:
+A complete system monitoring setup with all Core probes:
 
 ```yaml
 config_version: 3
@@ -641,16 +641,16 @@ This applies to:
 
 ## License
 
-### Free Tier
+### Core offer
 
-Without a license the agent runs every Free-tier probe: the whole universal collection tier — OS/host, logs, network checks, and the application, database and broker probes (MySQL, PostgreSQL, Redis, Kafka, Docker, and more). Each page of the [probe catalog](probes/index.md) shows a Free/Pro tier badge. Only the Pro probes (deep vendor integrations) need a license.
+Without a license the agent runs every Core probe: the whole universal collection — OS/host, logs, network checks, and the application, database and broker probes (MySQL, PostgreSQL, Redis, Kafka, Docker, and more). Each page of the [probe catalog](probes/index.md) shows a Core/Enterprise tier badge. Only the Enterprise probes (deep vendor integrations) need a license.
 
 ### Obtaining a License
 
 Contact SenHub support (support@senhub.io) to request a license token. Specify the probe types you need:
 
-- **Pro license**: adds the deep vendor, HA, cloud and active-check integrations — `citrix`, `netscaler`, `veeam`, `redfish`, `ibmi`, `powerstore`, `mssql_ha`, `oracle_enterprise`, `oracle_adr`, `hyperv_ha`, `vsphere_ha`, `ad_hybrid`, `exchange_online`, `azure_container_apps`, `azure_container_app_jobs`, `azure_monitor`, `azure_log_query`, `entra_id`, `ping_gateway`, `ping_webapp`, `load_webapp`
-- **Enterprise license**: all current and future probe types
+- **Enterprise license, tier `pro`**: adds the deep vendor, HA, cloud and active-check integrations — `citrix`, `netscaler`, `veeam`, `redfish`, `ibmi`, `powerstore`, `mssql_ha`, `oracle_enterprise`, `oracle_adr`, `hyperv_ha`, `vsphere_ha`, `ad_hybrid`, `exchange_online`, `azure_container_apps`, `azure_container_app_jobs`, `azure_monitor`, `azure_log_query`, `entra_id`, `ping_gateway`, `ping_webapp`, `load_webapp`
+- **Enterprise license, tier `enterprise`**: all current and future probe types
 
 ### Where the license is stored
 
@@ -733,22 +733,22 @@ Example API response:
 }
 ```
 
-`authorized_probes` lists the Pro probes this license unlocks (Free probes are
+`authorized_probes` lists the Enterprise probes this license unlocks (Core probes are
 always available and are not repeated here). `free_tier_probes` is the full
-Free tier — the whole universal collection tier, abbreviated above; see the
+Core offer — the whole universal collection, abbreviated above; see the
 [probe catalog](probes/index.md) for the tier badge on every probe.
 
 ### License Tiers
 
 | Tier | Available Probes |
 |------|-----------------|
-| **Free** | The universal collection tier — OS/host, logs, network checks, application, database and broker probes. See the [probe catalog](probes/index.md) for the tier badge on each probe. |
-| **Pro** | All free + citrix, netscaler, veeam, redfish, ibmi, powerstore, mssql_ha, oracle_enterprise, oracle_adr, hyperv_ha, vsphere_ha, ad_hybrid, exchange_online, azure_container_apps, azure_container_app_jobs, azure_monitor, azure_log_query, entra_id, ping_gateway, ping_webapp, load_webapp |
-| **Enterprise** | All probes (including future additions) |
+| **Core** (`free`) | The universal collection — OS/host, logs, network checks, application, database and broker probes. See the [probe catalog](probes/index.md) for the tier badge on each probe. |
+| **Enterprise** (`pro`) | All Core probes + citrix, netscaler, veeam, redfish, ibmi, powerstore, mssql_ha, oracle_enterprise, oracle_adr, hyperv_ha, vsphere_ha, ad_hybrid, exchange_online, azure_container_apps, azure_container_app_jobs, azure_monitor, azure_log_query, entra_id, ping_gateway, ping_webapp, load_webapp |
+| **Enterprise** (`enterprise`) | All probes (including future additions) |
 
 ### Grace Period
 
-When a license expires, there is a 7-day grace period during which premium probes continue to work. After the grace period, the agent reverts to free-tier probes only.
+When a license expires, there is a 7-day grace period during which premium probes continue to work. After the grace period, the agent reverts to Core probes only.
 
 ### Other License Commands
 

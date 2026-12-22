@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/syslog.svg" alt="" class="probe-page-logo probe-page-logo-mdi">
 
 !!! info
-    **License: Free**: part of the universal collection tier (moved from Pro in 0.2.2).
+    **License: Core** — part of the universal collection (moved from Enterprise in 0.2.2).
 
 # Syslog
 

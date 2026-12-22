@@ -36,10 +36,10 @@ from a clone instead, replace the `oci://` address with
 `./senhub-agent/charts/senhub-agent`.
 
 That is a first run: the agent watches the node it runs on and pushes to
-SenHub. It needs no licence: the free tier collects everything except the
-Pro probes.
+SenHub. It needs no licence: the Core offer collects everything except the
+Enterprise probes.
 
-To use a Pro probe, add the licence to the same Secret and restart the
+To use an Enterprise probe, add the licence to the same Secret and restart the
 pod:
 
 ```bash
@@ -51,7 +51,7 @@ kubectl -n senhub rollout restart deployment/senhub-agent
 ```
 
 `--set edition=oss` selects the free build of the image, which does not
-contain the Pro probes at all.
+contain the Enterprise probes at all.
 
 Check it started, and read the lines the entrypoint writes about the
 configuration it built:
