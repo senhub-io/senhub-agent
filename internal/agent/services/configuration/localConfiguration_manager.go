@@ -270,7 +270,13 @@ func (lc *LocalConfiguration) generateHTTPStrategyFragment(adminKey string) stri
 	// else can read them, and each route but /health needs a key.
 	// Leaving one out only added a step to every deployment.
 	endpointsCSV := `"prtg", "web", "nagios", "prometheus"`
-	return fmt.Sprintf(HTTPStrategyFragmentTemplate, port, bindAddress, endpointsCSV, adminKey, tlsSection)
+	rendered := fmt.Sprintf(HTTPStrategyFragmentTemplate, port, bindAddress, endpointsCSV, adminKey, tlsSection)
+	if lc.args != nil && !lc.args.EnableHttps && lc.args.HttpPortInsteadOf > 0 {
+		portLine := fmt.Sprintf("  port: %d\n", port)
+		note := chosenHTTPPortNote(lc.args.HttpPortInsteadOf, port)
+		rendered = strings.Replace(rendered, portLine, portLine+note+"\n", 1)
+	}
+	return rendered
 }
 
 // generateAgentKey creates a unique agent key
