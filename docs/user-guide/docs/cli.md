@@ -27,6 +27,7 @@ Which commands use which codes:
 | `status` | service stopped, agent not answering, agent unhealthy, with a dead output or a probe in error | the service manager could not be queried | |
 | `doctor` | at least one check is a warning | at least one check failed | |
 | `config init` | | invalid value, no usable port, nothing written | configuration already present |
+| `config choose-http-port` | | `--check` finds a taken port, or a normal run cannot choose a valid port. | No change is needed. With `--check`, this means the port is not taken. |
 | `config set` | | unknown key, invalid value | the key already holds the value |
 | `install` | | any error | service installed and enabled, unit as `install` writes it, configuration present, binary current |
 | `update` | the binary is installed and the service restarted, but the systemd unit could not be refreshed | the binary could not be installed, or the service does not run it | |
@@ -252,6 +253,15 @@ senhub-agent config set http.bind_address 0.0.0.0
 A key that already holds the value is not written again: the file keeps its content and its modification time, the command prints that there is nothing to do and exits `3`. `--json` prints the key, the value, the fragment edited and `changed`.
 
 Changing `http.port` moves the web console and the PRTG / Nagios / Prometheus endpoints to the new port; reconnect on the new address.
+
+### config choose-http-port
+
+```bash
+sudo senhub-agent config choose-http-port
+sudo senhub-agent config choose-http-port --check
+```
+
+When another program holds the default port 8080, the command writes the first free port from 8081 to 8089. It uses the same address and adds a comment that explains the change. It never changes a non-default port. Use `config set http.port` for that port. The `--check` flag only reports the result and writes nothing. It exits 2 when the port is taken and exits 3 otherwise. The .deb and .rpm packages run the command once during the first installation. After a change, restart the service with `sudo systemctl restart senhub-agent`. The command is not available on Windows.
 
 ### config init
 
