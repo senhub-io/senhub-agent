@@ -58,7 +58,7 @@ func TestCheckSecretValues(t *testing.T) {
 		}}, want: "param_invalid:headers.X-Scope-OrgID"},
 		{name: "case duplicate", values: map[string]any{"headers": map[string]any{
 			"Authorization": ref("a"), "authorization": ref("b"),
-		}}, want: "param_invalid:headers.authorization"},
+		}}, want: "param_invalid:headers"},
 		{name: "name with space", values: map[string]any{"headers": map[string]any{
 			"bad name": ref("a"),
 		}}, want: "param_invalid:headers"},

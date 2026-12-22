@@ -109,7 +109,7 @@ func checkSecretMapping(p ParamSpec, value any, path string) string {
 		}
 		folded := strings.ToLower(name)
 		if _, exists := seen[folded]; exists {
-			return "param_invalid:" + entryPath
+			return "param_invalid:" + path
 		}
 		seen[folded] = struct{}{}
 
