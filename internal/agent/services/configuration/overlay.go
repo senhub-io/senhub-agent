@@ -112,9 +112,10 @@ func (t *overlayTarget) Outputs() []extension.OverlayOutput {
 	out := make([]extension.OverlayOutput, 0, len(t.cfg.Storage))
 	for _, s := range t.cfg.Storage {
 		out = append(out, extension.OverlayOutput{
-			Name: s.Name,
-			Type: s.Name,
-			File: files[s.Name],
+			Name:        s.Name,
+			Type:        s.Name,
+			File:        files[s.Name].File,
+			FileOutputs: files[s.Name].Count,
 		})
 	}
 	return out

@@ -92,6 +92,10 @@ type OverlayOutput struct {
 	// the configuration directory ("strategies.d/20-otlp.yaml"); empty
 	// when the output is written in the main file.
 	File string
+	// FileOutputs is how many outputs File defines; 0 when File is empty.
+	// The loader refuses more than one, but a server must not set aside a
+	// file whose other outputs it would take down with it.
+	FileOutputs int
 }
 
 // DetachedFile is a configuration file the agent set aside as

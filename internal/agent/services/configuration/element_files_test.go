@@ -70,11 +70,14 @@ func TestOutputSourceFiles(t *testing.T) {
 	configPath := writeLayout(t, map[string]string{
 		"strategies.d/00-http.yaml": "http:\n  port: 8080\n",
 		"strategies.d/20-otlp.yaml": "otlp:\n  endpoint: http://localhost:4318\n",
+		"strategies.d/30-two.yaml":  "prometheus:\n  port: 9100\nstatsd:\n  port: 8125\n",
 	})
 
-	want := map[string]string{
-		"http": "strategies.d/00-http.yaml",
-		"otlp": "strategies.d/20-otlp.yaml",
+	want := map[string]elementFile{
+		"http":       {File: "strategies.d/00-http.yaml", Count: 1},
+		"otlp":       {File: "strategies.d/20-otlp.yaml", Count: 1},
+		"prometheus": {File: "strategies.d/30-two.yaml", Count: 2},
+		"statsd":     {File: "strategies.d/30-two.yaml", Count: 2},
 	}
 	if got := outputSourceFiles(configPath); !reflect.DeepEqual(got, want) {
 		t.Fatalf("outputSourceFiles() = %#v, want %#v", got, want)
@@ -350,7 +353,7 @@ func TestOverlayTargetReportsFiles(t *testing.T) {
 	}
 
 	wantOutputs := []extension.OverlayOutput{
-		{Name: "otlp", Type: "otlp", File: "strategies.d/20-otlp.yaml"},
+		{Name: "otlp", Type: "otlp", File: "strategies.d/20-otlp.yaml", FileOutputs: 1},
 	}
 	if got := target.Outputs(); !reflect.DeepEqual(got, wantOutputs) {
 		t.Fatalf("Outputs() = %#v, want %#v", got, wantOutputs)
