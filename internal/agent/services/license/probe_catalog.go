@@ -34,10 +34,12 @@ var paidProbes = map[string]bool{
 	// and Microsoft-cloud integrations.
 	"mssql_ha":          true,
 	"oracle_enterprise": true,
-	"hyperv_ha":         true,
-	"vsphere_ha":        true,
-	"ad_hybrid":         true,
-	"exchange_online":   true,
+	// Oracle ADR diagnostic files read on the database host.
+	"oracle_adr":      true,
+	"hyperv_ha":       true,
+	"vsphere_ha":      true,
+	"ad_hybrid":       true,
+	"exchange_online": true,
 	// Azure Container Apps console log stream, read through ARM.
 	"azure_container_apps": true,
 	// The same subscription's jobs: the verdict, the duration and the

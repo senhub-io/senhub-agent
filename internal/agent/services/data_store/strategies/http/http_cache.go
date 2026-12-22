@@ -220,6 +220,11 @@ var DiscriminantTagsRegistry = map[string][]string{
 		"machine",         // sampled active sessions per client machine
 		"query",           // collector self-measurement per query
 	},
+	"oracle_adr": {
+		"log.file.path", "oracle.adr.source", "oracle.adr.home", "oracle.adr.severity",
+		"oracle.error.code", "oracle.service.name", "client.address", "oracle.client.program",
+		"oracle.listener.result", "oracle.audit.dest", "oracle.audit.anomaly",
+	},
 	"vsphere_ha": {
 		"metric_type",     // category filtering
 		"cluster",         // per-vSAN-cluster health / objects / resync

@@ -156,6 +156,7 @@ nav:
       - IBM i / AS400: probes/ibmi.md
       - SQL Server AlwaysOn: probes/mssql_ha.md
       - Oracle Database (Enterprise): probes/oracle_enterprise.md
+      - Oracle ADR diagnostic files: probes/oracle_adr.md
       - Hyper-V HA: probes/hyperv_ha.md
       - VMware vSphere HA: probes/vsphere_ha.md
       - Azure AD Connect Health: probes/ad_hybrid.md
