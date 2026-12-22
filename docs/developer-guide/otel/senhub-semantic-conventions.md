@@ -2177,6 +2177,7 @@ The `oracle_adr` probe reads database, ASM and listener diagnostic logs on the d
 | `senhub.oracle.audit.files` | Gauge / `{file}` | `oracle.audit.dest` | Current number of files found in the audit directory |
 | `senhub.oracle.audit.size` | Gauge / `By` | `oracle.audit.dest` | Current total size of files found in the audit directory |
 | `senhub.oracle.audit.oldest.age` | Gauge / `s` | `oracle.audit.dest` | Age of the oldest file found in the audit directory |
+| `senhub.oracle.audit.anomalies` | Counter / `{anomaly}` | `oracle.audit.dest`, `oracle.audit.anomaly` | Audit files or records not readable as declared (length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error) |
 
 | Attribute | Type | Source | Notes |
 |---|---|---|---|
@@ -2215,6 +2216,7 @@ The `oracle_adr` probe reads database, ASM and listener diagnostic logs on the d
 | `oracle.audit.terminal` | string | Audit record | Terminal associated with the session |
 | `oracle.audit.userhost` | string | Audit record | User host associated with the session |
 | `oracle.audit.status` | int | Audit record | Audit return status; nonzero produces WARN severity |
+| `oracle.audit.anomaly` | string | Audit anomaly record | length_mismatch, oversized, future_mtime, read_error, duplicate_field or xml_error; event name `oracle.audit.anomaly` |
 | `oracle.audit.dbid` | string | Audit record | Database identifier written in the audit record |
 | `oracle.audit.session_id` | string | Audit record | Session identifier written in the audit record |
 

@@ -55,7 +55,7 @@ Explicit entries in `alert_logs` are followed in addition to discovered files. A
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
-<!-- sha256:ec114b2ad6255d8595bcd70eea516f236745060bffedcc4aaab93b7519e72c9e -->
+<!-- sha256:817e65d9ee63205f1cbd0794a279648eff4a169eecebf38b25e50a9288f194e7 -->
 
 | Parameter | Must set | Default | Description |
 |---|---|---|---|
@@ -64,6 +64,7 @@ Explicit entries in `alert_logs` are followed in addition to discovered files. A
 | `sources` | No | `[alert asm listener]` | Discovered source subset; supported values are alert, asm, and listener. Defaults to all three. Example: `alert,listener` |
 | `format` | No | `xml` | Format of discovered alert and listener logs. One of `xml`, `text`. Example: `xml` |
 | `audit_dest` | No | - | audit_file_dest directory containing .aud files; empty disables audit collection. Example: `/u01/app/oracle/admin/ORCL/adump` |
+| `audit_sql_text` | No | `false` | Export the audited statement text, with passwords and keystore secrets masked; false exports only the statement verb (CONNECT, ALTER USER) |
 | `poll_interval` | No | `2` | Polling interval in seconds for database and ASM alert logs; minimum 1. Example: `2` |
 | `listener_poll_interval` | No | `5` | Polling interval in seconds for listener logs; minimum 1. Example: `5` |
 | `audit_scan_interval` | No | `60` | Interval in seconds between audit directory scans; minimum 5. Example: `60` |
@@ -78,7 +79,7 @@ Explicit entries in `alert_logs` are followed in addition to discovered files. A
 
 Alert and ASM logs are polled every `poll_interval` seconds, with a default of 2. Listener logs use `listener_poll_interval`, with a default of 5. The audit directory is scanned every `audit_scan_interval` seconds, with a default of 60. The minimum values are 1, 1 and 5 seconds respectively.
 
-Each file read is bounded by `max_read_bytes` per poll, which defaults to 1048576 bytes and has a minimum of 4096. Each audit scan processes at most `audit_max_files` files, which defaults to 200, and reads at most 64 KiB from each audit file.
+Each file read is bounded by `max_read_bytes` per poll, which defaults to 1048576 bytes and has a minimum of 4096. Each audit scan processes at most `audit_max_files` files, which defaults to 200, and reads at most 64 KiB from each audit file per scan; a larger file is read across several scans from where the previous one stopped.
 
 The read position is stored in `bookmark_path`. By default, the bookmark is `<probe name>.oracle_adr.json` in the agent state directory. After an agent restart, reading resumes from this bookmark. At the first start without a bookmark, `start_at: end` starts at the end of each existing file, while `start_at: beginning` reads the existing content once.
 
@@ -104,7 +105,13 @@ Every database alert and ASM record becomes one OTLP log record. ADR severity le
 
 Failed listener connections, meaning a return code other than 0, and records containing TNS errors are emitted as ERROR records. Routine listener commands such as `service_update`, `status` and `ping` are dropped. Successful connections are represented only by `senhub.oracle.listener.connections`.
 
-Audit records use the event name `oracle.audit.session`, with one record per privileged session. Each audit file is read once, when it is at least 2 seconds old: records the database appends to the same file later in the session (statements audited with `AUDIT_SYS_OPERATIONS`) are not read. A status other than 0 produces WARN severity. INCIDENT_ERROR alert records use the event name `oracle.adr.incident`.
+Audit records use the event name `oracle.audit.session`, one record per audited action. A file is followed by name, inode, size and read offset, so actions the database appends to a session's file later (statements audited with `AUDIT_SYS_OPERATIONS`) are read once each. Values are read by their declared length, so a value that contains a line break or text shaped like another field stays in its field.
+
+By default the probe exports only the statement verb of an audited action (`CONNECT`, `ALTER USER`), never the statement text. With `audit_sql_text: true` it exports the text with passwords and keystore secrets masked (`IDENTIFIED BY ***`, `PASSWORD ***`, `SECRET ***`, `USING ***` of a key backup). The same masking applies to every alert and listener record.
+
+When the probe cannot read an audit file as declared, it does not skip it silently: it sends a WARN record with the event name `oracle.audit.anomaly` and counts it in `senhub.oracle.audit.anomalies`. The anomalies are `length_mismatch` (a value whose declared length does not match its closing quote), `oversized` (a record larger than the per-scan budget, or an XML audit file over 1 MiB), `future_mtime` (a modification time more than 5 minutes ahead of the agent clock: the file is read, but it does not move the scan position, so it cannot hide later files) `read_error` (the file is read again at the next scan), `duplicate_field` (a field given twice in one record: the first value is kept) and `xml_error` (an XML audit record that cannot be decoded). Values are exported on one line: line breaks and control characters in an audit value are replaced by spaces.
+
+A status other than 0 produces WARN severity. INCIDENT_ERROR alert records use the event name `oracle.adr.incident`.
 
 Log attributes include the ADR source and home, file path and name, ADR organization and component identifiers, message identifiers and type, level, host, process, container and incident fields, and extracted error codes. Listener records add command, service and client fields. Audit records add action, database user, privilege, operating-system user, terminal, status, database ID and session ID.
 
@@ -114,19 +121,20 @@ The record timestamp is the time written by Oracle. The observed timestamp is th
 
 All counters are cumulative since the agent started. Every datapoint also has the fixed tag `metric_type=oracle_adr`.
 
-| Metric | Type | Unit | Attributes | Description |
+| Metric | Type | Unit | Split by | Description |
 |---|---|---|---|---|
-| `senhub.oracle.adr.records` | Counter | `{record}` | `oracle.adr.source`, `oracle.adr.home`, `oracle.adr.severity` | OTLP log records emitted by source, home and severity |
-| `senhub.oracle.adr.errors` | Counter | `{error}` | `oracle.adr.source`, `oracle.adr.home`, `oracle.error.code` | ORA and TNS error codes found in records |
-| `senhub.oracle.listener.connections` | Counter | `{connection}` | `oracle.adr.home`, `oracle.service.name`, `client.address`, `oracle.client.program`, `oracle.listener.result` | Listener connections by service, client and result |
-| `senhub.oracle.adr.read` | Counter | `By` | `log.file.path` | Bytes read from each followed file |
-| `senhub.oracle.adr.rotations` | Counter | `{rotation}` | `log.file.path` | Rotations detected for each followed file |
-| `senhub.oracle.adr.truncations` | Counter | `{truncation}` | `log.file.path` | Truncations detected for each followed file |
-| `senhub.oracle.adr.decode_errors` | Counter | `{error}` | `log.file.path` | Record decoding errors for each followed file |
-| `senhub.oracle.adr.files` | Gauge | `{file}` | `oracle.adr.source` | Current number of followed files by source |
-| `senhub.oracle.audit.files` | Gauge | `{file}` | `oracle.audit.dest` | Current number of files in each audit directory |
-| `senhub.oracle.audit.size` | Gauge | `By` | `oracle.audit.dest` | Current total size of files in each audit directory |
-| `senhub.oracle.audit.oldest.age` | Gauge | `s` | `oracle.audit.dest` | Age of the oldest file in each audit directory |
+| `senhub.oracle.adr.records` | Counter | `{record}` | by `oracle.adr.source`, `oracle.adr.home`, `oracle.adr.severity` | OTLP log records emitted by source, home and severity |
+| `senhub.oracle.adr.errors` | Counter | `{error}` | by `oracle.adr.source`, `oracle.adr.home`, `oracle.error.code` | ORA and TNS error codes found in records |
+| `senhub.oracle.listener.connections` | Counter | `{connection}` | by `oracle.adr.home`, `oracle.service.name`, `client.address`, `oracle.client.program`, `oracle.listener.result` | Listener connections by service, client and result |
+| `senhub.oracle.adr.read` | Counter | `By` | by `log.file.path` | Bytes read from each followed file |
+| `senhub.oracle.adr.rotations` | Counter | `{rotation}` | by `log.file.path` | Rotations detected for each followed file |
+| `senhub.oracle.adr.truncations` | Counter | `{truncation}` | by `log.file.path` | Truncations detected for each followed file |
+| `senhub.oracle.adr.decode_errors` | Counter | `{error}` | by `log.file.path` | Record decoding errors for each followed file |
+| `senhub.oracle.adr.files` | Gauge | `{file}` | by `oracle.adr.source` | Current number of followed files by source |
+| `senhub.oracle.audit.files` | Gauge | `{file}` | by `oracle.audit.dest` | Current number of files in each audit directory |
+| `senhub.oracle.audit.size` | Gauge | `By` | by `oracle.audit.dest` | Current total size of files in each audit directory |
+| `senhub.oracle.audit.oldest.age` | Gauge | `s` | by `oracle.audit.dest` | Age of the oldest file in each audit directory |
+| `senhub.oracle.audit.anomalies` | Counter | `{anomaly}` | by `oracle.audit.dest`, `oracle.audit.anomaly` | Audit files or records not readable as declared |
 
 For `senhub.oracle.adr.errors`, at most 200 distinct `oracle.error.code` values are kept. Further codes are grouped under `other`. For listener connection counters, `oracle.listener.result` is `success` or `failure`.
 
@@ -148,6 +156,7 @@ For `senhub.oracle.adr.errors`, at most 200 distinct `oracle.error.code` values 
 | `senhub.oracle.audit.files` | `senhub.oracle.audit.files` | Oracle Audit Files {oracle.audit.dest} | # | Current number of audit files found in an audit directory |
 | `senhub.oracle.audit.size` | `senhub.oracle.audit.size` | Oracle Audit Size {oracle.audit.dest} | bytes | Current total size in bytes of audit files found in an audit directory |
 | `senhub.oracle.audit.oldest.age` | `senhub.oracle.audit.oldest.age` | Oracle Audit Oldest File Age {oracle.audit.dest} | s | Current age in seconds of the oldest audit file found in an audit directory |
+| `senhub.oracle.audit.anomalies` | `senhub.oracle.audit.anomalies` | Oracle Audit Anomalies {oracle.audit.dest} {oracle.audit.anomaly} | # | Cumulative count of audit files or records the probe could not read as declared: length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error |
 
 <!-- schema:metrics:end -->
 

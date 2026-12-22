@@ -170,3 +170,18 @@ metrics:
       type: gauge
     tag_to_attribute:
       oracle.audit.dest: oracle.audit.dest
+
+  - name: "senhub.oracle.audit.anomalies"
+    channel: "oracle_audit_anomalies_{oracle.audit.dest}_{oracle.audit.anomaly}"
+    display_name: "Oracle Audit Anomalies {oracle.audit.dest} {oracle.audit.anomaly}"
+    unit: "#"
+    category: "status"
+    multi_instance_labels: ["oracle.audit.dest", "oracle.audit.anomaly"]
+    description: "Cumulative count of audit files or records the probe could not read as declared: length_mismatch, oversized, future_mtime, read_error, duplicate_field, xml_error"
+    otel:
+      name: senhub.oracle.audit.anomalies
+      unit: "{anomaly}"
+      type: counter
+    tag_to_attribute:
+      oracle.audit.dest: oracle.audit.dest
+      oracle.audit.anomaly: oracle.audit.anomaly
