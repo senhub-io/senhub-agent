@@ -686,7 +686,7 @@ func TestDisabledOutputIgnoresProtectedSettings(t *testing.T) {
 }
 
 func TestDetachedOutputSecretParams(t *testing.T) {
-	const secret = "local-value-7431"
+	const secret = "local-value-7431" // #nosec G101 - test value
 
 	liveContents := "otlp:\n" +
 		"  endpoint: http://127.0.0.1:4318\n" +
