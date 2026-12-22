@@ -23,6 +23,9 @@ func protectedOutputChanges(outputType string, reference, managed map[string]any
 		output.Params = nil
 	}
 
+	reference, _ = mergeOutputParams(output.Params, nil, reference)
+	managed, _ = mergeOutputParams(output.Params, nil, managed)
+
 	keySet := make(map[string]struct{}, len(reference)+len(managed))
 	for key := range reference {
 		keySet[key] = struct{}{}

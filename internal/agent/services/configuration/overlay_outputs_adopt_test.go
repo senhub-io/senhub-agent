@@ -48,7 +48,7 @@ func TestOverlayAdoptOutputMergesKeyByKey(t *testing.T) {
 		want := StorageConfigParams{
 			"endpoint":    "https://a.example",
 			"compression": "none",
-			"signals":     map[string]any{"metrics": map[string]any{"interval": "60s"}},
+			"signals":     map[string]any{"metrics": map[string]any{"enabled": true, "interval": "60s"}},
 		}
 		if len(target.cfg.Storage) != 1 {
 			t.Fatalf("len(Storage) = %d, want 1", len(target.cfg.Storage))

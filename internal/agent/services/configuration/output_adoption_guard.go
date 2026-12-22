@@ -2,7 +2,6 @@ package configuration
 
 import (
 	"sort"
-	"strings"
 
 	"senhub-agent.go/internal/agent/probes/spec"
 	"senhub-agent.go/internal/agent/services/data_store/outputspec"
@@ -171,21 +170,19 @@ func OutputAdoptionRefusal(local *StorageConfig, o extension.ManagedOutput, conf
 	}
 
 	var localParams map[string]any
-	values := map[string]any(o.Params)
-	var kept []string
 	if local != nil {
-		localParams = make(map[string]any, len(local.Params))
-		for key, value := range local.Params {
-			localParams[key] = value
-		}
-		merged, retained := mergeAdoptedParams(out.Params, localParams, o.Params)
-		values = merged
-		kept = retained
+		localParams = map[string]any(local.Params)
 	}
 
+	merged, invalid := mergeOutputParams(out.Params, localParams, o.Params)
+	if local != nil && invalid != "" {
+		return AdoptRefusedUnknownOutput + ":" + invalid
+	}
+
+	respelled := respellHeaders(out.Params, localParams, merged)
 	var changed [][]string
-	for _, key := range adoptionSortedKeys(o.Params) {
-		diffOutputPaths([]string{key}, localParams[key], values[key], &changed)
+	for _, key := range adoptionSortedKeys(merged) {
+		diffOutputPaths([]string{key}, convertMapTypes(respelled[key]), convertMapTypes(merged[key]), &changed)
 	}
 
 	if o.Enabled && (local != nil || !o.Detached) {
@@ -207,48 +204,56 @@ func OutputAdoptionRefusal(local *StorageConfig, o extension.ManagedOutput, conf
 		changed = retainedPaths
 	}
 
-	if local != nil {
-		_, bearing, readable := reportedOutputs(configPath)
-		list, listed := bearing[local.Name]
-		if !readable || !listed {
-			kept = append(kept, local.Name)
-		} else {
-			for _, name := range list {
-				if _, supplied := o.Params[name]; supplied {
-					continue
-				}
-				covered := false
-				for _, path := range kept {
-					if path == name || strings.HasPrefix(path, name+".") {
-						covered = true
-						break
-					}
-				}
-				if !covered {
-					kept = append(kept, name)
-				}
-			}
-		}
+	if local == nil {
+		return ""
 	}
 
+	kept := keptOutputSecrets(configPath, local, localParams, func(source map[string]any) []string {
+		return retainedSecrets(out.Params, source, localParams, merged)
+	})
 	if len(kept) != 0 {
 		for _, path := range changed {
 			class := classifyOutputPath(out.Params, path)
-			dotted := strings.Join(path, ".")
-			retained := false
-			for _, keptPath := range kept {
-				if dotted == keptPath {
-					retained = true
-					break
-				}
-			}
-			if !class.overridable || retained {
+			if !class.overridable {
 				return AdoptRefusedRetargetSecret + ":" + kept[0]
 			}
 		}
 	}
 
 	return ""
+}
+
+func keptOutputSecrets(configPath string, local *StorageConfig, localParams map[string]any, retained func(map[string]any) []string) []string {
+	raw, readable := rawOutputParams(configPath, local.Name)
+	if !readable {
+		return []string{local.Name}
+	}
+
+	names := make(map[string]any)
+	for _, name := range retained(localParams) {
+		names[name] = nil
+	}
+	for _, name := range retained(raw) {
+		names[name] = nil
+	}
+	return adoptionSortedKeys(names)
+}
+
+func rawOutputParams(configPath, name string) (map[string]any, bool) {
+	if configPath == "" {
+		return nil, false
+	}
+
+	data, err := loadMerged(configPath, nil)
+	if err != nil {
+		return nil, false
+	}
+	for _, storage := range data.Storage {
+		if storage.Name == name {
+			return map[string]any(storage.Params), true
+		}
+	}
+	return nil, false
 }
 
 // sealedAt reports whether the managed parameters hold a sealed fleet

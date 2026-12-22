@@ -248,8 +248,8 @@ func TestOverlayOutputsHeadersAdoptionPreservesLocalInputs(t *testing.T) {
 		t.Error("signals.metrics.interval was not adopted")
 	}
 	logs := outputsHeadersObject(t, result, "signals", "logs")
-	if _, exists := logs["interval"]; exists {
-		t.Error("signals.logs.interval is still present")
+	if got := logs["interval"]; got != "5s" {
+		t.Error("signals.logs.interval was not preserved")
 	}
 	headers := outputsHeadersObject(t, result, "signals", "logs", "headers")
 	if got := headers["Authorization"]; got != localAuth {
@@ -384,7 +384,7 @@ func TestOverlayOutputsHeadersRefusals(t *testing.T) {
 	}
 }
 
-func TestOverlayOutputsHeadersAdoptionCanonicalizesResolvedName(t *testing.T) {
+func TestOverlayOutputsHeadersAdoptionTakesTheRevisionSpelling(t *testing.T) {
 	registerMergefixHeadersOutput()
 
 	const resolved = "resolved-authorization"
@@ -411,11 +411,11 @@ func TestOverlayOutputsHeadersAdoptionCanonicalizesResolvedName(t *testing.T) {
 	headers := outputsHeadersObject(
 		t, map[string]any(target.cfg.Storage[0].Params), "headers",
 	)
-	if got := headers["Authorization"]; got != resolved {
-		t.Error("headers.Authorization does not contain the resolved value")
+	if got := headers["authorization"]; got != resolved {
+		t.Error("headers.authorization does not contain the resolved value")
 	}
-	if _, exists := headers["authorization"]; exists {
-		t.Error("headers.authorization remains alongside the local spelling")
+	if _, exists := headers["Authorization"]; exists {
+		t.Error("headers.Authorization remains alongside the revision spelling")
 	}
 	count := 0
 	for name := range headers {
@@ -424,7 +424,7 @@ func TestOverlayOutputsHeadersAdoptionCanonicalizesResolvedName(t *testing.T) {
 		}
 	}
 	if count != 1 {
-		t.Error("headers.Authorization does not have exactly one case-insensitive entry")
+		t.Error("headers.authorization does not have exactly one case-insensitive entry")
 	}
 	if got := headers["X-Scope-OrgID"]; got != "tenant-a" {
 		t.Error("headers.X-Scope-OrgID was not preserved")

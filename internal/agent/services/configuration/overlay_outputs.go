@@ -134,7 +134,7 @@ func (t *overlayTarget) AdoptOutput(o extension.ManagedOutput) bool {
 		return false
 	}
 
-	merged, _ := mergeAdoptedParams(out.Params, map[string]any(local.Params), resolved)
+	merged, _ := mergeOutputParams(out.Params, map[string]any(local.Params), resolved)
 	adopted := StorageConfig{Name: local.Name, Params: StorageConfigParams(merged)}
 	prevStorage := t.cfg.Storage
 	prevDisabled := t.cfg.DisabledOutputs
