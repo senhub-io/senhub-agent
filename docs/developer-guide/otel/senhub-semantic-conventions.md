@@ -2213,7 +2213,7 @@ Attributes (tag → attribute): `lpar_type` → `senhub.aix.lpar.type` (`shared`
 
 #### 4.46.3 Probe `errpt` (AIX error log → OTLP logs)
 
-A polling log conduit: `errpt -a [-s <mmddHHMMyy>]` every interval, entries with a sequence number above the bookmark are published through `agentstate.PublishLog`. Mapping in `internal/agent/probes/errpt/errpt_probe.go::toLogRecord`.
+A polling log conduit: `errpt -a [-s <mmddHHMMyy>]` every interval only discovers the sequence numbers above the bookmark; each is then read with `errpt -a -l <seq>`, parsed up to its `Detail Data` (`aixstat.ParseErrptFirst`), and published through `agentstate.PublishLog` only when the returned entry carries that sequence. Detail Data is free text chosen by whatever logged the entry (an application, `errlogger`) and can imitate an entry in the bulk listing, so the bulk parse is never trusted for content or for the bookmark. The bookmark is the highest verified sequence; a jump above 100,000 is refused, its time is clamped to now + 5 min, and a bookmark dated in the future is discarded on load. Mapping in `internal/agent/probes/errpt/errpt_probe.go::toLogRecord`.
 
 | Field | Value |
 |---|---|

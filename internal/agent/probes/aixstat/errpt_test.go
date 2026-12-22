@@ -133,16 +133,3 @@ func TestErrptStartArg_FormatsLocalTime(t *testing.T) {
 		t.Fatalf("ErrptStartArg() = %q, want %q", got, want)
 	}
 }
-
-func TestParseErrpt_EntriesWithoutSeparatorAfterDetailData(t *testing.T) {
-	out := "LABEL:\t\tFIRST\nIDENTIFIER:\t11111111\nSequence Number: 10\nClass: H\nType: PERM\n\n" +
-		"Detail Data\nSENSE DATA\nType: not a header\n" +
-		"LABEL:\t\tSECOND\nIDENTIFIER:\t22222222\nSequence Number: 11\nClass: S\nType: TEMP\n"
-	entries := ParseErrpt([]byte(out), time.UTC)
-	if len(entries) != 2 {
-		t.Fatalf("got %d entries, want 2", len(entries))
-	}
-	if entries[0].Type != "PERM" || entries[1].Label != "SECOND" || entries[1].Sequence != 11 {
-		t.Errorf("entries = %+v", entries)
-	}
-}

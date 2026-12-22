@@ -1,0 +1,24 @@
+---------------------------------------------------------------------------
+LABEL:		ERRLOG_ON
+IDENTIFIER:	9DBCFDEE
+
+Date/Time:       Mon Dec  7 08:14:22 CET 2026
+Sequence Number: 1873
+Machine Id:      00C8A1B24C00
+Node Id:         lpar-test-01
+Class:           O
+Type:            TEMP
+WPAR:            Global
+Resource Name:   errdemon
+
+Description
+ERROR LOGGING TURNED ON
+
+Probable Causes
+ERRDEMON STARTED AUTOMATICALLY
+
+User Causes
+/USR/LIB/ERRDEMON COMMAND
+
+	Recommended Actions
+	NONE

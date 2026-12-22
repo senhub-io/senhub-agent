@@ -26,10 +26,19 @@ import (
 const ProbeType = "errpt"
 
 const defaultIntervalSeconds = 60
+const maxVerifyPerPoll = 500
+const maxSequenceJump uint64 = 100000
+const maxClockSkew = 5 * time.Minute
 
 type classTypePair struct {
 	class string
 	typ   string
+}
+
+type verificationResult struct {
+	entries  []aixstat.ErrptEntry
+	rejected int
+	complete bool
 }
 
 // Probe polls the AIX error log and resumes after the last sequence read.
@@ -211,6 +220,15 @@ func (p *Probe) OnStart(_ chan struct{}) error {
 		loaded = bookmark{}
 		ok = false
 	}
+	if ok && loaded.LastTime.After(p.now().Add(maxClockSkew)) {
+		p.log.Warn().
+			Uint64("sequence", loaded.LastSequence).
+			Str("last_time", loaded.LastTime.Format(time.RFC3339)).
+			Str("now", p.now().Format(time.RFC3339)).
+			Msg("errpt: discarding bookmark with a future timestamp")
+		loaded = bookmark{}
+		ok = false
+	}
 
 	p.mu.Lock()
 	p.bookmark = loaded
@@ -279,27 +297,26 @@ func (p *Probe) Collect() ([]data_store.DataPoint, error) {
 	p.mu.Lock()
 	recovered := p.failed
 	p.failed = false
-	p.firstPoll = false
 	p.mu.Unlock()
 	if recovered {
 		p.log.Info().Msg("errpt: collection recovered")
 	}
 
-	entries := aixstat.ParseErrpt(out, p.loc)
-	sort.SliceStable(entries, func(i, j int) bool {
-		return entries[i].Sequence < entries[j].Sequence
-	})
+	// Bulk output is untrusted, so it supplies only sequence numbers to verify.
+	allCandidates := errptCandidates(aixstat.ParseErrpt(out, p.loc))
 	now := p.now()
 
 	if firstPoll && !hasBookmark && p.startAt == "end" {
-		if len(entries) > 0 {
-			newest := entries[len(entries)-1]
-			p.advanceBookmark(bookmark{
-				LastSequence: newest.Sequence,
-				LastTime:     newest.Time,
-			})
+		result := p.verifyCandidates(allCandidates, true, true)
+		p.logRejectedCandidates(result.rejected)
+		if len(result.entries) == 0 {
+			p.setFirstPoll(true)
+		} else {
+			entry := result.entries[0]
+			p.advanceBookmark(bookmarkForEntry(entry, now))
+			p.setFirstPoll(false)
 			p.log.Info().
-				Uint64("sequence", newest.Sequence).
+				Uint64("sequence", entry.Sequence).
 				Msg("errpt: starting after sequence")
 		}
 		p.log.Debug().
@@ -309,23 +326,72 @@ func (p *Probe) Collect() ([]data_store.DataPoint, error) {
 		return p.dataPoints(now), nil
 	}
 
-	recreated := hasBookmark && len(entries) > 0 &&
-		entries[len(entries)-1].Sequence < currentBookmark.LastSequence
+	candidates, recreationScan := candidatesForBookmark(allCandidates, currentBookmark, hasBookmark)
+	result := p.verifyCandidates(candidates, false, false)
+	p.logRejectedCandidates(result.rejected)
+
+	// A partial scan cannot distinguish a recreated log from unverified candidates.
+	if recreationScan && !result.complete {
+		p.setFirstPoll(false)
+		p.log.Debug().
+			Int("new_entries", 0).
+			Int("records_published", 0).
+			Msg("errpt: poll complete")
+		return p.dataPoints(now), nil
+	}
+
+	verified := result.entries
+	var highestEntry aixstat.ErrptEntry
+	var highestSequence uint64
+	haveVerified := false
+	for _, entry := range verified {
+		if !haveVerified || entry.Sequence > highestSequence {
+			highestEntry = entry
+			highestSequence = entry.Sequence
+			haveVerified = true
+		}
+	}
+
+	recreated := hasBookmark && haveVerified && highestSequence < currentBookmark.LastSequence
 	if recreated {
 		p.log.Warn().
 			Uint64("last_sequence", currentBookmark.LastSequence).
-			Uint64("highest_sequence", entries[len(entries)-1].Sequence).
+			Uint64("highest_sequence", highestSequence).
 			Msg("errpt: error log was recreated")
 	}
 
-	newEntries := make([]aixstat.ErrptEntry, 0, len(entries))
-	for _, entry := range entries {
-		isNew := entry.Sequence > currentBookmark.LastSequence
+	newEntries := make([]aixstat.ErrptEntry, 0, len(verified))
+	var bookmarkEntry aixstat.ErrptEntry
+	haveBookmarkEntry := false
+	if recreated {
+		bookmarkEntry = highestEntry
+		haveBookmarkEntry = true
+	}
+
+	for _, entry := range verified {
 		if recreated {
-			isNew = currentBookmark.LastTime.IsZero() || entry.Time.After(currentBookmark.LastTime)
+			if currentBookmark.LastTime.IsZero() || entry.Time.After(currentBookmark.LastTime) {
+				newEntries = append(newEntries, entry)
+			}
+			continue
 		}
-		if isNew {
-			newEntries = append(newEntries, entry)
+
+		isNew := !hasBookmark || entry.Sequence > currentBookmark.LastSequence
+		if !isNew {
+			continue
+		}
+		if hasBookmark && entry.Sequence-currentBookmark.LastSequence > maxSequenceJump {
+			p.log.Warn().
+				Uint64("bookmark_sequence", currentBookmark.LastSequence).
+				Uint64("sequence", entry.Sequence).
+				Msg("errpt: rejecting excessive sequence jump")
+			continue
+		}
+
+		newEntries = append(newEntries, entry)
+		if !haveBookmarkEntry || entry.Sequence > bookmarkEntry.Sequence {
+			bookmarkEntry = entry
+			haveBookmarkEntry = true
 		}
 	}
 
@@ -348,19 +414,126 @@ func (p *Probe) Collect() ([]data_store.DataPoint, error) {
 		published++
 	}
 
-	if len(entries) > 0 {
-		newest := entries[len(entries)-1]
-		p.advanceBookmark(bookmark{
-			LastSequence: newest.Sequence,
-			LastTime:     newest.Time,
-		})
+	if haveBookmarkEntry {
+		p.advanceBookmark(bookmarkForEntry(bookmarkEntry, now))
 	}
+	p.setFirstPoll(false)
 
 	p.log.Debug().
 		Int("new_entries", len(newEntries)).
 		Int("records_published", published).
 		Msg("errpt: poll complete")
 	return p.dataPoints(now), nil
+}
+
+func errptCandidates(entries []aixstat.ErrptEntry) []uint64 {
+	unique := make(map[uint64]struct{}, len(entries))
+	for _, entry := range entries {
+		unique[entry.Sequence] = struct{}{}
+	}
+	candidates := make([]uint64, 0, len(unique))
+	for sequence := range unique {
+		candidates = append(candidates, sequence)
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		return candidates[i] < candidates[j]
+	})
+	return candidates
+}
+
+func candidatesForBookmark(all []uint64, current bookmark, hasBookmark bool) ([]uint64, bool) {
+	if !hasBookmark || len(all) == 0 {
+		return all, false
+	}
+
+	newer := make([]uint64, 0, len(all))
+	for _, sequence := range all {
+		if sequence > current.LastSequence {
+			newer = append(newer, sequence)
+		}
+	}
+	if len(newer) > 0 {
+		return newer, false
+	}
+
+	// Without newer candidates, older entries must be verified before declaring recreation.
+	return all, true
+}
+
+func (p *Probe) verifyCandidates(candidates []uint64, highestFirst, stopAtFirst bool) verificationResult {
+	result := verificationResult{complete: true, entries: make([]aixstat.ErrptEntry, 0, len(candidates))}
+	for i := 0; i < len(candidates); i++ {
+		if i == maxVerifyPerPoll {
+			result.complete = false
+			break
+		}
+
+		index := i
+		if highestFirst {
+			index = len(candidates) - 1 - i
+		}
+		sequence := candidates[index]
+
+		ctx, cancel := context.WithTimeout(context.Background(), aixstat.DefaultTimeout)
+		out, err := p.run(ctx, "errpt", "-a", "-l", strconv.FormatUint(sequence, 10))
+		cancel()
+		if err != nil {
+			wrapped := fmt.Errorf("errpt: run errpt -a -l %d: %w", sequence, err)
+			p.log.Warn().
+				Err(wrapped).
+				Uint64("sequence", sequence).
+				Msg("errpt: single-entry verification failed; stopping verification")
+			result.complete = false
+			return result
+		}
+
+		entry, ok := aixstat.ParseErrptFirst(out, p.loc)
+		if !ok || entry.Sequence != sequence {
+			result.rejected++
+			p.log.Debug().
+				Uint64("sequence", sequence).
+				Uint64("parsed_sequence", entry.Sequence).
+				Bool("parsed", ok).
+				Msg("errpt: rejecting candidate that failed single-entry verification")
+			continue
+		}
+
+		result.entries = append(result.entries, entry)
+		if stopAtFirst {
+			return result
+		}
+	}
+	return result
+}
+
+func (p *Probe) logRejectedCandidates(rejected int) {
+	if rejected == 0 {
+		return
+	}
+	p.log.Warn().
+		Int("rejected_candidates", rejected).
+		Msg("errpt: rejected candidates failed single-entry verification")
+}
+
+func bookmarkForEntry(entry aixstat.ErrptEntry, now time.Time) bookmark {
+	lastTime := entry.Time
+	latest := now.Add(maxClockSkew)
+	switch {
+	case lastTime.IsZero():
+		lastTime = now
+	case lastTime.After(latest):
+		lastTime = latest
+	}
+	return bookmark{
+		LastSequence: entry.Sequence,
+		LastTime:     lastTime,
+	}
+}
+
+func (p *Probe) setFirstPoll(value bool) {
+	p.mu.Lock()
+	p.firstPoll = value
+	p.mu.Unlock()
 }
 
 func (p *Probe) passesFilters(entry aixstat.ErrptEntry) bool {

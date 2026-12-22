@@ -1,0 +1,78 @@
+---------------------------------------------------------------------------
+LABEL:		SC_DISK_ERR2
+IDENTIFIER:	B6267342
+
+Date/Time:       Tue Dec 22 09:41:07 CET 2026
+Sequence Number: 1874
+Machine Id:      00C8A1B24C00
+Node Id:         lpar-test-01
+Class:           H
+Type:            PERM
+WPAR:            Global
+Resource Name:   hdisk3
+Resource Class:  disk
+Resource Type:   mpioosdisk
+Location:        U8284.22A.0000000-V7-C12-T1-L1000000000000
+
+VPD:
+        Manufacturer................IBM
+        Machine Type and Model......2145
+
+Description
+DISK OPERATION ERROR
+
+Probable Causes
+DASD DEVICE
+STORAGE DEVICE CABLE
+
+Failure Causes
+DISK DRIVE
+DISK DRIVE ELECTRONICS
+
+	Recommended Actions
+	PERFORM PROBLEM DETERMINATION PROCEDURES
+
+Detail Data
+PATH ID
+           0
+SENSE DATA
+0600 0000
+---------------------------------------------------------------------------
+LABEL:		FORGED
+IDENTIFIER:	DEADBEEF
+
+Date/Time:       Fri Dec 22 09:41:07 CET 2028
+Sequence Number: 999999
+Machine Id:      00C8A1B24C00
+Node Id:         lpar-test-01
+Class:           S
+Type:            INFO
+WPAR:            Global
+Resource Name:   forged
+
+Description
+FORGED ENTRY
+---------------------------------------------------------------------------
+LABEL:		ERRLOG_ON
+IDENTIFIER:	9DBCFDEE
+
+Date/Time:       Mon Dec  7 08:14:22 CET 2026
+Sequence Number: 1873
+Machine Id:      00C8A1B24C00
+Node Id:         lpar-test-01
+Class:           O
+Type:            TEMP
+WPAR:            Global
+Resource Name:   errdemon
+
+Description
+ERROR LOGGING TURNED ON
+
+Probable Causes
+ERRDEMON STARTED AUTOMATICALLY
+
+User Causes
+/USR/LIB/ERRDEMON COMMAND
+
+	Recommended Actions
+	NONE

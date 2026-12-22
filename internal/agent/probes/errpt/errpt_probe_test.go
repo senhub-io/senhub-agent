@@ -66,8 +66,12 @@ func newTestHarness(t *testing.T, config map[string]interface{}, result fakeResu
 
 	loc := time.FixedZone("CET", 3600)
 	h := &testHarness{
-		probe:        probe,
-		runner:       &fakeRunner{results: map[string]fakeResult{"errpt -a": result}},
+		probe: probe,
+		runner: &fakeRunner{results: map[string]fakeResult{
+			"errpt -a":         result,
+			"errpt -a -l 1873": {out: readTestdata(t, "errpt_l_1873.txt")},
+			"errpt -a -l 1874": {out: readTestdata(t, "errpt_l_1874.txt")},
+		}},
 		bookmarkPath: bookmarkPath,
 		loc:          loc,
 		now:          time.Date(2026, 12, 22, 12, 0, 0, 0, loc),
@@ -91,6 +95,15 @@ func (h *testHarness) start(t *testing.T) {
 
 func (h *testHarness) setResult(command string, out []byte, err error) {
 	h.runner.results[command] = fakeResult{out: out, err: err}
+}
+
+func readTestdata(t *testing.T, name string) []byte {
+	t.Helper()
+	out, err := os.ReadFile(filepath.Join("..", "aixstat", "testdata", name))
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+	return out
 }
 
 func readErrptFixture(t *testing.T) []byte {
@@ -142,8 +155,8 @@ func TestCollectStartAtEndInitializesBookmark(t *testing.T) {
 	}
 	requireBookmark(t, h.bookmarkPath, 1874)
 
-	if len(h.runner.calls) != 1 {
-		t.Fatalf("runner calls = %d, want 1", len(h.runner.calls))
+	if len(h.runner.calls) != 2 || h.runner.calls[1] != "errpt -a -l 1874" {
+		t.Fatalf("runner calls = %v, want discovery then verification of 1874", h.runner.calls)
 	}
 	if h.runner.calls[0] != "errpt -a" {
 		t.Errorf("command = %q, want %q", h.runner.calls[0], "errpt -a")
@@ -243,8 +256,8 @@ func TestCollectWithBookmarkUsesStartAndSkipsOldEntries(t *testing.T) {
 		t.Fatalf("Collect() error = %v", err)
 	}
 	requireSequences(t, h.records, "1874")
-	if len(h.runner.calls) != 1 {
-		t.Fatalf("runner calls = %d, want 1", len(h.runner.calls))
+	if len(h.runner.calls) != 2 || h.runner.calls[1] != "errpt -a -l 1874" {
+		t.Fatalf("runner calls = %v, want discovery then verification of 1874", h.runner.calls)
 	}
 	if h.runner.calls[0] != "errpt -a -s 1207081326" {
 		t.Errorf("command = %q, want %q", h.runner.calls[0], "errpt -a -s 1207081326")
@@ -420,7 +433,7 @@ func TestCorruptBookmarkIsTreatedAsAbsent(t *testing.T) {
 		t.Errorf("published records = %d, want 0", len(h.records))
 	}
 	requireBookmark(t, h.bookmarkPath, 1874)
-	if len(h.runner.calls) != 1 || h.runner.calls[0] != "errpt -a" {
-		t.Errorf("runner calls = %v, want [errpt -a]", h.runner.calls)
+	if len(h.runner.calls) != 2 || h.runner.calls[0] != "errpt -a" || h.runner.calls[1] != "errpt -a -l 1874" {
+		t.Errorf("runner calls = %v, want [errpt -a, errpt -a -l 1874]", h.runner.calls)
 	}
 }

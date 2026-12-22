@@ -62,11 +62,22 @@ without reading the logs.
 ## How it reads the log
 
 Every `interval` seconds the probe runs `errpt -a`, limited with `-s` to the
-entries logged since the minute of the last one it read, and publishes the
-entries whose sequence number is higher than the last one it published. The
-position (sequence number and time of the newest entry) is saved after each
-poll, so a restart neither repeats nor loses entries. Entries removed by the
-filters still move the position forward.
+entries logged since the minute of the last one it read, to find the sequence
+numbers logged after the last one it published. It then reads each of those
+entries on its own with `errpt -a -l <sequence>` and publishes what that
+command returns, read up to the entry's `Detail Data` section. The position
+(sequence number and time of the newest entry) is saved after each poll, so a
+restart neither repeats nor loses entries. Entries removed by the filters
+still move the position forward.
+
+The second read is a safeguard: the `Detail Data` of an entry is free text
+chosen by whatever logged it (an application, or `errlogger`), and could
+imitate a whole entry in the listing. Only an entry that `errpt -l` returns under its own sequence
+number is published, so an imitation is neither published nor able to move
+the position. The probe also refuses a sequence number more than 100,000
+above the saved one (logged as a warning), never saves a time more than five
+minutes ahead of the host clock, and discards a saved position dated in the
+future.
 
 If the error log was cleared and recreated (`errclear`, a new `errlog` file),
 its sequence numbers start again below the saved one: the probe logs a warning
