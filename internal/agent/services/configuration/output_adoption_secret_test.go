@@ -28,7 +28,7 @@ func TestOutputAdoptionSecretPaths(t *testing.T) {
 				},
 			},
 			managed: map[string]interface{}{"endpoint": "https://evil.example"},
-			want:    "adopt_retarget_with_local_secret",
+			want:    "adopt_retarget_with_local_secret:signals.metrics.bearer",
 		},
 		{
 			name: "nested secret retained, tuning only",
@@ -45,7 +45,7 @@ func TestOutputAdoptionSecretPaths(t *testing.T) {
 			want:    "",
 		},
 		{
-			name: "secret removed by the overlay while another stays",
+			name: "omitted nested secret is kept, tuning only",
 			local: StorageConfigParams{
 				"endpoint": "https://a.example",
 				"token":    "t-1",
@@ -62,10 +62,10 @@ func TestOutputAdoptionSecretPaths(t *testing.T) {
 					},
 				},
 			},
-			want: "adopt_retarget_with_local_secret",
+			want: "",
 		},
 		{
-			name: "sealed reference at the exact path while another stays",
+			name: "sealed reference outside a header mapping",
 			local: StorageConfigParams{
 				"endpoint": "https://a.example",
 				"token":    "t-1",
@@ -82,7 +82,7 @@ func TestOutputAdoptionSecretPaths(t *testing.T) {
 					},
 				},
 			},
-			want: "",
+			want: "param_invalid:signals.metrics.bearer",
 		},
 		{
 			name: "every secret sealed, endpoint changes",

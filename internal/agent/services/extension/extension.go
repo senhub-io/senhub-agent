@@ -191,10 +191,15 @@ type DebugWindowHost interface {
 type DetachedOutputHost interface {
 	DetachedOutputRefusal(o ManagedOutput, file string, previous *ManagedOutput) string
 
-	// DetachedOutputSecretParams names the top-level parameters of file that
-	// hold a secret, never their values. An unreadable or missing file is an
-	// error; file is as in DetachedOutputRefusal.
+	// DetachedOutputSecretParams names each secret header by its path
+	// (headers.Authorization), other secrets by their top-level parameter, never
+	// their values. An unreadable or missing file is an error; file is as in
+	// DetachedOutputRefusal.
 	DetachedOutputSecretParams(file, outputType string) ([]string, error)
+	// AdoptedOutputRefusal returns the refusal code of an adoption compared with
+	// the local files, "" when accepted. A code with a colon already names what it
+	// is about.
+	AdoptedOutputRefusal(o ManagedOutput) string
 }
 
 // ErrUnavailable says the host has no such source, such as a log file.

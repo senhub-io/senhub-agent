@@ -67,23 +67,6 @@ func classifyOutputPath(params []spec.ParamSpec, path []string) paramClass {
 	return class
 }
 
-// specAt resolves only the exact path; inherited classifications are insufficient
-// when deciding where a sealed secret value must appear.
-func specAt(params []spec.ParamSpec, path []string) (spec.ParamSpec, bool) {
-	current := params
-	for index, segment := range path {
-		param, found := outputParamNamed(current, segment)
-		if !found {
-			return spec.ParamSpec{}, false
-		}
-		if index == len(path)-1 {
-			return param, true
-		}
-		current = param.Fields
-	}
-	return spec.ParamSpec{}, false
-}
-
 func adoptionPathWith(prefix []string, key string) []string {
 	path := make([]string, len(prefix)+1)
 	copy(path, prefix)
@@ -159,8 +142,7 @@ func diffOutputPaths(prefix []string, local, managed any, out *[][]string) {
 	}
 }
 
-// OutputAdoptionRefusal says why the managed definition o may not replace the local output local (nil when o adds an output no file defines), or "" when it may. Fail closed: a parameter no specification marks AdoptOverridable is protected.
-// Detached outputs have already had their protected settings compared with the file set aside in their place.
+// OutputAdoptionRefusal reports why a managed output may not replace the local output.
 func OutputAdoptionRefusal(local *StorageConfig, o extension.ManagedOutput, configPath string) string {
 	if local != nil && local.Name != o.Type {
 		return AdoptRefusedTypeMismatch
@@ -174,49 +156,36 @@ func OutputAdoptionRefusal(local *StorageConfig, o extension.ManagedOutput, conf
 		return AdoptRefusedUnknownOutput
 	}
 
-	var checkSecret func(path []string, value any) string
-	checkSecret = func(path []string, value any) string {
-		class := classifyOutputPath(out.Params, path)
-		if class.known && class.secret {
-			if _, exact := specAt(out.Params, path); exact {
-				text, isString := value.(string)
-				if !isString || strings.TrimSpace(text) != text || fleetSecretRefPattern == nil || !fleetSecretRefPattern.MatchString(text) {
-					return AdoptRefusedSecretLiteral
-				}
-				return ""
-			}
-		}
-
-		switch typed := value.(type) {
-		case map[string]any:
-			for _, key := range adoptionSortedKeys(typed) {
-				if refusal := checkSecret(adoptionPathWith(path, key), typed[key]); refusal != "" {
-					return refusal
-				}
-			}
-		case []any:
-			// Secret specifications describe named parameters, not array elements.
-			return ""
-		}
-		return ""
+	if refusal := spec.CheckSecretValues(out.Params, o.Params); refusal != "" {
+		return refusal
 	}
 
 	for _, key := range adoptionSortedKeys(o.Params) {
-		if refusal := checkSecret([]string{key}, o.Params[key]); refusal != "" {
-			return refusal
+		param, found := spec.ParamNamed(out.Params, key)
+		if !found || !param.Secret || param.SecretValues {
+			continue
+		}
+		if _, sealed := spec.FleetSecretName(o.Params[key]); !sealed {
+			return AdoptRefusedSecretLiteral
 		}
 	}
 
-	localParams := map[string]any{}
+	var localParams map[string]any
+	values := map[string]any(o.Params)
+	var kept []string
 	if local != nil {
+		localParams = make(map[string]any, len(local.Params))
 		for key, value := range local.Params {
 			localParams[key] = value
 		}
+		merged, retained := mergeAdoptedParams(out.Params, localParams, o.Params)
+		values = merged
+		kept = retained
 	}
 
 	var changed [][]string
 	for _, key := range adoptionSortedKeys(o.Params) {
-		diffOutputPaths([]string{key}, localParams[key], o.Params[key], &changed)
+		diffOutputPaths([]string{key}, localParams[key], values[key], &changed)
 	}
 
 	if o.Enabled && (local != nil || !o.Detached) {
@@ -238,40 +207,43 @@ func OutputAdoptionRefusal(local *StorageConfig, o extension.ManagedOutput, conf
 		changed = retainedPaths
 	}
 
-	retained := false
 	if local != nil {
 		_, bearing, readable := reportedOutputs(configPath)
 		list, listed := bearing[local.Name]
 		if !readable || !listed {
-			// An unreadable report must not make local secrets look disposable.
-			retained = true
+			kept = append(kept, local.Name)
 		} else {
 			for _, name := range list {
-				if _, supplied := o.Params[name]; !supplied {
+				if _, supplied := o.Params[name]; supplied {
+					continue
+				}
+				covered := false
+				for _, path := range kept {
+					if path == name || strings.HasPrefix(path, name+".") {
+						covered = true
+						break
+					}
+				}
+				if !covered {
+					kept = append(kept, name)
+				}
+			}
+		}
+	}
+
+	if len(kept) != 0 {
+		for _, path := range changed {
+			class := classifyOutputPath(out.Params, path)
+			dotted := strings.Join(path, ".")
+			retained := false
+			for _, keptPath := range kept {
+				if dotted == keptPath {
 					retained = true
 					break
 				}
 			}
-		}
-
-		if retainedLocalSecret(out.Params, localParams, o.Params) {
-			retained = true
-		}
-	}
-
-	if retained {
-		for _, path := range changed {
-			class := classifyOutputPath(out.Params, path)
-			// Only a sealed reference supplied at the path, or above it, replaces a
-			// local secret; a secret removed or written in clear is a protected change.
-			if class.secret && sealedAt(o.Params, path) {
-				continue
-			}
-			if class.secret {
-				return AdoptRefusedRetargetSecret
-			}
-			if !class.overridable {
-				return AdoptRefusedRetargetSecret
+			if !class.overridable || retained {
+				return AdoptRefusedRetargetSecret + ":" + kept[0]
 			}
 		}
 	}
@@ -297,45 +269,6 @@ func sealedAt(params map[string]any, path []string) bool {
 			return true
 		}
 		current = value
-	}
-	return false
-}
-
-// retainedLocalSecret reports whether the local parameters hold a non-nil
-// value at a secret path, at any depth, under a top-level key the overlay
-// does not supply: that secret stays in use after the adoption.
-func retainedLocalSecret(specParams []spec.ParamSpec, local map[string]any, managed map[string]any) bool {
-	var walk func(path []string, value any) bool
-	walk = func(path []string, value any) bool {
-		if value == nil {
-			return false
-		}
-		if classifyOutputPath(specParams, path).secret {
-			return true
-		}
-		switch typed := value.(type) {
-		case map[string]any:
-			for _, key := range adoptionSortedKeys(typed) {
-				if walk(adoptionPathWith(path, key), typed[key]) {
-					return true
-				}
-			}
-		case []any:
-			for _, item := range typed {
-				if walk(path, item) {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	for _, key := range adoptionSortedKeys(local) {
-		if _, supplied := managed[key]; supplied {
-			continue
-		}
-		if walk([]string{key}, local[key]) {
-			return true
-		}
 	}
 	return false
 }

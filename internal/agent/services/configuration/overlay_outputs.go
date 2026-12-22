@@ -70,6 +70,7 @@ func (t *overlayTarget) typeConfigured(outputType string) bool {
 	return false
 }
 
+// AddOutput adds an enabled or disabled managed output.
 func (t *overlayTarget) AddOutput(o extension.ManagedOutput) bool {
 	if o.Name == "" || o.Type == "" || t.typeConfigured(o.Type) {
 		return false
@@ -79,7 +80,8 @@ func (t *overlayTarget) AddOutput(o extension.ManagedOutput) bool {
 		return false
 	}
 
-	params, err := resolveManagedParams(o.Params)
+	out, _ := outputspec.For(o.Type)
+	params, err := resolveManagedOutputParams(out.Params, o.Params)
 	if err != nil {
 		log.Warn().Str("output", o.Name).Err(err).Msg("Managed output not added")
 		return false
@@ -112,6 +114,7 @@ func (t *overlayTarget) AddOutput(o extension.ManagedOutput) bool {
 	return true
 }
 
+// AdoptOutput applies a managed definition to an existing output.
 func (t *overlayTarget) AdoptOutput(o extension.ManagedOutput) bool {
 	i := t.storageIndex(o.Name)
 	if i < 0 {
@@ -124,21 +127,15 @@ func (t *overlayTarget) AdoptOutput(o extension.ManagedOutput) bool {
 		return false
 	}
 
-	resolved, err := resolveManagedParams(o.Params)
+	out, _ := outputspec.For(o.Type)
+	resolved, err := resolveManagedOutputParams(out.Params, o.Params)
 	if err != nil {
 		log.Warn().Str("output", o.Name).Err(err).Msg("Adoption not applied")
 		return false
 	}
 
-	merged := make(StorageConfigParams, len(local.Params)+len(resolved))
-	for k, v := range local.Params {
-		merged[k] = v
-	}
-	for k, v := range resolved {
-		merged[k] = v
-	}
-
-	adopted := StorageConfig{Name: local.Name, Params: merged}
+	merged, _ := mergeAdoptedParams(out.Params, map[string]any(local.Params), resolved)
+	adopted := StorageConfig{Name: local.Name, Params: StorageConfigParams(merged)}
 	prevStorage := t.cfg.Storage
 	prevDisabled := t.cfg.DisabledOutputs
 	t.undo = append(t.undo, func() {
@@ -151,7 +148,7 @@ func (t *overlayTarget) AdoptOutput(o extension.ManagedOutput) bool {
 		storage = append(storage, prevStorage[:i]...)
 		storage = append(storage, prevStorage[i+1:]...)
 		t.cfg.Storage = storage
-		adopted.Params = StorageConfigParams(verifiedOutputParams(local.Name, map[string]any(local.Params), map[string]any(merged)))
+		adopted.Params = StorageConfigParams(verifiedOutputParams(local.Name, map[string]any(local.Params), merged))
 		t.cfg.DisabledOutputs = append(append([]StorageConfig(nil), prevDisabled...), adopted)
 		return true
 	}
