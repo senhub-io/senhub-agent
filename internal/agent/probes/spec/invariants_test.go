@@ -129,3 +129,73 @@ func TestSchemaProblems(t *testing.T) {
 		})
 	}
 }
+
+func TestSchemaProblemsSecretValues(t *testing.T) {
+	tests := []struct {
+		name       string
+		params     []ParamSpec
+		wantCount  int
+		wantPrefix string
+	}{
+		{
+			name: "marked secret map",
+			params: []ParamSpec{
+				{Key: "headers", Kind: KindMap, Secret: true, SecretValues: true},
+			},
+		},
+		{
+			name: "secret values without secret",
+			params: []ParamSpec{
+				{Key: "headers", Kind: KindMap, SecretValues: true},
+			},
+			wantCount:  1,
+			wantPrefix: "headers:",
+		},
+		{
+			name: "secret values on secret string",
+			params: []ParamSpec{
+				{Key: "headers", Kind: KindString, Secret: true, SecretValues: true},
+			},
+			wantCount:  1,
+			wantPrefix: "headers:",
+		},
+		{
+			name: "marked secret map in block fields",
+			params: []ParamSpec{
+				{
+					Key:  "signals",
+					Kind: KindBlock,
+					Fields: []ParamSpec{
+						{Key: "headers", Kind: KindMap, Secret: true, SecretValues: true},
+					},
+				},
+			},
+		},
+		{
+			name: "marked secret map in block list fields",
+			params: []ParamSpec{
+				{
+					Key:  "peers",
+					Kind: KindBlockList,
+					Fields: []ParamSpec{
+						{Key: "headers", Kind: KindMap, Secret: true, SecretValues: true},
+					},
+				},
+			},
+			wantCount:  1,
+			wantPrefix: "peers.headers:",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := SchemaProblems(tt.params)
+			if len(got) != tt.wantCount {
+				t.Fatalf("SchemaProblems() returned %d problems %q, want %d", len(got), got, tt.wantCount)
+			}
+			if tt.wantCount > 0 && !strings.HasPrefix(got[0], tt.wantPrefix) {
+				t.Errorf("SchemaProblems()[0] = %q, want prefix %q", got[0], tt.wantPrefix)
+			}
+		})
+	}
+}

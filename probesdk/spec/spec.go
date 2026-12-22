@@ -16,6 +16,7 @@ type (
 	Probe           = ispec.Probe
 	CatalogProbeV2  = ispec.CatalogProbeV2
 	CatalogOutputV2 = ispec.CatalogOutputV2
+	SecretRef       = ispec.SecretRef
 )
 
 const SchemaVersion = ispec.SchemaVersion
@@ -51,6 +52,31 @@ func CatalogParams(params []ParamSpec) []ParamSpec { return ispec.CatalogParams(
 // ProbeEntryV2 describes a probe type for catalogue v2.
 func ProbeEntryV2(p Probe, licensed bool) CatalogProbeV2 {
 	return ispec.ProbeEntryV2(p, licensed)
+}
+
+// CheckSecretValues returns a problem with the sealed secret values, or "".
+func CheckSecretValues(params []ParamSpec, values map[string]any) string {
+	return ispec.CheckSecretValues(params, values)
+}
+
+// SecretRefs returns references to the sealed secret values in params.
+func SecretRefs(params []ParamSpec, values map[string]any) []SecretRef {
+	return ispec.SecretRefs(params, values)
+}
+
+// ValidSecretValue reports whether s is a valid sealed secret value.
+func ValidSecretValue(s string) bool {
+	return ispec.ValidSecretValue(s)
+}
+
+// HoldsSecretValues reports whether p holds independently sealed entries.
+func HoldsSecretValues(p ParamSpec) bool {
+	return ispec.HoldsSecretValues(p)
+}
+
+// ParamNamed returns the parameter named key.
+func ParamNamed(params []ParamSpec, key string) (ParamSpec, bool) {
+	return ispec.ParamNamed(params, key)
 }
 
 // IsTargetParam reports whether a parameter key says where a probe connects.

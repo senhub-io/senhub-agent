@@ -567,11 +567,13 @@ alias CatalogProbeV2 = senhub-agent.go/internal/agent/probes/spec.CatalogProbeV2
   field Platforms []string `json:"platforms,omitempty"`
   field Summary string `json:"summary,omitempty"`
   field Testable bool `json:"testable"`
+func CheckSecretValues(params []senhub-agent.go/probesdk/spec.ParamSpec, values map[string]any) string
 alias Condition = senhub-agent.go/internal/agent/probes/spec.Condition
   field Key string `json:"key"`
   field Values []string `json:"values"`
 func For(probeType string) (senhub-agent.go/probesdk/spec.Probe, bool)
 func GroupLabels() map[string]string
+func HoldsSecretValues(p senhub-agent.go/probesdk/spec.ParamSpec) bool
 func IsFilePathParam(key string) bool
 func IsTargetParam(key string) bool
 const KindBlock senhub-agent.go/internal/agent/probes/spec.ParamKind = "block"
@@ -585,6 +587,7 @@ const KindString senhub-agent.go/internal/agent/probes/spec.ParamKind = "string"
 const KindStringList senhub-agent.go/internal/agent/probes/spec.ParamKind = "string_list"
 alias ParamKind = senhub-agent.go/internal/agent/probes/spec.ParamKind
   underlying string
+func ParamNamed(params []senhub-agent.go/probesdk/spec.ParamSpec, key string) (senhub-agent.go/probesdk/spec.ParamSpec, bool)
 alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field AdoptOverridable bool `json:"adopt_overridable,omitempty"`
   field Advanced bool `json:"advanced,omitempty"`
@@ -613,10 +616,12 @@ alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field Required bool `json:"required,omitempty"`
   field ScalarMeans string `json:"scalar_means,omitempty"`
   field Secret bool `json:"secret,omitempty"`
+  field SecretValues bool `json:"secret_values,omitempty"`
   field ShowWhen []senhub-agent.go/internal/agent/probes/spec.Condition `json:"show_when,omitempty"`
   field TestOverridable bool `json:"test_overridable,omitempty"`
   field Unit string `json:"unit,omitempty"`
   method NamesHostFile() bool
+  method ReadableKey(name string) bool
   method TestOverrideAllowed(value any, local any) bool
 alias Probe = senhub-agent.go/internal/agent/probes/spec.Probe
   field AmbientCredentials *bool `json:"ambient_credentials,omitempty"`
@@ -645,6 +650,11 @@ func ProbeEntryV2(p senhub-agent.go/probesdk/spec.Probe, licensed bool) senhub-a
 func Register(p senhub-agent.go/probesdk/spec.Probe)
 func Registered() []senhub-agent.go/probesdk/spec.Probe
 const SchemaVersion untyped int = 1
+alias SecretRef = senhub-agent.go/internal/agent/probes/spec.SecretRef
+  field Name string
+  field Path string
+func SecretRefs(params []senhub-agent.go/probesdk/spec.ParamSpec, values map[string]any) []senhub-agent.go/probesdk/spec.SecretRef
+func ValidSecretValue(s string) bool
 == senhub-agent.go/probesdk/state (package state) ==
 func ClearConnectedElsewhere(dir string) error
 func Dir() string
@@ -745,10 +755,12 @@ type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
   field Required bool `json:"required,omitempty"`
   field ScalarMeans string `json:"scalar_means,omitempty"`
   field Secret bool `json:"secret,omitempty"`
+  field SecretValues bool `json:"secret_values,omitempty"`
   field ShowWhen []senhub-agent.go/internal/agent/probes/spec.Condition `json:"show_when,omitempty"`
   field TestOverridable bool `json:"test_overridable,omitempty"`
   field Unit string `json:"unit,omitempty"`
   method NamesHostFile() bool
+  method ReadableKey(name string) bool
   method TestOverrideAllowed(value any, local any) bool
 type senhub-agent.go/internal/agent/probes/spec.Probe struct
   field AmbientCredentials *bool `json:"ambient_credentials,omitempty"`
