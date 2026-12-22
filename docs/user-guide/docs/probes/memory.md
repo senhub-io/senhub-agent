@@ -1,7 +1,7 @@
 <img src="../../assets/probe-logos/memory.svg" alt="" class="probe-page-logo probe-page-logo-mdi">
 
 !!! info
-    **License: Free**: part of the universal collection tier.
+    **License: Core** — part of the universal collection.
 
 # Memory
 
