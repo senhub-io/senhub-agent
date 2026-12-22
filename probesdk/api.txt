@@ -198,6 +198,12 @@ const CheckWarn untyped string = "warn"
 alias ConfigFile = senhub-agent.go/internal/agent/services/extension.ConfigFile
   field Body []byte
   field Name string
+alias DetachedFile = senhub-agent.go/internal/agent/services/extension.DetachedFile
+  field File string
+  field Kind string
+  field Name string
+  field Type string
+  field Unreadable bool
 const DoctorFail untyped string = "fail"
 alias DoctorInput = senhub-agent.go/internal/agent/services/extension.DoctorInput
   field AgentAnswered bool
@@ -247,8 +253,10 @@ alias Host = senhub-agent.go/internal/agent/services/extension.Host
   imethod ApplyRevocations(token string) error
   imethod Authorized(feature string) bool
   imethod ConfigBlock(name string) (map[string]any, bool)
+  imethod DetachedFiles() []senhub-agent.go/internal/agent/services/extension.DetachedFile
   imethod DoctorReport() ([]byte, error)
   imethod EffectiveConfig() ([]senhub-agent.go/internal/agent/services/extension.ConfigFile, error)
+  imethod ElementDirWritable(dir string) error
   imethod FleetSecrets() (senhub-agent.go/internal/agent/services/extension.FleetSecretStore, error)
   imethod FullCatalog() senhub-agent.go/internal/agent/services/extension.FullCatalog
   imethod Health() senhub-agent.go/internal/agent/services/extension.Health
@@ -261,6 +269,7 @@ alias Host = senhub-agent.go/internal/agent/services/extension.Host
   imethod ProbeCatalog() []senhub-agent.go/internal/agent/services/extension.CatalogProbe
   imethod PublishStatus(status map[string]any)
   imethod ReloadConfig() error
+  imethod RenameElementFile(file string, detach bool) error
   imethod Restart(reason string) error
   imethod SetAutoUpdatePaused(paused bool)
   imethod SetLogLevel(level string) error
@@ -298,9 +307,16 @@ alias OutputHealth = senhub-agent.go/internal/agent/services/extension.OutputHea
   field LastError string
   field LastSent time.Time
   field Name string
+alias OverlayOutput = senhub-agent.go/internal/agent/services/extension.OverlayOutput
+  field File string
+  field FileOutputs int
+  field Name string
+  field Type string
 alias OverlayProbe = senhub-agent.go/internal/agent/services/extension.OverlayProbe
   field DisabledLocally bool
   field EnvDefined bool
+  field File string
+  field FileProbes int
   field Interval int
   field Name string
   field Params map[string]any
@@ -311,6 +327,7 @@ alias OverlayTarget = senhub-agent.go/internal/agent/services/extension.OverlayT
   imethod AddProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
   imethod AdoptProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
   imethod Entities() senhub-agent.go/internal/agent/services/extension.EntitySwitches
+  imethod Outputs() []senhub-agent.go/internal/agent/services/extension.OverlayOutput
   imethod Probes() []senhub-agent.go/internal/agent/services/extension.OverlayProbe
   imethod SetEntities(senhub-agent.go/internal/agent/services/extension.EntitySwitches)
   imethod SetProbeEnabled(name string, enabled bool) bool
@@ -796,8 +813,10 @@ type senhub-agent.go/internal/agent/services/extension.Host interface
   imethod ApplyRevocations(token string) error
   imethod Authorized(feature string) bool
   imethod ConfigBlock(name string) (map[string]any, bool)
+  imethod DetachedFiles() []senhub-agent.go/internal/agent/services/extension.DetachedFile
   imethod DoctorReport() ([]byte, error)
   imethod EffectiveConfig() ([]senhub-agent.go/internal/agent/services/extension.ConfigFile, error)
+  imethod ElementDirWritable(dir string) error
   imethod FleetSecrets() (senhub-agent.go/internal/agent/services/extension.FleetSecretStore, error)
   imethod FullCatalog() senhub-agent.go/internal/agent/services/extension.FullCatalog
   imethod Health() senhub-agent.go/internal/agent/services/extension.Health
@@ -810,6 +829,7 @@ type senhub-agent.go/internal/agent/services/extension.Host interface
   imethod ProbeCatalog() []senhub-agent.go/internal/agent/services/extension.CatalogProbe
   imethod PublishStatus(status map[string]any)
   imethod ReloadConfig() error
+  imethod RenameElementFile(file string, detach bool) error
   imethod Restart(reason string) error
   imethod SetAutoUpdatePaused(paused bool)
   imethod SetLogLevel(level string) error
@@ -839,6 +859,7 @@ type senhub-agent.go/internal/agent/services/extension.OverlayTarget interface
   imethod AddProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
   imethod AdoptProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool
   imethod Entities() senhub-agent.go/internal/agent/services/extension.EntitySwitches
+  imethod Outputs() []senhub-agent.go/internal/agent/services/extension.OverlayOutput
   imethod Probes() []senhub-agent.go/internal/agent/services/extension.OverlayProbe
   imethod SetEntities(senhub-agent.go/internal/agent/services/extension.EntitySwitches)
   imethod SetProbeEnabled(name string, enabled bool) bool
