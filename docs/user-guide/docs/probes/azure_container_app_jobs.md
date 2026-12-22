@@ -237,6 +237,18 @@ probes:
     discovery: {}
 ```
 
+### Authentication
+
+`auth` defaults to `client_secret`, the client secret described above. `auth: certificate` signs in with the app registration's certificate.
+
+`certificate_file` is a PEM file holding the certificate and its unencrypted RSA private key, or set `certificate_key_file` for a separate key. Convert a .pfx with:
+
+```bash
+openssl pkcs12 -in cert.pfx -out cert.pem -nodes
+```
+
+`auth: managed_identity` uses the identity of the Azure VM the agent runs on; set `client_id` only for a user-assigned identity. The two methods need no secret, and mixing their settings is refused.
+
 ## Checking the setup
 
 `senhub-agent check azure` (in the `senhub-agent` edition only, like the Azure probes) verifies, without changing anything, that the credentials of the configured Azure probes (`azure_container_apps` and `azure_container_app_jobs`) can do what the probes need. It prints one verdict per line and never prints a secret. It reads the installed configuration and the sealed secrets it references, so run it with `sudo` (or as the agent's service account) on Linux, and from an administrator prompt on Windows.

@@ -74,6 +74,16 @@ To avoid repeating the identity of the app registration in every entry, set it o
 
 The secret is taken from the first of these that is set: `client_secret`, `client_secret_file`, `SENHUB_AZURE_CLIENT_SECRET`, `SENHUB_AZURE_CLIENT_SECRET_FILE`. A secret file that cannot be read is an error, not a fallback. The variables are read when the probe is configured, so changing them needs a restart.
 
+#### Authentication
+
+`auth` defaults to `client_secret` (the client secret described above). `auth: certificate` signs in with the app registration's certificate. `certificate_file` is a PEM file holding the certificate and its unencrypted RSA private key, or set `certificate_key_file` for a separate key. Convert a .pfx with:
+
+```bash
+openssl pkcs12 -in cert.pfx -out cert.pem -nodes
+```
+
+`auth: managed_identity` uses the identity of the Azure VM the agent runs on; set `client_id` only for a user-assigned identity. The two methods need no secret, and mixing their settings is refused.
+
 ## Configuration Parameters
 
 <!-- schema:params:start -->
