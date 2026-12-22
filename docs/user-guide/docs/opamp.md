@@ -170,7 +170,7 @@ The agent announces the capability `io.senhub.element-detach/v1` only when `opam
 The agent checks these refusals when it applies the revision, even if the server checked first:
 
 - `detach_not_possible:<name>`: the configuration is monolithic, the element is written in `agent.yaml`, it is defined by environment variables, or no local element has that name.
-- `detach_shared_file:<file>`: the file defines several probes. Split it first, one probe per file, as `agent config migrate` writes them.
+- `detach_shared_file:<file>`: the file defines several elements, such as several probes in `probes.d` or several outputs in `strategies.d`. A file set aside always holds exactly one element. Split it first, one element per file, as `agent config migrate` writes them.
 - `detach_incomplete:<param>`: a local parameter that holds a secret is not replaced by a fleet secret, `{"secret":"<name>"}`, in the managed element.
 - `detach_not_writable:<dir>`: the agent cannot create and rename a file in `probes.d` or `strategies.d`, for example on a read-only mount or in a container image. On a host installed from the Debian or RPM package, the service may rename in `/etc/senhub-agent/probes.d`.
 
@@ -181,7 +181,7 @@ If the overlay is withdrawn, the element leaves it, or the licence no longer cov
 To reattach, the server sends a `reattach` message of the capability, with `kind` set to probe or output and the name. The agent renames `<file>.detached` back and reloads. The local definition runs again. It answers with a report whose `status` is `done` or `refused`, with a `reason`. Refusals are:
 
 - `reattach_not_detached:<name>`: nothing is detached under that name.
-- `reattach_conflict:<name>`: the overlay in force still detaches that element. The server must drop it first.
+- `reattach_conflict:<name>`: the overlay in force still detaches that element, so the server must drop it first. The error also occurs when the set-aside file does not hold exactly that one element, because it is unreadable, has another name or kind, or holds several elements. Nothing is renamed then.
 - `reattach_name_taken:<name>`: a local or managed element of that name already runs.
 - `not_permitted`: detach is not in `opamp.remote_actions`.
 
