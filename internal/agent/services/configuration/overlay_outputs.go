@@ -5,6 +5,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"senhub-agent.go/internal/agent/probes/spec"
 	"senhub-agent.go/internal/agent/services/data_store/outputspec"
 	"senhub-agent.go/internal/agent/services/extension"
 )
@@ -172,16 +173,16 @@ func (t *overlayTarget) AdoptOutput(o extension.ManagedOutput) bool {
 
 // outputTargetParam reports whether a top-level parameter of the output type
 // says where data goes or where the output listens, as its specification
-// declares; without a specification the key name decides.
+// declares; a declared alternative name counts. Without a specification the
+// key name decides.
 func outputTargetParam(outputType, key string) bool {
 	out, ok := outputspec.For(outputType)
 	if !ok {
 		return extension.IsTargetParam(key)
 	}
-	for _, p := range out.Params {
-		if p.Key == key {
-			return p.Destination || p.Inbound
-		}
+	p, ok := spec.ParamNamed(out.Params, key)
+	if !ok {
+		return false
 	}
-	return false
+	return p.Destination || p.Inbound
 }

@@ -26,13 +26,9 @@ type paramClass struct {
 	overridable bool
 }
 
+// A protected setting stays protected under every name its specification accepts.
 func outputParamNamed(params []spec.ParamSpec, key string) (spec.ParamSpec, bool) {
-	for _, param := range params {
-		if param.Key == key {
-			return param, true
-		}
-	}
-	return spec.ParamSpec{}, false
+	return spec.ParamNamed(params, key)
 }
 
 func classifyOutputPath(params []spec.ParamSpec, path []string) paramClass {
