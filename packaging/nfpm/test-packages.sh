@@ -367,7 +367,7 @@ run_ports_refused() {
 
     printf '  operator HTTP file is preserved\n'
     start_container "$tag"
-    x "mkdir -p /etc/senhub-agent/strategies.d; printf '%s\n' 'http:' '  port: 8080' '  bind_address: \"127.0.0.1\"' '  endpoints: [\"prtg\"]' '# mine' > $HTTP_FILE; cp $HTTP_FILE /tmp/operator-http.yaml"
+    x "mkdir -p /etc/senhub-agent/strategies.d; printf '%s\n' 'http:' '  port: 8080' '  bind_address: \"127.0.0.1\"' '  endpoints: [\"prtg\"]' '# mine' > $HTTP_FILE; cp $HTTP_FILE /tmp/operator-http.yaml; chmod 600 $HTTP_FILE"
     hold 127.0.0.1 8080
     x "$(install_cmd "$f1") > /tmp/install.out 2>&1; echo \$? > /tmp/install.rc"
     check "operator file: installation succeeds" "grep -qx 0 /tmp/install.rc"
