@@ -108,6 +108,11 @@ type ParamSpec struct {
 	// Destination marks where the agent connects: a stored credential must be entered again
 	// when it changes; CatalogParams also sets it for keys IsTargetParam recognises.
 	Destination bool `json:"destination,omitempty"`
+	// LocalName marks a parameter whose value names this host.
+	// It is not an address that data is sent to, so the value is not
+	// compared with allowed_destinations. Destination still controls
+	// whether a changed value requires a stored credential again.
+	LocalName bool `json:"local_name,omitempty"`
 	// TestOverridable marks a parameter a probe test may change over a local
 	// or adopted probe: a filter, an include or exclude list, a timeout, a
 	// metric selection. Anything else keeps its local value; refuse by default.
