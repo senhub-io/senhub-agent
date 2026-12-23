@@ -37,6 +37,15 @@ func registerNoOutputExtension(t *testing.T, overlay func(extension.OverlayTarge
 	})
 }
 
+func stopConfiguration(t *testing.T, lc *LocalConfiguration) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := lc.Shutdown(context.Background()); err != nil {
+			t.Errorf("shutdown configuration: %v", err)
+		}
+	})
+}
+
 func startNoOutputConfiguration(t *testing.T, root string) (*LocalConfiguration, *keyLogBuffer, error) {
 	t.Helper()
 	base, buf := newKeyLogger()
@@ -47,9 +56,7 @@ func startNoOutputConfiguration(t *testing.T, root string) (*LocalConfiguration,
 		return nil, errors.New("no watcher")
 	}
 	agentstate.ResetEventsForTest()
-	t.Cleanup(func() {
-		lc.Shutdown(context.Background())
-	})
+	stopConfiguration(t, lc)
 	err := lc.Start(context.Background())
 	return lc, buf, err
 }
@@ -298,7 +305,7 @@ func TestWatcherShowsTheOverlayARemovedOutput(t *testing.T) {
 		t.Fatalf("write agent.yaml: %v", err)
 	}
 	strategies := filepath.Join(root, "strategies.d")
-	if err := os.Mkdir(strategies, 0o755); err != nil {
+	if err := os.Mkdir(strategies, 0o750); err != nil {
 		t.Fatalf("create strategies.d: %v", err)
 	}
 	fragment := filepath.Join(strategies, "00-http.yaml")
@@ -315,9 +322,7 @@ func TestWatcherShowsTheOverlayARemovedOutput(t *testing.T) {
 		ConfigPath: filepath.Join(root, "agent.yaml"),
 	}, base)
 	agentstate.ResetEventsForTest()
-	t.Cleanup(func() {
-		lc.Shutdown(context.Background())
-	})
+	stopConfiguration(t, lc)
 	if err := lc.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
