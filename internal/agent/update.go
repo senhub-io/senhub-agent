@@ -23,6 +23,7 @@ type UpdateOption func(*updateOptions)
 type updateOptions struct {
 	afterInstall func(newBinary string, requested bool) (string, error)
 	refreshUnit  func(newBinary string) (string, error)
+	restoreUnit  func() error
 	restart      func(startIfStopped bool) (string, error)
 }
 
@@ -278,6 +279,13 @@ func installVersion(updater auto_update.AutoUpdate, args *cliArgs.ParsedArgs, lo
 	}
 }
 
+// RestoreUnit puts back the unit RefreshUnit replaced. It is called when the
+// new version did not start, after the previous binary is back and before the
+// restart. It does nothing when the unit did not change.
+func RestoreUnit(hook func() error) UpdateOption {
+	return func(o *updateOptions) { o.restoreUnit = hook }
+}
+
 // restartOrRestore restarts the service after an install. When the restart
 // fails and a new binary was actually put in place, the previous version is
 // restored and restarted instead: the CLI must never leave the host stopped.
@@ -297,28 +305,47 @@ func restartOrRestore(updater auto_update.AutoUpdate, args *cliArgs.ParsedArgs, 
 
 	log.Error().Err(err).Msg("The new version did not start; restoring the previous one")
 	restoreLog := logger.NewModuleLogger(log, "service.auto_update")
-	if rerr := auto_update.RestoreAfterFailedStart(instanceid.OwnStateDir(), self, wanted, cliArgs.Version, restoreLog); rerr != nil {
-		hint := "restore " + self + ".previous to " + self + " manually, then restart the service"
-		if runtime.GOOS == "windows" {
-			hint = "reinstall the previous version with: senhub-agent update " + cliArgs.Version
-		}
-		log.Error().Err(rerr).Str("hint", hint).Msg("Could not restore the previous binary; the service stays stopped")
-		os.Exit(cliexit.Failure)
+	restoreBinary := func() error {
+		return auto_update.RestoreAfterFailedStart(instanceid.OwnStateDir(), self, wanted, cliArgs.Version, restoreLog)
 	}
-	if options.afterInstall != nil {
-		if _, aerr := options.afterInstall(self, true); aerr != nil {
-			log.Error().Err(aerr).Msg("Could not restore the service copy of the previous binary")
-			os.Exit(cliexit.Failure)
-		}
-	}
-	if _, rerr := options.restart(true); rerr != nil {
-		log.Error().Err(rerr).Msg("The previous version did not start either")
+	if !restorePrevious(options, self, restoreBinary, log) {
 		os.Exit(cliexit.Failure)
 	}
 	log.Error().Str("failed_version", wanted).Str("restored_version", cliArgs.Version).
 		Msg("The update failed to start; the previous version is restored and running")
 	os.Exit(cliexit.Failure)
 	return "", nil
+}
+
+// restorePrevious brings back the previous binary, then its unit, then the
+// service copy, and starts it; it reports whether the previous version runs.
+// A unit that cannot be restored does not stop it: the previous binary may
+// still start under the current one.
+func restorePrevious(options updateOptions, self string, restoreBinary func() error, log *logger.Logger) bool {
+	if err := restoreBinary(); err != nil {
+		hint := "restore " + self + ".previous to " + self + " manually, then restart the service"
+		if runtime.GOOS == "windows" {
+			hint = "reinstall the previous version with: senhub-agent update " + cliArgs.Version
+		}
+		log.Error().Err(err).Str("hint", hint).Msg("Could not restore the previous binary; the service stays stopped")
+		return false
+	}
+	if options.restoreUnit != nil {
+		if err := options.restoreUnit(); err != nil {
+			log.Error().Err(err).Msg("Could not restore the previous systemd unit; the previous version starts on the current one")
+		}
+	}
+	if options.afterInstall != nil {
+		if _, err := options.afterInstall(self, true); err != nil {
+			log.Error().Err(err).Msg("Could not restore the service copy of the previous binary")
+			return false
+		}
+	}
+	if _, err := options.restart(true); err != nil {
+		log.Error().Err(err).Msg("The previous version did not start either")
+		return false
+	}
+	return true
 }
 
 type updateSummary struct {
