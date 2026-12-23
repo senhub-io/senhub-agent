@@ -209,13 +209,17 @@ func badEndpointRune(r rune) bool {
 // command is testable in a temp directory without binding a real port or
 // touching the system log directory.
 type initEnv struct {
-	generate   func(*cliArgs.ParsedArgs) error
-	checkPort  func(bindAddress string, port int) error
-	searchPort bool
+	generate         func(*cliArgs.ParsedArgs) error
+	checkPort        func(bindAddress string, port int) error
+	checkDefaultPort func(bindAddress string, port int) error
 }
 
 func defaultInitEnv() initEnv {
-	return initEnv{generate: generateConfiguration, checkPort: checkHTTPPortFree, searchPort: searchesDefaultHTTPPort()}
+	return initEnv{
+		generate:         generateConfiguration,
+		checkPort:        checkHTTPPortFree,
+		checkDefaultPort: checkDefaultHTTPPortFree,
+	}
 }
 
 type configInitReport struct {
@@ -380,9 +384,9 @@ func runConfigInit(argv []string, out io.Writer, env initEnv) int {
 	if opts.httpBind != "" {
 		bind = opts.httpBind
 	}
-	if opts.httpPort == 0 && env.searchPort {
+	if opts.httpPort == 0 {
 		var err error
-		httpPort, err = chooseDefaultHTTPPort(bind, env.checkPort)
+		httpPort, err = chooseDefaultHTTPPort(bind, env.checkDefaultPort)
 		if err != nil {
 			return fail(fmt.Errorf("config init: %w", err))
 		}

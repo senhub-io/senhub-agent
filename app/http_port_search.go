@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"senhub-agent.go/internal/agent/cliArgs"
 )
@@ -30,11 +29,6 @@ func chooseDefaultHTTPPort(bindAddress string, check func(string, int) error) (i
 		cause = unwrapped
 	}
 	return 0, fmt.Errorf("no free port from %d to %d on %s (%w); free one of them, or choose another with --http-port", defaultHTTPPort, lastDefaultHTTPPort, bindAddress, cause)
-}
-
-// searchesDefaultHTTPPort keeps Windows on its existing no-search behaviour.
-func searchesDefaultHTTPPort() bool {
-	return runtime.GOOS != "windows"
 }
 
 // chooseInstallHTTPPort selects a fallback only for an unconfigured first installation.

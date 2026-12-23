@@ -30,8 +30,8 @@ func init() {
 			{Key: "topology_interval", Kind: probes.KindDuration, Default: "1m", Group: "collection", Description: "Entity and topology sweep cadence"},
 			{Key: "mibs", Kind: probes.KindStringList, Enum: []string{"mib-2", "if-mib"}, Essential: true, TestOverridable: true, Group: "metrics", Description: "Built-in MIB modules to poll; this or custom_mappings is required"},
 			{Key: "interfaces", Kind: probes.KindBlock, TestOverridable: true, Group: "metrics", Description: "Selects which interfaces get per-interface metric series (if-mib); topology entities always keep every interface", Fields: []probes.ParamSpec{
-				{Key: "include", Kind: probes.KindStringList, Description: "Regular expressions; an interface is kept when its ifName or ifDescr matches one. Default: all"},
-				{Key: "exclude", Kind: probes.KindStringList, Description: "Regular expressions; an interface whose ifName or ifDescr matches one is dropped"},
+				{Key: "include", Kind: probes.KindStringList, Description: "Regular expressions; an interface is kept when its ifName or ifDescr matches one. Default: all", FreeText: true},
+				{Key: "exclude", Kind: probes.KindStringList, Description: "Regular expressions; an interface whose ifName or ifDescr matches one is dropped", FreeText: true},
 				{Key: "types", Kind: probes.KindStringList, Description: "ifType allow-list, by name (ethernetCsmacd, ieee8023adLag, l2vlan...) or IANAifType number"},
 				{Key: "admin_up_only", Kind: probes.KindBool, Default: false, Description: "Keep only interfaces whose ifAdminStatus is up; re-read at each topology sweep"},
 				{Key: "oper_up_only", Kind: probes.KindBool, Default: false, Description: "Keep only interfaces whose ifOperStatus is up; re-read at each topology sweep"},
@@ -59,7 +59,7 @@ func init() {
 					{Key: "match", Kind: probes.KindBlock, Description: "Conditions a device must all meet; an empty match applies to every device", Fields: []probes.ParamSpec{
 						{Key: "cidr", Kind: probes.KindString, Description: "Address range the polled address must fall in"},
 						{Key: "vendor", Kind: probes.KindString, Description: "Vendor name from sysObjectID, compared case-insensitively"},
-						{Key: "sysname", Kind: probes.KindString, Description: "Regular expression the device sysName must match"},
+						{Key: "sysname", Kind: probes.KindString, Description: "Regular expression the device sysName must match", FreeText: true},
 					}},
 					{Key: "governance", Kind: probes.KindBlock, Fields: probes.GovernanceFields()},
 				}},

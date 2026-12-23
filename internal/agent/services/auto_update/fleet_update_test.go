@@ -67,6 +67,7 @@ func withInstallKind(t *testing.T, kind string) {
 func cleanUpdateState(t *testing.T) {
 	t.Helper()
 	resetStatusForTest()
+	agentstate.ResetUpdateRejectedForTest()
 	SetDirective(nil)
 	setDirectiveHook(nil)
 	RegisterPrivilegedInstaller(nil)

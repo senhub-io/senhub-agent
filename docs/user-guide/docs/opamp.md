@@ -55,7 +55,7 @@ The endpoint, the tenant and the overlay key id and public key are those of your
 
 The overlay may change only a limited set of settings. In v1 it can enable or disable a local probe, set its interval from 10 to 3600 seconds, set the log level, and switch entities. In v2 it can also define whole managed probes from the server, adopt a local probe, deliver sealed secrets to managed probes, and pause the agent's own auto-update.
 
-The local file wins. A probe disabled locally stays disabled. Every change is verified before use: an ed25519 signature by a pinned key, the tenant, the agent, and a strictly increasing revision. A verified change is applied by a reload. It is confirmed when the probes start; otherwise it is reverted to the previous overlay. An empty overlay brings the agent back to its local configuration. The local files on disk are never modified.
+The local file wins. A probe disabled locally stays disabled. Every change is verified before use: an ed25519 signature by a pinned key, the tenant, the agent, and a strictly increasing revision. A verified change is applied by a reload. It is confirmed when the probes start; otherwise it is reverted to the previous overlay. An empty overlay brings the agent back to its local configuration. An overlay never modifies the content of the local files. Detaching an element renames its file to `<file>.detached`. With a single configuration file, or for an element written in `agent.yaml`, there is no file to rename and the detach is refused. With or without an overlay, the agent can rewrite its own files when it starts: it splits a single configuration file, adds a missing administration key and seals plaintext secrets.
 
 ## Managed probes (v2)
 
@@ -87,8 +87,8 @@ v2 carries the description the local console renders its forms from, so a fleet 
 ```
 
 - `probes` lists the probe types the overlay may manage, with the same rule as v1: `exec` only when `opamp.overlay.managed_probe_types` names it. `licensed` is the licence verdict for this agent, and `platforms` lists the systems a type runs on when it does not run everywhere.
-- `outputs` lists every output type the agent can run. Managed outputs are still not supported in this version.
-- `params` is an ordered list, sorted by `order`, lower first; a missing `order` counts as 0, and entries with equal values keep their declaration order, at every level of `fields`. Each entry keeps its own kind (`duration`, `block`, `map`, `block_list` are not merged), and carries, when it has them: `default`, `description`, `enum`, `group`, `example`, nested `fields`, `essential_when`, `label`, `min` and `max`, `pattern` (a full-match regular expression), `unit`, `show_when` (the field is shown, sent and required only while its conditions hold), `order`, `destination`, `secret_values` and `readable_keys`. `secret_values` marks a map whose values are secrets. `readable_keys` lists the map keys that may stay clear. `destination` marks a field that says where the agent connects: when it changes, a stored credential must be entered again, as the agent refuses to send a kept secret to a new target.
+- `outputs` lists every output type the agent can run. The overlay may define them in `managed_outputs`, see [Adopting a local output (v2)](#adopting-a-local-output-v2).
+- `params` is an ordered list, sorted by `order`, lower first; a missing `order` counts as 0, and entries with equal values keep their declaration order, at every level of `fields`. Each entry keeps its own kind (`duration`, `block`, `map`, `block_list` are not merged), and carries, when it has them: `default`, `description`, `enum`, `group`, `example`, nested `fields`, `essential_when`, `label`, `min` and `max`, `pattern` (a full-match regular expression), `unit`, `show_when` (the field is shown, sent and required only while its conditions hold), `order`, `destination`, `local_name`, `free_text`, `comma_list`, `secret_values` and `readable_keys`. `secret_values` marks a map whose values are secrets. `readable_keys` lists the map keys that may stay clear. `destination` marks a field that says where the agent connects: when it changes, a stored credential must be entered again, as the agent refuses to send a kept secret to a new target. `local_name` marks a field whose value names this host, such as `hostname` of the `zabbix` output. A `local_name` field can carry `destination` too, so the credential rule stays, but its value is not compared with `allowed_destinations`. `free_text: true` marks a pattern or query that is never checked. `comma_list: true` marks a value split on commas, and each item is checked as described in [Network paths in a managed element (v2)](#network-paths-in-a-managed-element-v2).
 - `schema_version` changes only when a reader would misread the new shape.
 
 The agent checks the declared `min`, `max` and `pattern` itself when it validates a configuration. With every probe and output type of the agent, the v2 document is about 150 KB. A v2 document over 1 MiB, or one that cannot be built, is not sent; v1 still is. The console's `/catalog/probes` and `/catalog/outputs` answers carry the same `schema_version` and `group_labels`.
@@ -210,7 +210,7 @@ A managed output that adopts nothing and is not detached is refused when it is n
 
 With `enabled: false`, the output is not instantiated. It opens no connection and replays nothing. Its OTLP disk queue stays on disk. The agent does not replay it while the output is disabled and never wipes it. Items past `*_queue_max_age` are purged when the output starts again, before any replay.
 
-A disabled element is exempt from `allowed_destinations`. An element without `enabled`, or with `enabled: true`, is checked. The last output cannot be disabled: the configuration needs at least one output. If the overlay tries it, the overlay is reverted as `invalid`.
+A disabled element is exempt from `allowed_destinations`. An element without `enabled`, or with `enabled: true`, is checked. A parameter marked `local_name` is never compared with the list. The last output cannot be disabled: the configuration needs at least one output. If the overlay tries it, the overlay is reverted as `invalid`.
 
 An adoption that the local files no longer allow at load is not applied. The agent logs `OpAMP managed output not applied: the local configuration does not allow it`. The output is listed in `inert_outputs` of `senhub.overlay.applied`. The existing `inert` list stays for probes.
 
@@ -266,6 +266,54 @@ The local file set aside keeps the last word on the listening address, port, adm
 The agent adds an `admin_key` to an HTTP output that has none when it starts. Detach the output while it is disabled. The key need not be sent then. A detached HTTP output whose file holds an admin key is refused with `param_file_only` when enabled. Reattach it to run it.
 
 The refusal is `param_file_only:<name>`, with the name of the element. The agent log gives the parameter. Values are compared as written: a value written with `${env:...}` in the file never equals a literal one.
+
+## Network paths in a managed element (v2)
+
+A probe or output defined by the fleet server may name a local file. It may never name a network path.
+On Windows, opening one sends the credentials of the agent's service account to the server it names.
+
+The agent refuses these values at any depth, including in lists and maps:
+
+- `\\server\share`, including forms with `/` or leading blanks.
+- `\\?\UNC\...`, `\\.\UNC\...`, `\??\...`, and any device path not listed below.
+- A device path with a `..` segment.
+- `file:` with a host other than `localhost`, or a decoded path that starts with two slashes.
+- `smb:`, `cifs:`, `nfs:`, `afp:`, `dav:`, and `davs:`.
+
+The agent accepts ordinary local paths. It also accepts `\\?\C:\...` and `\\.\C:\...`.
+It accepts `\\.\pipe\<name>`, `\\.\PhysicalDrive<n>`, and `\\?\Volume{<GUID>}`.
+It accepts `file:///local/path` and HTTP or HTTPS URLs.
+
+On receipt, a new or changed network path refuses the whole revision with `param_invalid:<path>`.
+The error gives the dotted path of the parameter, never its value. A value already held at the same place is not a change.
+The element matches by kind, name, and type in the revision in force. This lets the server still hold, stop, or update the agent.
+
+A revision that turns `detach` on for an element is refused with the same code whether the element is new or was previously managed or adopted, if the element holds a network path, even when the value has not changed. The local file is not touched. If the element was already detached in the revision in force, its unchanged value is kept, the revision is accepted, and the element stays stopped.
+
+In a list, the agent compares each item.
+
+At load, the element that holds the path is not started, even if the value was accepted before.
+Other elements run. The element is listed in `inert` or `inert_outputs`.
+`inert_reasons` in `senhub.overlay.applied` gives `{kind, name, reason}`, with reason `param_invalid:<path>`.
+An inert element without an entry was not applied for another reason on this page. One log warning names the element and the parameter.
+
+For adoption, a value already in the local file at the same place is the operator's choice.
+The agent accepts it and runs the element. Otherwise, it does not apply the adoption.
+The local definition keeps running with its own values. With `enabled: false`, the local element is still stopped.
+The local values are compared on receipt as reported and masked. A masked value counts as changed.
+
+The agent checks sealed values once opened, and only for a parameter that names a file.
+On receipt, the same secret, version, and target as in the revision in force counts as the same value. The load checks the opened value in every case.
+
+In catalogue v2, `free_text: true` marks a pattern or query. The agent never checks it.
+`comma_list: true` marks a value split on commas. The agent checks each item.
+
+The agent announces `io.senhub.managed-paths/v1`. This is not configurable.
+
+The agent does not detect a mapped drive letter, mount point, or link that leads to a remote system.
+It does not look inside a MongoDB `uri`, including `tlsCAFile` and `tlsCertificateKeyFile`.
+It does not look inside an Oracle `dsn`, including `WALLET` and `TRACE FILE`.
+The local file is not concerned by this rule.
 
 ## Sealed secrets (v2)
 
@@ -545,6 +593,7 @@ The key pair, with the previous key while a rotation waits for the server, is ke
 | `adopt_retarget_with_local_secret:<path>` | An output adoption changes a parameter that is not `adopt_overridable` while the local output keeps a secret the overlay does not replace. A probe adoption's block leaves out a local secret. The path names the kept secret (v2). |
 | `name_conflict` | A new or changed managed probe or output with the name of a local one is refused (v2). |
 | `param_invalid` | A managed probe or output has a type absent from the catalogue, an unknown parameter or a parameter of the wrong type (v2). It also refuses one reference for a whole header map, duplicate header names that differ only by case, an empty header value, a control character, or a sealed reference inside a probe block or list. The code carries the path, as in `param_invalid:headers` or `param_invalid:<path>` (v2). |
+| `param_invalid:<path>` | A network path in a managed element refuses the revision, or leaves the element inert at load. See [Network paths in a managed element (v2)](#network-paths-in-a-managed-element-v2). |
 | `type_not_licensed` | A managed probe has a type the licence does not cover (v2). |
 | `destination_not_allowed` | A managed output sends to a host outside the signed `allowed_destinations` (v2). |
 | `package_invalid` | The `package` block is malformed (v2). |

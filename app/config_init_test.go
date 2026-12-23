@@ -238,19 +238,20 @@ func TestParseInitConfigArgs_HTTPBind(t *testing.T) {
 }
 
 func TestConfigInitReplacesOnlyTheDefaultPort(t *testing.T) {
-	run := func(t *testing.T, dir string, argv []string, taken map[int]bool, searchPort bool) (int, string) {
+	run := func(t *testing.T, dir string, argv []string, taken map[int]bool) (int, string) {
 		t.Helper()
 
 		var out bytes.Buffer
+		check := func(_ string, port int) error {
+			if taken[port] {
+				return fmt.Errorf("port %d is in use", port)
+			}
+			return nil
+		}
 		env := initEnv{
-			generate:   defaultInitEnv().generate,
-			searchPort: searchPort,
-			checkPort: func(_ string, port int) error {
-				if taken[port] {
-					return fmt.Errorf("port %d is in use", port)
-				}
-				return nil
-			},
+			generate:         defaultInitEnv().generate,
+			checkPort:        check,
+			checkDefaultPort: check,
 		}
 		code := runConfigInit(append([]string{"--config-path", filepath.Join(dir, "agent.yaml")}, argv...), &out, env)
 		return code, out.String()
@@ -266,7 +267,7 @@ func TestConfigInitReplacesOnlyTheDefaultPort(t *testing.T) {
 
 	t.Run("default port uses first free replacement", func(t *testing.T) {
 		dir := t.TempDir()
-		code, output := run(t, dir, nil, map[int]bool{8080: true}, true)
+		code, output := run(t, dir, nil, map[int]bool{8080: true})
 		if code != cliexit.OK {
 			t.Fatalf("exit code = %d, want %d; output: %s", code, cliexit.OK, output)
 		}
@@ -288,7 +289,7 @@ func TestConfigInitReplacesOnlyTheDefaultPort(t *testing.T) {
 
 	t.Run("explicit taken port is refused", func(t *testing.T) {
 		dir := t.TempDir()
-		code, output := run(t, dir, []string{"--http-port", "8080"}, map[int]bool{8080: true}, true)
+		code, output := run(t, dir, []string{"--http-port", "8080"}, map[int]bool{8080: true})
 		if code != cliexit.Failure {
 			t.Fatalf("exit code = %d, want %d; output: %s", code, cliexit.Failure, output)
 		}
@@ -301,16 +302,7 @@ func TestConfigInitReplacesOnlyTheDefaultPort(t *testing.T) {
 		for port := 8080; port <= 8089; port++ {
 			taken[port] = true
 		}
-		code, output := run(t, dir, nil, taken, true)
-		if code != cliexit.Failure {
-			t.Fatalf("exit code = %d, want %d; output: %s", code, cliexit.Failure, output)
-		}
-		requireNoAgent(t, dir)
-	})
-
-	t.Run("search disabled refuses taken default", func(t *testing.T) {
-		dir := t.TempDir()
-		code, output := run(t, dir, nil, map[int]bool{8080: true}, false)
+		code, output := run(t, dir, nil, taken)
 		if code != cliexit.Failure {
 			t.Fatalf("exit code = %d, want %d; output: %s", code, cliexit.Failure, output)
 		}
@@ -319,7 +311,7 @@ func TestConfigInitReplacesOnlyTheDefaultPort(t *testing.T) {
 
 	t.Run("existing configuration remains unchanged", func(t *testing.T) {
 		dir := t.TempDir()
-		code, output := run(t, dir, nil, map[int]bool{8080: true}, true)
+		code, output := run(t, dir, nil, map[int]bool{8080: true})
 		if code != cliexit.OK {
 			t.Fatalf("first exit code = %d, want %d; output: %s", code, cliexit.OK, output)
 		}
@@ -334,7 +326,7 @@ func TestConfigInitReplacesOnlyTheDefaultPort(t *testing.T) {
 			t.Fatalf("read HTTP strategy: %v", err)
 		}
 
-		code, output = run(t, dir, nil, map[int]bool{8080: true, 8081: true}, true)
+		code, output = run(t, dir, nil, map[int]bool{8080: true, 8081: true})
 		if code != cliexit.Unchanged {
 			t.Fatalf("second exit code = %d, want %d; output: %s", code, cliexit.Unchanged, output)
 		}
