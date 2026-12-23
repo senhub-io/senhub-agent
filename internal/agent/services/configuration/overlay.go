@@ -57,6 +57,16 @@ func applyOverlays(cfg *LocalConfigurationData, configPath string) {
 	}
 }
 
+// notifyOverlaysLoaded tells each extension whether the configuration
+// produced by the overlays was put in force.
+func notifyOverlaysLoaded(accepted bool) {
+	for _, e := range extension.Registered() {
+		if e.OverlayLoaded != nil {
+			e.OverlayLoaded(accepted)
+		}
+	}
+}
+
 // rollback undoes every change this overlay made, last first.
 func (t *overlayTarget) rollback() {
 	for i := len(t.undo) - 1; i >= 0; i-- {

@@ -43,6 +43,9 @@ func (f *fakeConfigSource) Reload() error {
 	f.reloads++
 	return nil
 }
+func (f *fakeConfigSource) Restore() error {
+	return f.Reload()
+}
 func (f *fakeConfigSource) reloadsCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

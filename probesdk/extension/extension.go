@@ -79,6 +79,8 @@ type (
 	DetachedOutputHost = iextension.DetachedOutputHost
 	// DetachedProbeHost is the optional Host side for naming the secrets of a probes.d file the agent set aside.
 	DetachedProbeHost = iextension.DetachedProbeHost
+	// ConfigRestorer is the optional Host side for restoring a previous configuration.
+	ConfigRestorer = iextension.ConfigRestorer
 )
 
 // ProbeTestMaxSample bounds the point sample returned by a probe test.
@@ -107,6 +109,7 @@ func RegisteredCatalog() FullCatalog { return iextension.RegisteredCatalog() }
 // named in a warning when the agent starts.
 // ErrUnavailable says the host has no such source, such as a log file.
 var ErrUnavailable = iextension.ErrUnavailable
+var ErrNoOutput = iextension.ErrNoOutput
 
 func Register(e Extension) { iextension.Register(e) }
 

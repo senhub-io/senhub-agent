@@ -294,6 +294,12 @@ func (s *sensor) syncLocked() error {
 
 	validProbeIds := []string{}
 	probeConfigs := config.Probes
+	if config.NoOutput {
+		if len(probeConfigs) > 0 {
+			s.moduleLogger.Info().Msg("No output is configured; no probe runs")
+		}
+		probeConfigs = nil
+	}
 
 	s.moduleLogger.Info().
 		Int("config_probes", len(probeConfigs)).

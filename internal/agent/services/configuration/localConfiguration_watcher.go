@@ -152,12 +152,20 @@ func shouldIgnoreEvent(event fsnotify.Event) bool {
 // it changed. On error the configuration in force is kept; an error is
 // also returned when a reload is already running, instead of blocking.
 func (lc *LocalConfiguration) Reload() error {
-	_, err := lc.reloadConfiguration()
+	_, err := lc.reloadConfiguration(false)
+	return err
+}
+
+// Restore reloads changes an extension is putting back. Unlike Reload, it
+// may return to a configuration without an output when an extension keeps
+// the agent reachable.
+func (lc *LocalConfiguration) Restore() error {
+	_, err := lc.reloadConfiguration(true)
 	return err
 }
 
 // reloadConfiguration reloads the configuration and notifies observers
-func (lc *LocalConfiguration) reloadConfiguration() (nothingApplied bool, err error) {
+func (lc *LocalConfiguration) reloadConfiguration(restoring bool) (nothingApplied bool, err error) {
 	// The mutex is not re-entrant: an overlay asking for a reload from
 	// inside a running one would deadlock on Lock, so a busy reload is
 	// refused with an error instead.
@@ -170,7 +178,7 @@ func (lc *LocalConfiguration) reloadConfiguration() (nothingApplied bool, err er
 	previousData := *lc.snapshot()
 
 	// Load new configuration
-	if err := lc.loadConfiguration(); err != nil {
+	if err := lc.loadConfigurationFor(restoring); err != nil {
 		return false, fmt.Errorf("failed to load configuration: %w", err)
 	}
 	currentData := *lc.snapshot()
@@ -202,7 +210,7 @@ func (lc *LocalConfiguration) reloadConfiguration() (nothingApplied bool, err er
 // something from the file is in force. A reload limited to holding back a changed agent key is
 // not a success.
 func (lc *LocalConfiguration) reloadAndReport() {
-	nothingApplied, err := lc.reloadConfiguration()
+	nothingApplied, err := lc.reloadConfiguration(false)
 	if err != nil {
 		lc.logger.Error().
 			Err(err).
