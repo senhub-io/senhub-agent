@@ -3,7 +3,8 @@
 The `senhub.agent` collection installs the agent, writes its configuration
 and checks that configuration before the agent sees it. One role,
 `senhub.agent.agent`, does it on Debian, Ubuntu, RHEL and its derivatives,
-SUSE, and Windows.
+SUSE, and Windows. For tested Linux versions, see
+[Linux versions](installation.md#linux-versions).
 
 The collection lives in the agent's repository, under
 `deploy/ansible/senhub/agent`, and is licensed Apache-2.0.
