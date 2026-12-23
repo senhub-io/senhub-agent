@@ -1,5 +1,5 @@
 {
-  "description": "Each case is one parameter of a probe or output that a revision defines, and whether the agent accepts the revision. local is the same element in the agent's own file, for an adoption; in_force is the same element in the revision already applied. A value identical at the same place in either one is not a change. On accepted cases, starts says whether the agent then runs the element as the revision defines it. Only the local file counts for that, so a value held only by the revision in force is accepted but not run.",
+  "description": "Each case is one parameter of a probe or output that a revision defines, and whether the agent accepts the revision. local is the same element in the agent's own file, for an adoption; in_force is the same element in the revision already applied. A value identical at the same place in either one is not a change. On accepted cases, starts says whether the agent then runs the element as the revision defines it. Only the local file counts for that, so a value held only by the revision in force is accepted but not run. detach means the revision asks to detach the local element. in_force_detach means the same element was already detached in the revision in force. When detach is true and in_force_detach is absent, a value held by local or in_force does not count.",
   "code": "param_invalid",
   "cases": [
     {
@@ -976,6 +976,148 @@
       "expect": "accepted",
       "starts": true,
       "reason": "The comma-separated item yields two valid subscription IDs."
+    },
+    {
+      "name": "detach_new_element_unc_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "detach": true,
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "Detaching a new element does not permit a network path."
+    },
+    {
+      "name": "detach_turned_on_with_unchanged_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "in_force": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "detach": true,
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "Turning on detach invalidates the path held in force."
+    },
+    {
+      "name": "detach_after_adoption_with_unchanged_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "local": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "in_force": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "detach": true,
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "Detach after adoption does not preserve the adopted network path."
+    },
+    {
+      "name": "detach_already_in_force_unchanged_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "in_force": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "detach": true,
+      "in_force_detach": true,
+      "expect": "accepted",
+      "starts": false,
+      "reason": "The identical in-force detach remains accepted without starting."
+    },
+    {
+      "name": "detach_already_in_force_changed_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "in_force": {
+        "paths": [
+          "\\\\server\\share\\b.log"
+        ]
+      },
+      "detach": true,
+      "in_force_detach": true,
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "A different in-force path does not hold the requested path."
+    },
+    {
+      "name": "detach_local_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "/var/log/a.log"
+        ]
+      },
+      "local": {
+        "paths": [
+          "/var/log/a.log"
+        ]
+      },
+      "detach": true,
+      "expect": "accepted",
+      "starts": true,
+      "reason": "A detached local filesystem path is accepted and starts."
+    },
+    {
+      "name": "detach_turned_on_output_unchanged_path",
+      "kind": "output",
+      "type": "otlp",
+      "parameter": "persistence.path",
+      "params": {
+        "persistence": {
+          "path": "\\\\server\\share\\queue"
+        }
+      },
+      "in_force": {
+        "persistence": {
+          "path": "\\\\server\\share\\queue"
+        }
+      },
+      "detach": true,
+      "expect": "refused",
+      "code": "param_invalid:persistence.path",
+      "reason": "Turning on detach invalidates the unchanged output network path."
     }
   ]
 }

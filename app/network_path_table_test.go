@@ -17,17 +17,19 @@ type managedNetworkPathTable struct {
 }
 
 type managedNetworkPathCase struct {
-	Name      string         `json:"name"`
-	Kind      string         `json:"kind"`
-	Type      string         `json:"type"`
-	Parameter string         `json:"parameter"`
-	Params    map[string]any `json:"params"`
-	Local     map[string]any `json:"local"`
-	InForce   map[string]any `json:"in_force"`
-	Starts    *bool          `json:"starts"`
-	Expect    string         `json:"expect"`
-	Code      string         `json:"code"`
-	Reason    string         `json:"reason"`
+	Name          string         `json:"name"`
+	Kind          string         `json:"kind"`
+	Type          string         `json:"type"`
+	Parameter     string         `json:"parameter"`
+	Params        map[string]any `json:"params"`
+	Local         map[string]any `json:"local"`
+	InForce       map[string]any `json:"in_force"`
+	Starts        *bool          `json:"starts"`
+	Expect        string         `json:"expect"`
+	Code          string         `json:"code"`
+	Reason        string         `json:"reason"`
+	Detach        bool           `json:"detach"`
+	InForceDetach bool           `json:"in_force_detach"`
 }
 
 func TestManagedNetworkPathTable(t *testing.T) {
@@ -86,6 +88,9 @@ func TestManagedNetworkPathTable(t *testing.T) {
 			if c.InForce != nil {
 				known = append(known, c.InForce)
 			}
+			if c.Detach && !c.InForceDetach {
+				known = nil
+			}
 			got := spec.NetworkPath(params, c.Params, known...)
 
 			switch c.Expect {
@@ -94,7 +99,7 @@ func TestManagedNetworkPathTable(t *testing.T) {
 					t.Fatal("accepted case has nil Starts")
 				}
 				var local []map[string]any
-				if c.Local != nil {
+				if c.Local != nil && !c.Detach {
 					local = append(local, c.Local)
 				}
 				starts := spec.NetworkPath(params, c.Params, local...) == ""
