@@ -26,7 +26,8 @@ Which commands use which codes:
 | `config check` | warnings only (no licence is not one: the Core offer is reported as information) | an error (anything the agent itself refuses to load, such as no storage strategy, is an error), or a configuration that cannot be read | |
 | `status` | service stopped, agent not answering, agent unhealthy, with a dead output or a probe in error | the service manager could not be queried | |
 | `doctor` | at least one check is a warning | at least one check failed | |
-| `config init` | | invalid value, port in use, nothing written | configuration already present |
+| `config init` | | invalid value, no usable port, nothing written | configuration already present |
+| `config choose-http-port` | | `--check` finds a taken port, or a normal run cannot choose a valid port. | No change is needed. With `--check`, this means the port is not taken. |
 | `config set` | | unknown key, invalid value | the key already holds the value |
 | `install` | | any error | service installed and enabled, unit as `install` writes it, configuration present, binary current |
 | `update` | the binary is installed and the service restarted, but the systemd unit could not be refreshed | the binary could not be installed, or the service does not run it | |
@@ -253,6 +254,15 @@ A key that already holds the value is not written again: the file keeps its cont
 
 Changing `http.port` moves the web console and the PRTG / Nagios / Prometheus endpoints to the new port; reconnect on the new address.
 
+### config choose-http-port
+
+```bash
+sudo senhub-agent config choose-http-port
+sudo senhub-agent config choose-http-port --check
+```
+
+When another program holds the default port 8080, the command writes the first free port from 8081 to 8089. It uses the same address and adds a comment that explains the change. It never changes a non-default port. Use `config set http.port` for that port. The `--check` flag only reports the result and writes nothing. It exits 2 when the port is taken and exits 3 otherwise. The .deb and .rpm packages run the command once during the first installation. After a change, restart the service with `sudo systemctl restart senhub-agent`. The command is not available on Windows.
+
 ### config init
 
 Creates the default configuration for an unattended install (for example a silent MSI install or a scripted provisioning step), then applies the fields an installer can pass. It is idempotent: if a configuration already exists at the target path it is left untouched, and the command exits `3`. A kept configuration still receives an OTLP or Zabbix fragment the run asks for when that fragment is missing; the command then exits `0`.
@@ -268,12 +278,12 @@ senhub-agent config init --license-file /tmp/customer.jwt
 senhub-agent config init --license-dir /mnt/install
 ```
 
-Before writing anything, `config init` binds the HTTP port it is about to configure and releases it. A port already in use is refused with the reason and the command exits non-zero, so an unattended install fails visibly instead of leaving a service that runs and answers nothing.
+Before writing anything, `config init` and Linux `install` check the HTTP port they are about to configure. Without `--http-port`, a taken default port `8080` makes them try `8081` through `8089` on the same address. The first free port is printed and written to `strategies.d/00-http.yaml` with a comment. The agent logs the chosen port at every start. If no port is free, nothing is written and the command exits with status 2. An explicit `--http-port` is never replaced. `config init` refuses a taken explicit port. `install` goes on and warns that the agent will not start until the port is free or changed. Windows does not search yet. There, a taken `8080` is refused.
 
 | Flag | Description |
 |------|-------------|
 | `--config-path PATH` | Target configuration file (default: OS canonical path) |
-| `--http-port PORT` | Port of the local HTTP endpoints, PRTG / Web UI / Nagios / Prometheus (default `8080`) |
+| `--http-port PORT` | Port of the local HTTP endpoints, PRTG / Web UI / Nagios / Prometheus (default `8080`). When omitted on Linux, a taken `8080` is replaced by the first free port from `8081` to `8089` on the same address. Windows refuses a taken `8080`. An explicit port is never replaced. |
 | `--http-bind ADDRESS` | Address the HTTP endpoints listen on (default `127.0.0.1`; the container image passes `0.0.0.0`) |
 | `--license JWT` | License token to seed (unlocks paid probe tiers) |
 | `--license-file PATH` | Read the licence token from this file; it takes precedence over `--license` unless the file is empty |

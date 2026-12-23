@@ -393,9 +393,33 @@ This runs the agent in the foreground (not as a service) and outputs detailed lo
 | Cause | How to Diagnose | Solution |
 |-------|-----------------|----------|
 | Invalid YAML syntax | Check logs for "yaml" errors | Validate: `python3 -c "import yaml; yaml.safe_load(open('agent.yaml'))"` |
-| Port already in use | Check logs for "bind" or "address already in use" | Linux: `ss -tlnp \| grep 8080` / Windows: `netstat -an \| findstr 8080` |
+| Port already in use | Check logs for "bind" or "address already in use" | Linux: `ss -tlnp \| grep 8080` / Windows: `netstat -an \| findstr 8080`. See [Port Already in Use](#port-already-in-use). |
 | Insufficient permissions | Check logs for "permission denied" | Run as Administrator (Windows) or root (Linux) |
 | Invalid config_version | Check logs for "config_version" errors | The agent manages `config_version` automatically. Leave it as written or let migration set it; do not hand-edit to a version newer than your agent supports (an agent refuses a config version above the one it ships). Run `agent config check` to confirm. |
+
+### Port Already in Use
+
+The agent does not start when another program uses the address of its HTTP output. No probe runs. The log says "an output that a poller reads could not start".
+
+This also holds later. A program that takes the port while the agent is stopped, for instance during a reboot, stops the agent from starting again.
+
+Two ways out:
+
+1. Free the port. Find the program with the commands in the table. Stop it or move it to another port.
+2. Change `port` in `strategies.d/00-http.yaml` (Linux: `/etc/senhub-agent/strategies.d/00-http.yaml`; Windows: `%ProgramData%\SenHub\strategies.d\00-http.yaml`), then update whatever reads the agent on the old port, such as PRTG, Nagios, or Prometheus.
+
+Then start the service. On Linux, systemd gives up after five failed starts in five minutes. Clear that first:
+
+```bash
+sudo systemctl reset-failed senhub-agent
+sudo systemctl start senhub-agent
+```
+
+On Windows, run `Start-Service senhub-agent` in PowerShell as administrator.
+
+Renaming the file to `00-http.yaml.disabled` works only if another output is configured. The agent does not start without at least one.
+
+On a first Linux installation, the installer tries ports `8080` to `8089` and prints the port it uses, or stops before installing anything if all ten are taken. See [When port 8080 is taken](installation.md#when-port-8080-is-taken).
 
 ### Configuration Changes Not Applied
 

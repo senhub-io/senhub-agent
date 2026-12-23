@@ -55,6 +55,8 @@ Install the open source edition from the package repositories on a supported pla
     & "C:\Program Files\SenHub Agent\senhub-agent.exe" key show
     ```
 
+If port 8080 is taken, the installation uses the first free port from 8081 to 8089 and prints it. Find it later with `sudo grep port: /etc/senhub-agent/strategies.d/00-http.yaml`, and use it in place of 8080 in the commands on this page. See [When port 8080 is taken](#when-port-8080-is-taken).
+
 To run the agent in a container, see [Running the agent in a container](container.md).
 
 For channel details and the full edition (`senhub-agent`, with paid probes), see [Install from the package repositories](#install-from-the-package-repositories).
@@ -491,6 +493,25 @@ The package creates the `senhub` service user, installs the binary at `/usr/bin/
 - **Removal**: `sudo apt remove senhub-agent-oss` (or `dnf remove`, `zypper remove`; use the package name of your edition) stops and disables the service and keeps `/etc/senhub-agent`, `/var/lib/senhub-agent` and the logs. `sudo apt purge senhub-agent-oss` also deletes them, and the `senhub` user.
 
 - **Host already installed with `senhub-agent install`**: installing the package takes over. It stops the service, removes the unit in `/etc/systemd/system` and the binary in `/usr/local/bin` (a copy is kept as `/var/lib/senhub-agent/senhub-agent.pre-package`), and starts the packaged service. Your configuration, agent key, secrets and data are not touched. The reverse (going back from a package to `install`) is not supported: remove the package first, then install from the ZIP.
+
+#### When port 8080 is taken
+
+On a first Linux installation, the agent uses `127.0.0.1:8080`. If `8080` is taken, it uses the first free port from `8081` to `8089` on the same address. The installation prints the port.
+
+The port is saved with a comment in `strategies.d/00-http.yaml`.
+
+With `dnf -q` or `zypper -q`, the package manager hides the installer's messages, so the chosen port is not displayed. See it in the agent log (`journalctl -u senhub-agent`) or with `senhub-agent doctor`. If all ten ports are taken, the installation stops before installing anything and exits with a non-zero code. Free a port, or write `/etc/senhub-agent/strategies.d/00-http.yaml` with another port first.
+
+```bash
+sudo grep port: /etc/senhub-agent/strategies.d/00-http.yaml
+sudo senhub-agent config set http.port 9080
+```
+
+Use the second command to pick another port. Use `senhub-agent config choose-http-port` to run the same search by hand.
+
+An upgrade, reinstallation, or edition switch never changes the port. A file you wrote is never changed. If its port is taken, the installation says so.
+
+If another process takes the port later, the agent cannot start. See [Port already in use](troubleshooting.md#port-already-in-use). On Windows, installation is unchanged, and a taken port still makes the MSI fail.
 
 #### Install from the package repositories
 

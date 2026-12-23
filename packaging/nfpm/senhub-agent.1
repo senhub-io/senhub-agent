@@ -37,6 +37,11 @@ and
 Print the merged and resolved configuration (\fB\-\-raw\fR,
 \fB\-\-resolved\fR, \fB\-\-redact\fR).
 .TP
+.B config choose-http-port
+When another program holds the default port 8080, write the first free port
+from 8081 to 8089 in the configuration; a port other than the default is never
+changed.
+.TP
 .B config set \fIkey\fR \fIvalue\fR
 Change one setting (http.port, http.bind_address).
 .TP

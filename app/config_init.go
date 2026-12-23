@@ -209,12 +209,13 @@ func badEndpointRune(r rune) bool {
 // command is testable in a temp directory without binding a real port or
 // touching the system log directory.
 type initEnv struct {
-	generate  func(*cliArgs.ParsedArgs) error
-	checkPort func(bindAddress string, port int) error
+	generate   func(*cliArgs.ParsedArgs) error
+	checkPort  func(bindAddress string, port int) error
+	searchPort bool
 }
 
 func defaultInitEnv() initEnv {
-	return initEnv{generate: generateConfiguration, checkPort: checkHTTPPortFree}
+	return initEnv{generate: generateConfiguration, checkPort: checkHTTPPortFree, searchPort: searchesDefaultHTTPPort()}
 }
 
 type configInitReport struct {
@@ -371,6 +372,7 @@ func runConfigInit(argv []string, out io.Writer, env initEnv) int {
 	// This command runs where nobody watches the output, so a silent
 	// half-success here becomes a service that runs and answers nothing.
 	httpPort := opts.httpPort
+	insteadOf := 0
 	if httpPort == 0 {
 		httpPort = defaultHTTPPort
 	}
@@ -378,11 +380,24 @@ func runConfigInit(argv []string, out io.Writer, env initEnv) int {
 	if opts.httpBind != "" {
 		bind = opts.httpBind
 	}
-	if err := env.checkPort(bind, httpPort); err != nil {
+	if opts.httpPort == 0 && env.searchPort {
+		var err error
+		httpPort, err = chooseDefaultHTTPPort(bind, env.checkPort)
+		if err != nil {
+			return fail(fmt.Errorf("config init: %w", err))
+		}
+		if httpPort != defaultHTTPPort {
+			insteadOf = defaultHTTPPort
+		}
+	} else if err := env.checkPort(bind, httpPort); err != nil {
 		return fail(fmt.Errorf("config init: %w", err))
 	}
 
 	args := &cliArgs.ParsedArgs{ConfigPath: configPath, HttpPort: opts.httpPort, HttpBindAddress: opts.httpBind, AutoUpdate: opts.autoUpdate}
+	if insteadOf != 0 {
+		args.HttpPort = httpPort
+		args.HttpPortInsteadOf = insteadOf
+	}
 	if err := env.generate(args); err != nil {
 		return fail(fmt.Errorf("config init: %w", err))
 	}
@@ -422,6 +437,9 @@ func runConfigInit(argv []string, out io.Writer, env initEnv) int {
 
 	fmt.Fprintf(text, "Configuration created at %s\n", configPath)
 	fmt.Fprintf(text, "  http: %s\n", net.JoinHostPort(bind, strconv.Itoa(httpPort)))
+	if insteadOf != 0 {
+		fmt.Fprintf(text, "  %s\n", replacedPortNotice(insteadOf, httpPort, bind, configPath))
+	}
 	if license != "" {
 		fmt.Fprintln(text, "  license: set")
 	}
