@@ -477,9 +477,9 @@ The package creates the `senhub` service user, installs the binary at `/usr/bin/
 
 On a first Linux installation, the agent uses `127.0.0.1:8080`. If `8080` is taken, it uses the first free port from `8081` to `8089` on the same address. The installation prints the port.
 
-The port is saved with a comment in `strategies.d/00-http.yaml`. The agent logs it at each start, and `senhub-agent doctor` shows it.
+The port is saved with a comment in `strategies.d/00-http.yaml`.
 
-If all ten ports are taken, the installation stops before installing anything. Free a port, or write `/etc/senhub-agent/strategies.d/00-http.yaml` with another port first.
+With `dnf -q` or `zypper -q`, the package manager hides the installer's messages, so the chosen port is not displayed. See it in the agent log (`journalctl -u senhub-agent`) or with `senhub-agent doctor`. If all ten ports are taken, the installation stops before installing anything and exits with a non-zero code. Free a port, or write `/etc/senhub-agent/strategies.d/00-http.yaml` with another port first.
 
 ```bash
 sudo grep port: /etc/senhub-agent/strategies.d/00-http.yaml
