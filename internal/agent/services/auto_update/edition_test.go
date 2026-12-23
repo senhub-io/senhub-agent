@@ -21,28 +21,34 @@ func buildAgent(t *testing.T, mainPackage string) []byte {
 	dir := t.TempDir()
 	modulePath := strings.TrimSuffix(mainPackage, "/cmd/agent")
 	mainDir := filepath.Join(dir, "cmd", "agent")
-	if err := os.MkdirAll(mainDir, 0o755); err != nil {
+	if err := os.MkdirAll(mainDir, 0o750); err != nil {
 		t.Fatalf("create main package directory: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+modulePath+"\n\ngo 1.21\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+modulePath+"\n\ngo 1.21\n"), 0o600); err != nil {
 		t.Fatalf("write go.mod: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(mainDir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(mainDir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600); err != nil {
 		t.Fatalf("write main.go: %v", err)
 	}
 
 	out := filepath.Join(dir, "agent.bin")
-	cmd := exec.Command("go", "build", "-o", out, "./cmd/agent")
+	cmd := exec.Command("go", "build", "-o", out, "./cmd/agent") // #nosec G204 -- output path in a test directory
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GOTOOLCHAIN=local")
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build agent: %v\n%s", err, output)
 	}
-	binary, err := os.ReadFile(out)
+	return readTestFile(t, out)
+}
+
+// readTestFile reads path and fails the test if it cannot be read.
+func readTestFile(t *testing.T, path string) []byte {
+	t.Helper()
+	content, err := os.ReadFile(path) // #nosec G304 -- path in a test directory
 	if err != nil {
-		t.Fatalf("read built agent: %v", err)
+		t.Fatalf("read test file: %v", err)
 	}
-	return binary
+	return content
 }
 
 // newEditionAutoUpdate constructs an updater for an edition test.
@@ -100,7 +106,7 @@ func TestArchiveBaseOfBinary(t *testing.T) {
 				content = buildAgent(t, tc.mainPackage)
 			}
 			path := filepath.Join(t.TempDir(), "agent.bin")
-			if err := os.WriteFile(path, content, 0o755); err != nil {
+			if err := os.WriteFile(path, content, 0o600); err != nil {
 				t.Fatalf("write test binary: %v", err)
 			}
 
@@ -313,10 +319,10 @@ func TestDoUpdateRefusesTheOtherEdition(t *testing.T) {
 
 			dir := t.TempDir()
 			target := filepath.Join(dir, "agent")
-			if err := os.WriteFile(target, []byte("old binary"), 0o755); err != nil {
+			if err := os.WriteFile(target, []byte("old binary"), 0o600); err != nil {
 				t.Fatalf("write target: %v", err)
 			}
-			if err := os.WriteFile(target+".previous", []byte("older binary"), 0o644); err != nil {
+			if err := os.WriteFile(target+".previous", []byte("older binary"), 0o600); err != nil {
 				t.Fatalf("write previous target: %v", err)
 			}
 
@@ -335,17 +341,11 @@ func TestDoUpdateRefusesTheOtherEdition(t *testing.T) {
 				if got := agentstate.GetUpdateRejectedByReason()[tc.reason]; got != 1 {
 					t.Fatalf("rejection counter for %q = %d, want 1", tc.reason, got)
 				}
-				gotTarget, readErr := os.ReadFile(target)
-				if readErr != nil {
-					t.Fatalf("read target: %v", readErr)
-				}
+				gotTarget := readTestFile(t, target)
 				if string(gotTarget) != "old binary" {
 					t.Fatalf("target = %q, want old binary", gotTarget)
 				}
-				gotPrevious, readErr := os.ReadFile(target + ".previous")
-				if readErr != nil {
-					t.Fatalf("read previous target: %v", readErr)
-				}
+				gotPrevious := readTestFile(t, target+".previous")
 				if string(gotPrevious) != "older binary" {
 					t.Fatalf("previous target = %q, want older binary", gotPrevious)
 				}
@@ -364,17 +364,11 @@ func TestDoUpdateRefusesTheOtherEdition(t *testing.T) {
 			if err != nil {
 				t.Fatalf("doUpdate() error: %v", err)
 			}
-			gotTarget, readErr := os.ReadFile(target)
-			if readErr != nil {
-				t.Fatalf("read target: %v", readErr)
-			}
+			gotTarget := readTestFile(t, target)
 			if !bytes.Equal(gotTarget, binary) {
 				t.Fatal("target does not contain the downloaded binary")
 			}
-			gotPrevious, readErr := os.ReadFile(target + ".previous")
-			if readErr != nil {
-				t.Fatalf("read previous target: %v", readErr)
-			}
+			gotPrevious := readTestFile(t, target+".previous")
 			if string(gotPrevious) != "old binary" {
 				t.Fatalf("previous target = %q, want old binary", gotPrevious)
 			}
