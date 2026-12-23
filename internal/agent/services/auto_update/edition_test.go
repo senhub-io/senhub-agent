@@ -1,0 +1,443 @@
+package auto_update
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"senhub-agent.go/internal/agent/services/agentstate"
+)
+
+// buildAgent compiles a minimal agent with the requested main package path.
+func buildAgent(t *testing.T, mainPackage string) []byte {
+	t.Helper()
+
+	dir := t.TempDir()
+	modulePath := strings.TrimSuffix(mainPackage, "/cmd/agent")
+	mainDir := filepath.Join(dir, "cmd", "agent")
+	if err := os.MkdirAll(mainDir, 0o755); err != nil {
+		t.Fatalf("create main package directory: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+modulePath+"\n\ngo 1.21\n"), 0o644); err != nil {
+		t.Fatalf("write go.mod: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(mainDir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatalf("write main.go: %v", err)
+	}
+
+	out := filepath.Join(dir, "agent.bin")
+	cmd := exec.Command("go", "build", "-o", out, "./cmd/agent")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "GOTOOLCHAIN=local")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build agent: %v\n%s", err, output)
+	}
+	binary, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatalf("read built agent: %v", err)
+	}
+	return binary
+}
+
+// newEditionAutoUpdate constructs an updater for an edition test.
+func newEditionAutoUpdate(t *testing.T, edition string) *autoUpdate {
+	t.Helper()
+	t.Cleanup(func() { registerMsiRollback(nil) })
+	return NewAutoUpdate(AutoUpdateConfig{
+		ConfigSource: newMockConfiguration("", ""),
+		Logger:       createTestLogger(),
+		Edition:      edition,
+	}).(*autoUpdate)
+}
+
+// TestArchiveBaseForEdition checks supported and unknown edition names.
+func TestArchiveBaseForEdition(t *testing.T) {
+	tests := []struct {
+		edition string
+		want    string
+	}{
+		{edition: EditionOSS, want: archiveOSS},
+		{edition: EditionFull, want: archiveFull},
+		{edition: "", want: ""},
+		{edition: "pro", want: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.edition, func(t *testing.T) {
+			if got := archiveBaseForEdition(tc.edition); got != tc.want {
+				t.Fatalf("archiveBaseForEdition(%q) = %q, want %q", tc.edition, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestArchiveBaseOfBinary checks edition detection and unreadable binaries.
+func TestArchiveBaseOfBinary(t *testing.T) {
+	tests := []struct {
+		name        string
+		mainPackage string
+		randomText  bool
+		want        string
+		wantErr     bool
+		errContains string
+	}{
+		{name: "oss", mainPackage: mainPackageOSS, want: archiveOSS},
+		{name: "full", mainPackage: mainPackageFull, want: archiveFull},
+		{name: "fork", mainPackage: "example.com/fork/cmd/agent", wantErr: true, errContains: "example.com/fork/cmd/agent"},
+		{name: "random text", randomText: true, wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var content []byte
+			if tc.randomText {
+				content = []byte("this is not a Go executable\n")
+			} else {
+				content = buildAgent(t, tc.mainPackage)
+			}
+			path := filepath.Join(t.TempDir(), "agent.bin")
+			if err := os.WriteFile(path, content, 0o755); err != nil {
+				t.Fatalf("write test binary: %v", err)
+			}
+
+			got, err := archiveBaseOfBinary(path)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("archiveBaseOfBinary() = %q, want an error", got)
+				}
+				if tc.errContains != "" && !strings.Contains(err.Error(), tc.errContains) {
+					t.Fatalf("error %q does not contain %q", err, tc.errContains)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("archiveBaseOfBinary() error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("archiveBaseOfBinary() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestUpdateURLsFollowTheEdition checks MSI and archive URL construction.
+func TestUpdateURLsFollowTheEdition(t *testing.T) {
+	for _, edition := range []string{EditionOSS, EditionFull} {
+		t.Run(edition, func(t *testing.T) {
+			u := newEditionAutoUpdate(t, edition)
+			base := archiveBaseForEdition(edition)
+
+			msiURL, err := u.GetMsiUrl("https://reg.example.io", "0.7.5")
+			if err != nil {
+				t.Fatalf("GetMsiUrl() error: %v", err)
+			}
+			wantMSI := "https://reg.example.io/download/0.7.5/" + base + "-0.7.5-" + runtime.GOARCH + ".msi"
+			if msiURL != wantMSI {
+				t.Fatalf("GetMsiUrl() = %q, want %q", msiURL, wantMSI)
+			}
+
+			binaryURL, err := u.GetBinaryUrl("https://reg.example.io", "0.7.5")
+			if err != nil {
+				t.Fatalf("GetBinaryUrl() error: %v", err)
+			}
+			wantBinary := "https://reg.example.io/download/0.7.5/" + base + "-" + runtime.GOOS + "-" + runtime.GOARCH + ".zip"
+			if binaryURL != wantBinary {
+				t.Fatalf("GetBinaryUrl() = %q, want %q", binaryURL, wantBinary)
+			}
+		})
+	}
+
+	u := &autoUpdate{}
+	msiURL, err := u.GetMsiUrl("https://reg.example.io", "0.7.5")
+	if msiURL != "" || !errors.Is(err, errEditionUnknown) {
+		t.Fatalf("GetMsiUrl() = %q, %v; want empty URL and errEditionUnknown", msiURL, err)
+	}
+	binaryURL, err := u.GetBinaryUrl("https://reg.example.io", "0.7.5")
+	if binaryURL != "" || !errors.Is(err, errEditionUnknown) {
+		t.Fatalf("GetBinaryUrl() = %q, %v; want empty URL and errEditionUnknown", binaryURL, err)
+	}
+}
+
+// TestNewAutoUpdateTakesItsFilesFromTheEditionOfTheBuild checks updater initialization.
+func TestNewAutoUpdateTakesItsFilesFromTheEditionOfTheBuild(t *testing.T) {
+	for _, edition := range []string{EditionOSS, EditionFull, ""} {
+		t.Run(edition, func(t *testing.T) {
+			u := newEditionAutoUpdate(t, edition)
+			want := archiveBaseForEdition(edition)
+			if u.archiveBase != want {
+				t.Fatalf("archiveBase = %q, want %q", u.archiveBase, want)
+			}
+			outside := u.outsideCheck()
+			if outside == nil {
+				t.Fatal("outsideCheck() returned nil")
+			}
+			if outside.archiveBase != want {
+				t.Fatalf("outside archiveBase = %q, want %q", outside.archiveBase, want)
+			}
+		})
+	}
+}
+
+// TestPeriodicMsiUpdateKeepsTheEdition checks periodic MSI update URLs.
+func TestPeriodicMsiUpdateKeepsTheEdition(t *testing.T) {
+	for _, base := range []string{archiveOSS, archiveFull} {
+		t.Run(base, func(t *testing.T) {
+			cleanUpdateState(t)
+			withRunningVersion(t, "0.7.1")
+			withMsiManaged(t, true)
+
+			f := newRegistryFake(t)
+			f.useOwnKey(t, list("0.7.2", "0.7.1"), nil)
+			u := f.updater(t, "windows", true)
+			u.archiveBase = base
+
+			var installedURL string
+			u.installMSI = func(msiURL, _ string) error {
+				installedURL = msiURL
+				return nil
+			}
+
+			updated, err := u.Update("latest", f.srv.URL)
+			if err != nil {
+				t.Fatalf("Update() error: %v", err)
+			}
+			if !updated {
+				t.Fatal("Update() did not perform an update")
+			}
+			wantSuffix := "/" + base + "-0.7.2-" + runtime.GOARCH + ".msi"
+			if !strings.HasSuffix(installedURL, wantSuffix) {
+				t.Fatalf("installed URL %q does not end with %q", installedURL, wantSuffix)
+			}
+		})
+	}
+}
+
+// TestServerTargetOfTheFullEditionStaysFull checks directive-driven MSI updates.
+func TestServerTargetOfTheFullEditionStaysFull(t *testing.T) {
+	cleanUpdateState(t)
+	withRunningVersion(t, "0.7.1")
+	withInstallKind(t, KindMSI)
+
+	f := newRegistryFake(t)
+	f.useOwnKey(t, list("0.7.2", "0.7.1"), nil)
+	u := f.updater(t, "windows", true)
+	u.archiveBase = archiveFull
+
+	var installedURL string
+	u.installMSI = func(msiURL, _ string) error {
+		installedURL = msiURL
+		return nil
+	}
+
+	updated, err := u.updateForDirective(Directive{Auto: true, TargetVersion: "0.7.2"}, f.srv.URL)
+	if err != nil {
+		t.Fatalf("updateForDirective() error: %v", err)
+	}
+	if !updated {
+		t.Fatal("updateForDirective() did not perform an update")
+	}
+	wantSuffix := "/senhub-agent-0.7.2-" + runtime.GOARCH + ".msi"
+	if !strings.HasSuffix(installedURL, wantSuffix) {
+		t.Fatalf("installed URL %q does not end with %q", installedURL, wantSuffix)
+	}
+}
+
+// TestOperatorArchiveUpdateKeepsTheEdition checks operator-driven archive downloads.
+func TestOperatorArchiveUpdateKeepsTheEdition(t *testing.T) {
+	for _, base := range []string{archiveOSS, archiveFull} {
+		t.Run(base, func(t *testing.T) {
+			cleanUpdateState(t)
+			withMsiManaged(t, false)
+			withRunningVersion(t, "0.7.1")
+
+			f := newRegistryFake(t)
+			f.useOwnKey(t, list("0.7.2", "0.7.1"), nil)
+			u := f.updater(t, runtime.GOOS, false)
+			u.operatorDriven = true
+			u.archiveBase = base
+			withArchiveBaseReader(t, func(string) (string, error) { return base, nil })
+
+			updated, err := u.Update("latest", f.srv.URL)
+			if err != nil {
+				t.Fatalf("Update() error: %v", err)
+			}
+			if !updated {
+				t.Fatal("Update() did not perform an update")
+			}
+			downloads := f.downloads()
+			if len(downloads) != 1 {
+				t.Fatalf("downloads = %v, want exactly one", downloads)
+			}
+			wantSuffix := "/" + base + "-" + runtime.GOOS + "-" + runtime.GOARCH + ".zip"
+			if !strings.HasSuffix(downloads[0], wantSuffix) {
+				t.Fatalf("download path %q does not end with %q", downloads[0], wantSuffix)
+			}
+		})
+	}
+}
+
+// TestDoUpdateRefusesTheOtherEdition checks edition validation during installation.
+func TestDoUpdateRefusesTheOtherEdition(t *testing.T) {
+	tests := []struct {
+		name        string
+		ownBase     string
+		mainPackage string
+		wantRefused bool
+		reason      string
+	}{
+		{name: "oss refuses full", ownBase: archiveOSS, mainPackage: mainPackageFull, wantRefused: true, reason: "edition_mismatch"},
+		{name: "full refuses oss", ownBase: archiveFull, mainPackage: mainPackageOSS, wantRefused: true, reason: "edition_mismatch"},
+		{name: "oss installs oss", ownBase: archiveOSS, mainPackage: mainPackageOSS},
+		{name: "full installs full", ownBase: archiveFull, mainPackage: mainPackageFull},
+		{name: "oss refuses unreadable edition", ownBase: archiveOSS, mainPackage: "example.com/fork/cmd/agent", wantRefused: true, reason: "edition_unreadable"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cleanUpdateState(t)
+			agentstate.ResetUpdateRejectedForTest()
+			t.Cleanup(agentstate.ResetUpdateRejectedForTest)
+			withArchiveBaseReader(t, archiveBaseOfBinary)
+
+			binary := buildAgent(t, tc.mainPackage)
+			if len(binary) < 1536*1024 {
+				binary = append(binary, make([]byte, 1536*1024-len(binary))...)
+			}
+			archive := releaseArchive(t, binary)
+			signature := prehashedSignature(t, withSigningKey(t), archive)
+			srv := releaseServer(t, archive, signature)
+
+			dir := t.TempDir()
+			target := filepath.Join(dir, "agent")
+			if err := os.WriteFile(target, []byte("old binary"), 0o755); err != nil {
+				t.Fatalf("write target: %v", err)
+			}
+			if err := os.WriteFile(target+".previous", []byte("older binary"), 0o644); err != nil {
+				t.Fatalf("write previous target: %v", err)
+			}
+
+			u := updaterFor(t, srv, target)
+			u.archiveBase = tc.ownBase
+			u.stateDir = t.TempDir()
+			err := u.doUpdate(srv.URL+"/senhub-agent.zip", "0.7.2")
+
+			if tc.wantRefused {
+				if err == nil {
+					t.Fatal("doUpdate() succeeded, want refusal")
+				}
+				if !strings.Contains(err.Error(), "REJECTED") {
+					t.Fatalf("doUpdate() error %q does not contain REJECTED", err)
+				}
+				if got := agentstate.GetUpdateRejectedByReason()[tc.reason]; got != 1 {
+					t.Fatalf("rejection counter for %q = %d, want 1", tc.reason, got)
+				}
+				gotTarget, readErr := os.ReadFile(target)
+				if readErr != nil {
+					t.Fatalf("read target: %v", readErr)
+				}
+				if string(gotTarget) != "old binary" {
+					t.Fatalf("target = %q, want old binary", gotTarget)
+				}
+				gotPrevious, readErr := os.ReadFile(target + ".previous")
+				if readErr != nil {
+					t.Fatalf("read previous target: %v", readErr)
+				}
+				if string(gotPrevious) != "older binary" {
+					t.Fatalf("previous target = %q, want older binary", gotPrevious)
+				}
+				entries, readErr := os.ReadDir(dir)
+				if readErr != nil {
+					t.Fatalf("read target directory: %v", readErr)
+				}
+				for _, entry := range entries {
+					if strings.HasPrefix(entry.Name(), ".") {
+						t.Errorf("temporary file %q was left behind", entry.Name())
+					}
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("doUpdate() error: %v", err)
+			}
+			gotTarget, readErr := os.ReadFile(target)
+			if readErr != nil {
+				t.Fatalf("read target: %v", readErr)
+			}
+			if !bytes.Equal(gotTarget, binary) {
+				t.Fatal("target does not contain the downloaded binary")
+			}
+			gotPrevious, readErr := os.ReadFile(target + ".previous")
+			if readErr != nil {
+				t.Fatalf("read previous target: %v", readErr)
+			}
+			if string(gotPrevious) != "old binary" {
+				t.Fatalf("previous target = %q, want old binary", gotPrevious)
+			}
+			reasons := agentstate.GetUpdateRejectedByReason()
+			for _, reason := range []string{"edition_mismatch", "edition_unreadable"} {
+				if reasons[reason] != 0 {
+					t.Fatalf("rejection counter for %q = %d, want 0", reason, reasons[reason])
+				}
+			}
+		})
+	}
+}
+
+// TestMainPackageOfTheOpenSourceEditionIsThisModule checks the OSS main package against go.mod.
+func TestMainPackageOfTheOpenSourceEditionIsThisModule(t *testing.T) {
+	data, err := os.ReadFile("../../../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, "module ") {
+			modulePath := strings.TrimSpace(strings.TrimPrefix(line, "module "))
+			if got, want := modulePath+"/cmd/agent", mainPackageOSS; got != want {
+				t.Fatalf("main package = %q, want %q", got, want)
+			}
+			return
+		}
+	}
+	t.Fatal("module line not found in go.mod")
+}
+
+// TestTheMsiKeepsTheAgentFileId checks that the WiX source preserves the agent file ID.
+func TestTheMsiKeepsTheAgentFileId(t *testing.T) {
+	data, err := os.ReadFile("../../../../packaging/windows/senhub-agent.wxs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `Id="SenHubAgentExe"`) {
+		t.Fatal(`senhub-agent.wxs does not contain Id="SenHubAgentExe"`)
+	}
+}
+
+// TestUnknownEditionInstallsNothing checks that unknown editions cannot install.
+func TestUnknownEditionInstallsNothing(t *testing.T) {
+	cleanUpdateState(t)
+	withMsiManaged(t, true)
+	withRunningVersion(t, "0.7.1")
+
+	f := newRegistryFake(t)
+	f.useOwnKey(t, list("0.7.2", "0.7.1"), nil)
+	u := f.updater(t, "windows", true)
+	u.archiveBase = ""
+
+	installCalled := false
+	u.installMSI = func(_, _ string) error {
+		installCalled = true
+		return nil
+	}
+
+	_, err := u.Update("latest", f.srv.URL)
+	if !errors.Is(err, errEditionUnknown) {
+		t.Fatalf("Update() error = %v, want errEditionUnknown", err)
+	}
+	if installCalled {
+		t.Fatal("installMSI was called for an unknown edition")
+	}
+}

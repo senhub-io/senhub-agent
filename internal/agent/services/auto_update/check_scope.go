@@ -98,7 +98,9 @@ func (a *autoUpdate) outsideCheck() *autoUpdate {
 		dryRun:         a.dryRun,
 		stateDir:       a.stateDir,
 		targetPath:     a.targetPath,
+		archiveBase:    a.archiveBase,
 		launchRollback: a.launchRollback,
 		readMsiVersion: a.readMsiVersion,
+		extractMsi:     a.extractMsi,
 	}
 }

@@ -240,6 +240,9 @@ func (a *autoUpdate) stageVerifiedMsi(msiURL, version string) (msiPath, logPath,
 		agentstate.IncrementUpdateRejected("version_mismatch")
 		return "", "", "", fmt.Errorf("update REJECTED — the MSI is version %s, expected %s", productVersion, version)
 	}
+	if err := a.checkMsiEdition(msiPath, stageDir); err != nil {
+		return "", "", "", err
+	}
 	logPath = filepath.Join(stageDir, "senhub-agent-update.log")
 	staged = true
 	return msiPath, logPath, stageDir, nil

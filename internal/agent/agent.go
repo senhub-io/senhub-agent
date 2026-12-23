@@ -249,17 +249,14 @@ func NewAgentWithArgs(args *agentCliArgs.ParsedArgs) Agent {
 	} else {
 		logger.Info().Msg("Auto-update disabled")
 	}
-	updater = auto_update.NewAutoUpdate(auto_update.AutoUpdateConfig{ConfigSource: localConfiguration, Logger: logger, DryRun: false})
+	updater = auto_update.NewAutoUpdate(auto_update.AutoUpdateConfig{ConfigSource: localConfiguration, Logger: logger, DryRun: false, Edition: buildEdition()})
 
 	extensions := extensionhost.Services(extensionhost.Deps{
-		Logger:    logger,
-		Config:    localConfiguration,
-		Version:   agentCliArgs.Version,
-		StartTime: time.Now(),
-		IsProbeRegistered: func(probeType string) bool {
-			_, ok := probes.LookupProbeConstructor(probeType)
-			return ok
-		},
+		Logger:            logger,
+		Config:            localConfiguration,
+		Version:           agentCliArgs.Version,
+		StartTime:         time.Now(),
+		IsProbeRegistered: isProbeRegistered,
 	})
 
 	auto_update.RegisterPackageInstaller()
@@ -391,13 +388,24 @@ func (a agent) checkForNewVersionAtStartup() {
 		// No updater configured — instantiate a one-shot dry-run
 		// checker so we can still log drift.
 		updater := auto_update.NewAutoUpdate(auto_update.AutoUpdateConfig{
-			Logger: a.logger,
-			DryRun: true,
+			Logger:  a.logger,
+			DryRun:  true,
+			Edition: buildEdition(),
 		})
 		a.doVersionCheck(updater)
 		return
 	}
 	a.doVersionCheck(a.updater)
+}
+
+func isProbeRegistered(probeType string) bool {
+	_, ok := probes.LookupProbeConstructor(probeType)
+	return ok
+}
+
+// buildEdition names the edition of this build from the probes it carries.
+func buildEdition() string {
+	return extensionhost.Edition(isProbeRegistered)
 }
 
 func (a agent) doVersionCheck(updater auto_update.AutoUpdate) {
