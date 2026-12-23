@@ -6,7 +6,7 @@ import (
 	"senhub-agent.go/internal/agent/probes/spec"
 )
 
-// refusesNetworkPath refuses network paths because on Windows opening one sends the service account's credentials to the server it names.
+// refusesNetworkPath records a refusal when the managed element names a network path, which it may not do.
 func (t *overlayTarget) refusesNetworkPath(kind, name string, params []spec.ParamSpec, managed, local map[string]any) bool {
 	path := spec.NetworkPath(params, managed, local)
 	if path == "" {

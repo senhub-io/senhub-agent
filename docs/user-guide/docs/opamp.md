@@ -270,7 +270,6 @@ The refusal is `param_file_only:<name>`, with the name of the element. The agent
 ## Network paths in a managed element (v2)
 
 A probe defined by the fleet server may name a local file. An output may not. See [Adopting a local output (v2)](#adopting-a-local-output-v2). Neither may name a network path.
-On Windows, opening one sends the credentials of the agent's service account to the server it names.
 
 The agent refuses these values at any depth, including in lists and maps:
 
