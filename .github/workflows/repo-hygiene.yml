@@ -146,3 +146,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Only a docs/latest-* branch, from master, can replace the latest source
         run: bash .github/scripts/test-docs-latest-from.sh
+
+  # No text scan reads a picture, so each image and PDF is opened by a
+  # person and recorded in docs/images-reviewed.tsv with its checksum.
+  doc-images:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The check itself
+        run: bash .github/scripts/test-check-doc-images.sh
+      - name: Every image has been reviewed
+        run: bash .github/scripts/check-doc-images.sh
