@@ -210,11 +210,33 @@ A managed output that adopts nothing and is not detached is refused when it is n
 
 With `enabled: false`, the output is not instantiated. It opens no connection and replays nothing. Its OTLP disk queue stays on disk. The agent does not replay it while the output is disabled and never wipes it. Items past `*_queue_max_age` are purged when the output starts again, before any replay.
 
-A disabled element is exempt from `allowed_destinations`. An element without `enabled`, or with `enabled: true`, is checked. A parameter marked `local_name` is never compared with the list. The last output cannot be disabled: the configuration needs at least one output. If the overlay tries it, the overlay is reverted as `invalid`.
+A disabled element is exempt from `allowed_destinations`. An element without `enabled`, or with `enabled: true`, is checked. A parameter marked `local_name` is never compared with the list. At least one output must stay active. A revision that would turn off the last one is reverted with the status `reverted: last_output`.
 
 An adoption that the local files no longer allow at load is not applied. The agent logs `OpAMP managed output not applied: the local configuration does not allow it`. The output is listed in `inert_outputs` of `senhub.overlay.applied`. The existing `inert` list stays for probes.
 
 An adopting element identical to the one in the overlay in force never makes a later revision fail because its local file has changed since. If the file was removed, now holds another type, or points at another destination while it keeps a local secret, the element is inert. The local value is kept, and the rest of the revision applies. A new or changed element is still refused with `adopt_target_missing`, `adopt_type_mismatch` or `adopt_retarget_with_local_secret:<path>`. The path names the kept local secret.
+
+## An agent without an output
+
+### At start
+
+With OpAMP enabled and no output in the configuration (for example when the local file of the only adopted output was removed), the agent starts and logs one warning. No probe runs. Enabled probes are reported `retrying` with "no output is configured". Health is `degraded`, with the reason in `last_error`. `senhub.local_outputs` has an empty `outputs` list.
+
+Without OpAMP, the agent refuses to start. `config check` gives a warning with OpAMP enabled and an error without.
+
+### Bringing an output back
+
+Send a managed output, or put the local file back in `strategies.d/`. No restart is needed, and the probes start.
+
+In this state, a revision that only changes probes is accepted. It takes effect once an output exists. A revision that is refused or fails to apply leaves the agent as it was: connected and without an output.
+
+### While the agent runs
+
+When the file of the last output is removed, the output keeps running. The configuration in force stays. Its adoption is listed in `inert_outputs`, with `adopt_target_missing:<name>` in `inert_reasons`, and it leaves `senhub.local_outputs`. It will not survive a restart.
+
+Until the file is back or the server sends a managed output, every revision that leaves no output is reverted with `reverted: last_output`. This includes a revision that only changes a probe.
+
+To tell the two cases apart, look at the health component `output:<name>`. If it is present, the output still runs. If it is absent, the output is stopped.
 
 ## Detaching an adopted element (v2)
 
@@ -294,7 +316,7 @@ In a list, the agent compares each item.
 
 At load, the element that holds the path is not started, even if the value was accepted before.
 Other elements run. The element is listed in `inert` or `inert_outputs`.
-`inert_reasons` in `senhub.overlay.applied` gives `{kind, name, reason}`, with reason `param_invalid:<path>`.
+`inert_reasons` in `senhub.overlay.applied` gives `{kind, name, reason}`. Reasons include `param_invalid:<path>` and `adopt_target_missing:<name>`. The latter means that the local file of an adopted element is gone. The element comes back when the file is restored.
 An inert element without an entry was not applied for another reason on this page. One log warning names the element and the parameter.
 
 For adoption, a value already in the local file at the same place is the operator's choice.
@@ -594,6 +616,7 @@ The key pair, with the previous key while a rotation waits for the server, is ke
 | `name_conflict` | A new or changed managed probe or output with the name of a local one is refused (v2). |
 | `param_invalid` | A managed probe or output has a type absent from the catalogue, an unknown parameter or a parameter of the wrong type (v2). It also refuses one reference for a whole header map, duplicate header names that differ only by case, an empty header value, a control character, or a sealed reference inside a probe block or list. The code carries the path, as in `param_invalid:headers` or `param_invalid:<path>` (v2). |
 | `param_invalid:<path>` | A network path in a managed element refuses the revision, or leaves the element inert at load. See [Network paths in a managed element (v2)](#network-paths-in-a-managed-element-v2). |
+| `last_output` | A revision that would turn off the last active output is reverted. At least one output must stay active (v2). |
 | `type_not_licensed` | A managed probe has a type the licence does not cover (v2). |
 | `destination_not_allowed` | A managed output sends to a host outside the signed `allowed_destinations` (v2). |
 | `package_invalid` | The `package` block is malformed (v2). |
