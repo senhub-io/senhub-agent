@@ -103,7 +103,7 @@ func TestNetworkPath(t *testing.T) {
 		{
 			name:    "password skipped",
 			params:  []ParamSpec{{Key: `password`, Secret: true}},
-			managed: map[string]any{`password`: `\\srv\share\x`},
+			managed: map[string]any{`password`: `\\srv\share\x`}, // #nosec G101 - test value
 			want:    ``,
 		},
 		{

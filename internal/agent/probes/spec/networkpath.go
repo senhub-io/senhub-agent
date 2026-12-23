@@ -299,11 +299,7 @@ func networkPathStringValue(v reflect.Value) (string, bool) {
 		return v.String(), true
 	}
 	if v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8 {
-		bytes := make([]byte, v.Len())
-		for i := range bytes {
-			bytes[i] = byte(v.Index(i).Uint())
-		}
-		return string(bytes), true
+		return string(v.Bytes()), true
 	}
 	return "", false
 }
