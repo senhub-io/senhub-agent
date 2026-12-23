@@ -105,7 +105,7 @@ Alert and ASM record bodies contain only lines that strictly match a known diagn
 
 #### Listener log format
 
-In the XML listener log, `alert/log.xml`, the default with `format: xml`, the probe reads the return code that ends each entry. A code is accepted only as a number of at most five digits; any other entry, including a message line that is not an entry, counts under `unknown` and is not exported. The probe gives refused connections by error code, but not by client address or service. The counter by return code is indicative: use it for trends, not as evidence about one connection.
+In the XML listener log, `alert/log.xml`, the default with `format: xml`, the probe reads the return code that ends the first line of each entry. An entry with several lines never counts under `0`. A code is accepted only as a number of at most five digits; any other entry, including a message line that is not an entry, counts under `unknown` and is not exported. The probe gives refused connections by error code, but not by client address or service. The counter by return code is indicative: use it for trends, not as evidence about one connection.
 
 A listener log read in text format provides a record count only. Each entry counts in `senhub.oracle.adr.records`, and it is not exported as a log record. No return code or error code is available: they require the XML log.
 
