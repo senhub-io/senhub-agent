@@ -55,7 +55,7 @@ The endpoint, the tenant and the overlay key id and public key are those of your
 
 The overlay may change only a limited set of settings. In v1 it can enable or disable a local probe, set its interval from 10 to 3600 seconds, set the log level, and switch entities. In v2 it can also define whole managed probes from the server, adopt a local probe, deliver sealed secrets to managed probes, and pause the agent's own auto-update.
 
-The local file wins. A probe disabled locally stays disabled. Every change is verified before use: an ed25519 signature by a pinned key, the tenant, the agent, and a strictly increasing revision. A verified change is applied by a reload. It is confirmed when the probes start; otherwise it is reverted to the previous overlay. An empty overlay brings the agent back to its local configuration. The local files on disk are never modified.
+The local file wins. A probe disabled locally stays disabled. Every change is verified before use: an ed25519 signature by a pinned key, the tenant, the agent, and a strictly increasing revision. A verified change is applied by a reload. It is confirmed when the probes start; otherwise it is reverted to the previous overlay. An empty overlay brings the agent back to its local configuration. An overlay never modifies the content of the local files. Detaching an element renames its file to `<file>.detached`. With a single configuration file, or for an element written in `agent.yaml`, there is no file to rename and the detach is refused. With or without an overlay, the agent can rewrite its own files when it starts: it splits a single configuration file, adds a missing administration key and seals plaintext secrets.
 
 ## Managed probes (v2)
 
