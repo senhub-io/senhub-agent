@@ -29,14 +29,14 @@ const restoreTestDropIn = "[Service]\nEnvironment=KEEP=this\n"
 func restoreUnitFixture(t *testing.T) (string, string) {
 	t.Helper()
 	unitPath := filepath.Join(t.TempDir(), "senhub-agent.service")
-	if err := os.WriteFile(unitPath, []byte(restoreTestPreviousUnit), 0o644); err != nil {
+	if err := os.WriteFile(unitPath, []byte(restoreTestPreviousUnit), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(unitPath+".d", 0o755); err != nil {
+	if err := os.Mkdir(unitPath+".d", 0o750); err != nil {
 		t.Fatal(err)
 	}
 	dropInPath := unitPath + ".d/custom.conf"
-	if err := os.WriteFile(dropInPath, []byte(restoreTestDropIn), 0o644); err != nil {
+	if err := os.WriteFile(dropInPath, []byte(restoreTestDropIn), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return unitPath, dropInPath
@@ -44,7 +44,7 @@ func restoreUnitFixture(t *testing.T) (string, string) {
 
 func restoreUnitRead(t *testing.T, path string) string {
 	t.Helper()
-	content, err := os.ReadFile(path)
+	content, err := os.ReadFile(path) // #nosec G304 - a file of the test directory
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestRestoreUnitChanged(t *testing.T) {
 		unitPath: func() string { return unitPath },
 		read:     os.ReadFile,
 		run: func(string) ([]byte, error) {
-			return nil, os.WriteFile(unitPath, []byte(restoreTestRefreshedUnit), 0o644)
+			return nil, os.WriteFile(unitPath, []byte(restoreTestRefreshedUnit), 0o600)
 		},
 		reload:       func() error { reloads++; return nil },
 		binaryExists: func(string) bool { return true },
@@ -126,7 +126,7 @@ func TestRestoreUnitAfterRefreshError(t *testing.T) {
 		unitPath: func() string { return unitPath },
 		read:     os.ReadFile,
 		run: func(string) ([]byte, error) {
-			if err := os.WriteFile(unitPath, []byte(restoreTestRefreshedUnit), 0o644); err != nil {
+			if err := os.WriteFile(unitPath, []byte(restoreTestRefreshedUnit), 0o600); err != nil {
 				return nil, err
 			}
 			return []byte("refresh failed"), errors.New("boom")
@@ -198,7 +198,7 @@ func TestRestoreUnitReloadError(t *testing.T) {
 		unitPath: func() string { return unitPath },
 		read:     os.ReadFile,
 		run: func(string) ([]byte, error) {
-			return nil, os.WriteFile(unitPath, []byte(restoreTestRefreshedUnit), 0o644)
+			return nil, os.WriteFile(unitPath, []byte(restoreTestRefreshedUnit), 0o600)
 		},
 		reload:       func() error { return reloadErr },
 		binaryExists: func(string) bool { return true },
@@ -221,7 +221,7 @@ func TestRestoreUnitWhenOnlyTheBinaryMoved(t *testing.T) {
 		"/opt/senhub-agent/senhub-agent", "/var/lib/senhub-agent/bin/senhub-agent",
 		"WorkingDirectory=/opt/senhub-agent", "WorkingDirectory=/var/lib/senhub-agent/bin",
 	).Replace(restoreTestPreviousUnit)
-	if err := os.WriteFile(unitPath, []byte(legacyUnit), 0o644); err != nil {
+	if err := os.WriteFile(unitPath, []byte(legacyUnit), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	reloads := 0
