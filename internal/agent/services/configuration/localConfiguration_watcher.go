@@ -83,14 +83,7 @@ func (lc *LocalConfiguration) watchConfigFile() {
 					}
 				}
 
-				if err := lc.reloadConfiguration(); err != nil {
-					lc.logger.Error().
-						Err(err).
-						Msg("Failed to reload configuration")
-				} else {
-					lc.logger.Info().Msg("Configuration reloaded successfully")
-					agentstate.RecordEvent(agentstate.EventInfo, agentstate.EventKindConfig, "reload", "configuration reloaded from disk")
-				}
+				lc.reloadAndReport()
 			} else if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
 				if isMainFile {
 					// The directory watch stays active, so a recreated
@@ -108,7 +101,7 @@ func (lc *LocalConfiguration) watchConfigFile() {
 						Str("event_type", event.Op.String()).
 						Msg("Configuration file removed or renamed, reloading...")
 					time.Sleep(200 * time.Millisecond)
-					if err := lc.reloadConfiguration(); err != nil {
+					if err := lc.Reload(); err != nil {
 						lc.logger.Error().Err(err).Msg("Failed to reload configuration after file removal")
 					}
 				}
@@ -159,16 +152,17 @@ func shouldIgnoreEvent(event fsnotify.Event) bool {
 // it changed. On error the configuration in force is kept; an error is
 // also returned when a reload is already running, instead of blocking.
 func (lc *LocalConfiguration) Reload() error {
-	return lc.reloadConfiguration()
+	_, err := lc.reloadConfiguration()
+	return err
 }
 
 // reloadConfiguration reloads the configuration and notifies observers
-func (lc *LocalConfiguration) reloadConfiguration() error {
+func (lc *LocalConfiguration) reloadConfiguration() (nothingApplied bool, err error) {
 	// The mutex is not re-entrant: an overlay asking for a reload from
 	// inside a running one would deadlock on Lock, so a busy reload is
 	// refused with an error instead.
 	if !lc.reloadMu.TryLock() {
-		return errors.New("a configuration reload is already in progress")
+		return false, errors.New("a configuration reload is already in progress")
 	}
 	defer lc.reloadMu.Unlock()
 
@@ -177,7 +171,7 @@ func (lc *LocalConfiguration) reloadConfiguration() error {
 
 	// Load new configuration
 	if err := lc.loadConfiguration(); err != nil {
-		return fmt.Errorf("failed to load configuration: %w", err)
+		return false, fmt.Errorf("failed to load configuration: %w", err)
 	}
 	currentData := *lc.snapshot()
 
@@ -192,11 +186,35 @@ func (lc *LocalConfiguration) reloadConfiguration() error {
 
 		// Notify all observers about the configuration change
 		lc.eventNotifier.NotifyObservers("Configuration file changed")
-	} else {
-		lc.logger.Info().Msg("Configuration file changed but content is identical")
+		return false, nil
 	}
 
-	return nil
+	if lc.agentKeyHeld.Load() {
+		lc.logger.Info().Msg("No other configuration change to apply")
+		return true, nil
+	}
+
+	lc.logger.Info().Msg("Configuration file changed but content is identical")
+	return false, nil
+}
+
+// reloadAndReport reloads the configuration after a file event and reports success only when
+// something from the file is in force. A reload limited to holding back a changed agent key is
+// not a success.
+func (lc *LocalConfiguration) reloadAndReport() {
+	nothingApplied, err := lc.reloadConfiguration()
+	if err != nil {
+		lc.logger.Error().
+			Err(err).
+			Msg("Failed to reload configuration")
+		return
+	}
+	if nothingApplied {
+		return
+	}
+
+	lc.logger.Info().Msg("Configuration reloaded successfully")
+	agentstate.RecordEvent(agentstate.EventInfo, agentstate.EventKindConfig, "reload", "configuration reloaded from disk")
 }
 
 // hasConfigurationChanged compares two configurations for differences
