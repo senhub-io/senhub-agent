@@ -200,6 +200,9 @@ type LocalConfiguration struct {
 	// configuration and notify twice, or not at all.
 	reloadMu sync.Mutex
 
+	// agentKeyHeld tracks whether a changed file key is held back until restart.
+	agentKeyHeld atomic.Bool
+
 	// lastCacheRetention is the retention GetCacheConfig last announced, so a
 	// value that has not changed is not re-announced on every call.
 	lastCacheRetention atomic.Int32

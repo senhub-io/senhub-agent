@@ -639,6 +639,8 @@ This applies to:
 - Modifying storage configuration (port, endpoints, TLS)
 - Adding or removing custom tags
 
+**The agent key is the exception.** The agent applies every other configuration file change within seconds. Until the service restarts, it keeps its startup key for PRTG, Nagios and Prometheus access, licence checks, fleet server identity and telemetry, while other simultaneous changes are applied and one warning is logged. Restoring the old key before the restart leaves nothing to do.
+
 ## License
 
 ### Core offer

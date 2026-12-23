@@ -38,11 +38,13 @@ func overlayConfiguration(t *testing.T, path string) *LocalConfiguration {
 	t.Helper()
 	zl := zerolog.Nop()
 	base := (*logger.Logger)(&zl)
-	return &LocalConfiguration{
+	lc := &LocalConfiguration{
 		logger:        logger.NewModuleLogger(base, "configuration.local.test"),
 		configPath:    path,
 		eventNotifier: NewEventNotifier(base),
 	}
+	lc.storeData(LocalConfigurationData{})
+	return lc
 }
 
 func registerOverlay(t *testing.T, fn func(extension.OverlayTarget)) {
