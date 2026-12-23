@@ -409,6 +409,22 @@ func TestDoctorConfigurationSection(t *testing.T) {
 			t.Errorf("message %q", c.Message)
 		}
 	})
+	t.Run("agent answers only after the port test", func(t *testing.T) {
+		d := healthyDoctorDeps()
+		statusCalls := 0
+		d.status = func() statusResult {
+			statusCalls++
+			if statusCalls == 1 {
+				return statusResult{serviceState: "running"}
+			}
+			return runningStatus()
+		}
+		d.portFree = func(string, int) error { return errors.New("in use") }
+		c := expectLevel(t, runDoctorChecks(d), "config.http_port", levelOK)
+		if !strings.Contains(c.Message, "running agent") {
+			t.Errorf("message %q", c.Message)
+		}
+	})
 }
 
 func TestDoctorOutputsSection(t *testing.T) {
