@@ -58,6 +58,13 @@ func platformInstallProbe() installProbe {
 		serviceBin:   installedServiceBinary,
 		binVersion:   binaryVersion,
 		pathBinaries: binariesOnPath,
+		systemdVersion: func() int {
+			version, err := readSystemdVersion()
+			if err != nil {
+				return 0
+			}
+			return version
+		},
 	}
 }
 

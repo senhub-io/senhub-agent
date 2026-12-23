@@ -47,10 +47,10 @@ func runRefreshUnit() {
 	}
 
 	serviceUser := installedServiceUser(string(installed))
-	refreshed := refreshedUnit(string(installed), func(path string) bool {
+	refreshed := unitForSystemd(refreshedUnit(string(installed), func(path string) bool {
 		info, statErr := os.Stat(path)
 		return statErr == nil && !info.IsDir()
-	})
+	}), hostSystemdVersion())
 
 	// A non-root target user must exist before systemd validates the
 	// rewritten unit — mirror what `install` does so refresh-unit never
@@ -67,6 +67,7 @@ func runRefreshUnit() {
 
 	if string(installed) == refreshed {
 		fmt.Println("Unit is up to date — no changes.")
+		printSyscallFilterNotice()
 		followCredentialStore(configPath)
 		return
 	}
@@ -118,6 +119,7 @@ func runRefreshUnit() {
 
 	followCredentialStore(configPath)
 	fmt.Println("Unit updated. Run 'senhub-agent restart' to apply the new unit to the running service.")
+	printSyscallFilterNotice()
 }
 
 // migrateLegacyBinary brings a pre-0.5.4 host to the single-binary layout so

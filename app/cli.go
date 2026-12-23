@@ -635,7 +635,8 @@ func Main() {
 		// copy the unprivileged daemon can replace itself; nothing else
 		// keeps them in sync, so `update` (which runs as root) reconciles
 		// it here (#723).
-		agent.UpdateAgent(parsed, agent.AfterInstall(syncServiceBinary), agent.RefreshUnit(refreshUnitAfterUpdate), agent.RestartService(restartServiceAfterUpdate))
+		refreshUnit, restoreUnit := unitUpdateHooks()
+		agent.UpdateAgent(parsed, agent.AfterInstall(syncServiceBinary), agent.RefreshUnit(refreshUnit), agent.RestoreUnit(restoreUnit), agent.RestartService(restartServiceAfterUpdate))
 		return
 	case "update-watch":
 		os.Exit(runUpdateWatch(os.Args[2:]))
