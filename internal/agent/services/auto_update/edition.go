@@ -4,9 +4,14 @@ import (
 	"debug/buildinfo"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"senhub-agent.go/internal/agent/services/agentstate"
 )
+
+// msiAgentFile is the File Id of the agent in packaging/windows/senhub-agent.wxs, which is also its name inside the cabinet.
+const msiAgentFile = "SenHubAgentExe"
 
 // Editions an updater can be built for; the values are those of extensionhost.Edition.
 const (
@@ -80,4 +85,30 @@ func (a *autoUpdate) checkEdition(binary string) error {
 	}
 
 	return nil
+}
+
+// onlyExtractedAgent returns the agent extracted into dir: the file named msiAgentFile,
+// or the only file there whatever its name, since expand.exe names a single file differently.
+// The edition check on the result stays the proof.
+func onlyExtractedAgent(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", fmt.Errorf("read extraction directory: %w", err)
+	}
+
+	files := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		if entry.Name() == msiAgentFile {
+			return filepath.Join(dir, msiAgentFile), nil
+		}
+		files = append(files, entry.Name())
+	}
+
+	if len(files) == 1 {
+		return filepath.Join(dir, files[0]), nil
+	}
+	return "", fmt.Errorf("extracted agent: found %d regular files; %s is missing", len(files), msiAgentFile)
 }

@@ -44,7 +44,8 @@ func msiExec(t *testing.T, db uintptr, query string, record uintptr) {
 }
 
 // newTestMsi builds an MSI containing agent in cab1.cab.
-func newTestMsi(t *testing.T, agent []byte) string {
+// The published installers hold two files; alone builds one with the agent only, which expand.exe names differently.
+func newTestMsi(t *testing.T, agent []byte, alone bool) string {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -53,12 +54,15 @@ func newTestMsi(t *testing.T, agent []byte) string {
 		t.Fatalf("write agent: %v", err)
 	}
 
-	consolePath := filepath.Join(dir, "SenHubConsoleExe")
-	if err := os.WriteFile(consolePath, []byte("console"), 0o600); err != nil {
-		t.Fatalf("write console: %v", err)
+	consoleDirective := ""
+	if !alone {
+		consolePath := filepath.Join(dir, "SenHubConsoleExe")
+		if err := os.WriteFile(consolePath, []byte("console"), 0o600); err != nil {
+			t.Fatalf("write console: %v", err)
+		}
+		consoleDirective = "\"" + consolePath + "\" SenHubConsoleExe\r\n"
 	}
 
-	// Match the published installers: with one file, expand.exe names the output differently.
 	ddfPath := filepath.Join(dir, "cab.ddf")
 	ddf := ".OPTION EXPLICIT\r\n" +
 		".Set CabinetNameTemplate=cab1.cab\r\n" +
@@ -69,7 +73,7 @@ func newTestMsi(t *testing.T, agent []byte) string {
 		".Set Compress=on\r\n" +
 		".Set MaxDiskSize=0\r\n" +
 		"\"" + agentPath + "\" " + msiAgentFile + "\r\n" +
-		"\"" + consolePath + "\" SenHubConsoleExe\r\n"
+		consoleDirective
 	if err := os.WriteFile(ddfPath, []byte(ddf), 0o600); err != nil {
 		t.Fatalf("write cabinet directive file: %v", err)
 	}
@@ -156,14 +160,16 @@ func TestExtractMsiAgentReadsTheEditionInsideTheMsi(t *testing.T) {
 		name        string
 		mainPackage string
 		archive     string
+		alone       bool
 	}{
 		{name: "oss", mainPackage: mainPackageOSS, archive: archiveOSS},
 		{name: "full", mainPackage: mainPackageFull, archive: archiveFull},
+		{name: "agent alone", mainPackage: mainPackageFull, archive: archiveFull, alone: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			msiPath := newTestMsi(t, buildAgent(t, tt.mainPackage))
+			msiPath := newTestMsi(t, buildAgent(t, tt.mainPackage), tt.alone)
 			agentPath, err := extractMsiAgent(msiPath, t.TempDir())
 			if err != nil {
 				t.Fatalf("extractMsiAgent: %v", err)
@@ -190,8 +196,8 @@ func TestCheckMsiEditionRefusesTheOtherEdition(t *testing.T) {
 	updater.extractMsi = nil
 	updater.archiveBase = archiveOSS
 
-	fullMSI := newTestMsi(t, buildAgent(t, mainPackageFull))
-	ossMSI := newTestMsi(t, buildAgent(t, mainPackageOSS))
+	fullMSI := newTestMsi(t, buildAgent(t, mainPackageFull), false)
+	ossMSI := newTestMsi(t, buildAgent(t, mainPackageOSS), false)
 
 	agentstate.ResetUpdateRejectedForTest()
 	stageDir := t.TempDir()

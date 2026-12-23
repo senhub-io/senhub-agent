@@ -2,7 +2,9 @@ package auto_update
 
 import (
 	"bytes"
+	"encoding/xml"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -400,14 +402,96 @@ func TestMainPackageOfTheOpenSourceEditionIsThisModule(t *testing.T) {
 	t.Fatal("module line not found in go.mod")
 }
 
-// TestTheMsiKeepsTheAgentFileId checks that the WiX source preserves the agent file ID.
-func TestTheMsiKeepsTheAgentFileId(t *testing.T) {
+func TestTheInstallerKeepsWhatInstalledAgentsRead(t *testing.T) {
+	const reason = "installed agents read this file inside the next MSI to check its edition before they update; without it every one of them refuses every update"
+
 	data, err := os.ReadFile("../../../../packaging/windows/senhub-agent.wxs")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("read senhub-agent.wxs: %v; %s", err, reason)
 	}
-	if !strings.Contains(string(data), `Id="SenHubAgentExe"`) {
-		t.Fatal(`senhub-agent.wxs does not contain Id="SenHubAgentExe"`)
+
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	var fileOK, mediaOK bool
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("parse senhub-agent.wxs: %v; %s", err, reason)
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+
+		switch start.Name.Local {
+		case "File":
+			var id, name string
+			for _, attr := range start.Attr {
+				switch attr.Name.Local {
+				case "Id":
+					id = attr.Value
+				case "Name":
+					name = attr.Value
+				}
+			}
+			if id == msiAgentFile && name == "senhub-agent.exe" {
+				fileOK = true
+			}
+		case "MediaTemplate":
+			for _, attr := range start.Attr {
+				if attr.Name.Local == "EmbedCab" && attr.Value == "yes" {
+					mediaOK = true
+				}
+			}
+		}
+	}
+
+	if !fileOK {
+		t.Fatalf("senhub-agent.wxs has no File element with Id %q and Name %q; %s", msiAgentFile, "senhub-agent.exe", reason)
+	}
+	if !mediaOK {
+		t.Fatalf("senhub-agent.wxs has no MediaTemplate element with EmbedCab %q; %s", "yes", reason)
+	}
+}
+
+func TestOnlyExtractedAgent(t *testing.T) {
+	tests := []struct {
+		name    string
+		files   []string
+		want    string
+		wantErr bool
+	}{
+		{name: "named file among two", files: []string{"other.exe", msiAgentFile}, want: msiAgentFile},
+		{name: "single file with another name", files: []string{"renamed-agent.exe"}, want: "renamed-agent.exe"},
+		{name: "two files without the named one", files: []string{"one.exe", "two.exe"}, wantErr: true},
+		{name: "empty directory", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, name := range tt.files {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0o600); err != nil {
+					t.Fatalf("write %s: %v", name, err)
+				}
+			}
+
+			got, err := onlyExtractedAgent(dir)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("onlyExtractedAgent() = %q, want error", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("onlyExtractedAgent: %v", err)
+			}
+			if want := filepath.Join(dir, tt.want); got != want {
+				t.Fatalf("onlyExtractedAgent() = %q, want %q", got, want)
+			}
+		})
 	}
 }
 

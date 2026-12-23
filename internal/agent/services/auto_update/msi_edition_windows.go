@@ -14,9 +14,6 @@ import (
 	"senhub-agent.go/internal/agent/services/agentstate"
 )
 
-// msiAgentFile is the File Id of the agent in packaging/windows/senhub-agent.wxs, which is also its name inside the cabinet.
-const msiAgentFile = "SenHubAgentExe"
-
 // extractMsiAgent writes the agent an MSI installs into dir and returns its path, without running the installer.
 func extractMsiAgent(msiPath, dir string) (string, error) {
 	cabinet, err := msiFirstString(msiPath, "SELECT `Cabinet` FROM `Media`")
@@ -32,21 +29,22 @@ func extractMsiAgent(msiPath, dir string) (string, error) {
 		return "", fmt.Errorf("save MSI cabinet %q: %w", cabinet, err)
 	}
 
+	out := filepath.Join(dir, "files")
+	if err := os.Mkdir(out, 0o700); err != nil {
+		return "", fmt.Errorf("create MSI extraction directory: %w", err)
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	// The cabinet is LZX compressed, which the standard library does not read.
-	cmd := exec.CommandContext(ctx, filepath.Join(system32Path(), "expand.exe"), cab, "-F:"+msiAgentFile, dir) // #nosec G204 - fixed program from System32, paths this process created
+	cmd := exec.CommandContext(ctx, filepath.Join(system32Path(), "expand.exe"), cab, "-F:"+msiAgentFile, out) // #nosec G204 - fixed program from System32, paths this process created
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("expand MSI cabinet: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 
-	exe := filepath.Join(dir, msiAgentFile)
-	if _, err := os.Stat(exe); err != nil {
-		return "", fmt.Errorf("stat extracted agent: %w", err)
-	}
-	return exe, nil
+	return onlyExtractedAgent(out)
 }
 
 // checkMsiEdition refuses a verified MSI that installs another edition.
