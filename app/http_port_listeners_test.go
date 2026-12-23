@@ -130,7 +130,7 @@ func TestCheckPortWithListeners(t *testing.T) {
 	}
 }
 
-func TestCheckDefaultHTTPPortFreeSeesAWildcardListener(t *testing.T) {
+func TestCheckHTTPPortFreeSeesAWildcardListener(t *testing.T) {
 	if runtime.GOOS == "darwin" {
 		t.Skip("macOS lets the two addresses coexist and the agent is not distributed there")
 	}
@@ -154,16 +154,16 @@ func TestCheckDefaultHTTPPortFreeSeesAWildcardListener(t *testing.T) {
 			}
 
 			port := listener.Addr().(*net.TCPAddr).Port
-			checkErr := checkDefaultHTTPPortFree("127.0.0.1", port)
+			checkErr := checkHTTPPortFree("127.0.0.1", port)
 			if err := listener.Close(); err != nil {
 				t.Fatalf("close listener: %v", err)
 			}
 
 			if checkErr == nil {
-				t.Error("checkDefaultHTTPPortFree succeeded while a wildcard listener held the port")
+				t.Error("checkHTTPPortFree succeeded while a wildcard listener held the port")
 			}
-			if err := checkDefaultHTTPPortFree("127.0.0.1", port); err != nil {
-				t.Errorf("checkDefaultHTTPPortFree failed after the listener closed: %v", err)
+			if err := checkHTTPPortFree("127.0.0.1", port); err != nil {
+				t.Errorf("checkHTTPPortFree failed after the listener closed: %v", err)
 			}
 		})
 	}

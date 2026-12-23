@@ -197,7 +197,7 @@ func handleServiceCommand(command string, args *cliArgs.ParsedArgs) {
 				os.Exit(run.unchanged())
 			}
 		}
-		portErr := chooseInstallHTTPPort(args, configPath, checkDefaultHTTPPortFree)
+		portErr := chooseInstallHTTPPort(args, configPath, checkHTTPPortFree)
 		if portErr != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v; nothing was installed.\n", portErr)
 			os.Exit(run.finish(cliexit.Failure, portErr))
@@ -310,15 +310,8 @@ func handleServiceCommand(command string, args *cliArgs.ParsedArgs) {
 			// still reading. The service would otherwise start, log
 			// one line and answer nothing.
 			if _, statErr := os.Stat(configPath); os.IsNotExist(statErr) {
-				bindAddress, port := defaultHTTPBindAddress, args.HttpPort
-				if port == 0 {
-					port = defaultHTTPPort
-				}
-				if args.EnableHttps {
-					bindAddress, port = "0.0.0.0", args.HttpsPort
-				}
-				if portErr := checkHTTPPortFree(bindAddress, port); portErr != nil {
-					fmt.Fprintln(os.Stderr, takenPortWarning(portErr, bindAddress, port, configPath))
+				if warning := installPortWarning(args, configPath, checkHTTPPortFree); warning != "" {
+					fmt.Fprintln(os.Stderr, warning)
 				}
 			}
 
