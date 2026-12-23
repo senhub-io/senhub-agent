@@ -185,6 +185,13 @@ An adopting probe identical to the one in the overlay in force (name, type, enab
 
 A parameter the revision sends replaces the local one whole, blocks included. A new or changed adoption whose block leaves out a secret of the local block is refused with `adopt_retarget_with_local_secret:<path>`, for example `adopt_retarget_with_local_secret:v3.auth_passphrase`. A reference such as `${env:NAME}` counts as a secret.
 
+Some parameters go by several names, listed under `also_accepts` in the catalogue: `database` and `databases` for PostgreSQL, `per_database` and `expose_per_database` for MySQL. A value the revision sends replaces the parameter under all its names, so the merged definition and the effective configuration show only the name the revision used. For MySQL, `expose_top_tables` stands for `top_n_tables` and `per_table` together:
+
+- a revision that sends `expose_top_tables` replaces both;
+- a revision that sends only `top_n_tables` leaves the table metrics on if the local `expose_top_tables` had turned them on.
+
+The local file does not change, and its values come back when the overlay is withdrawn. A probe test merges the same way. The agent announces `io.senhub.adopt-aliases/v1` for this rule, on probes and outputs. This is not configurable.
+
 A managed probe that adopts nothing cannot take the name of a local probe (`name_conflict`). If a local probe with its name is written later, the local one runs, the managed one is listed in `inert`, and later revisions that leave it unchanged still apply. A managed probe with `enabled: false` is not started, and the agent does not wait for it. The agent also does not wait for a local probe that a `probe.enabled` operation turns off. Later revisions may keep that operation.
 
 ## Adopting a local output (v2)
@@ -196,6 +203,8 @@ The agent announces `io.senhub.adopt/v2` beside `adopt/v1`. Under it, a server m
 The agent reports its local outputs in the effective configuration under `senhub.local_outputs`: `status`, `truncated` and `outputs`. Each output has `name`, its key in the `strategies.d` file, which is its type for a local output, plus `type`, `enabled`, `env_defined`, `hash`, masked `params`, `target_params`, `local_secret_params`, `file` and `file_probes`. The hash is its own fingerprint, separate from the probes'. `file_probes` is the number of outputs the file defines. The report is capped at 200 outputs.
 
 The revision merges into the local file. Objects merge key by key at every level, including `signals`, `tls`, and `headers`. Lists and simple values are replaced whole. Omitted values keep their local values, including secrets. An empty object changes nothing. A revision cannot remove a local value. Detach the output to remove one.
+
+A value the revision sends replaces the parameter under all its names, at every level: a managed `org_id` replaces a local `tenant`. The rules below apply under every name. While a local secret is kept, the same value under another name counts as a change. An `X-Scope-OrgID` header is not another name of `tenant`: when the local file sets it, the header is the one sent.
 
 What an overlay may change is declared in each output's catalogue entry. Anything else is refused by default:
 
