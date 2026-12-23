@@ -250,6 +250,17 @@ func TestDoctorInstallSection(t *testing.T) {
 			t.Errorf("fix %q", c.Fix)
 		}
 	})
+	t.Run("unit without the filter on an old systemd", func(t *testing.T) {
+		d := healthyDoctorDeps()
+		d.install.unit = func() (string, error) {
+			return unitForSystemd(packagedSystemdUnit, 237), nil
+		}
+		d.install.systemdVersion = func() int { return 237 }
+		expectLevel(t, runDoctorChecks(d), "install.unit", levelOK)
+
+		d.install.systemdVersion = func() int { return 239 }
+		expectLevel(t, runDoctorChecks(d), "install.unit", levelWarn)
+	})
 	t.Run("no unit installed", func(t *testing.T) {
 		d := healthyDoctorDeps()
 		d.install.unit = func() (string, error) { return "", errors.New("no such file") }

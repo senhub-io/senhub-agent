@@ -47,13 +47,7 @@ func desiredInstallUnit(serviceUser string, serviceArgs []string) (string, error
 // comparing, as refresh-unit keeps them (#826): an added EnvironmentFile=
 // is not drift.
 func unitMatches(installed, desired string) bool {
-	managed := serviceDirectiveKeys(desired)
-	for _, decided := range []string{"ExecStart", "WorkingDirectory", "User", "Group"} {
-		managed[decided] = true
-	}
-	for _, retired := range retiredUnitDirectives {
-		managed[retired] = true
-	}
+	managed := managedDirectiveKeys(desired)
 	return strings.Join(managedUnitLines(installed, managed), "\n") == strings.Join(managedUnitLines(desired, managed), "\n")
 }
 

@@ -32,18 +32,19 @@ const doctorOutputTimeout = 8 * time.Second
 // installProbe holds the host facts the install section reads. A nil
 // function means the host cannot answer, and the check is skipped.
 type installProbe struct {
-	unit         func() (string, error)
-	dropIns      func() []string
-	binaryExists func(path string) bool
-	mainPID      func() (string, error)
-	exeLink      func(pid string) (string, error)
-	sameContents func(a, b string) (bool, error)
-	logGroup     string
-	groupMember  func(user string) (member, groupExists bool, err error)
-	logDirAccess func(dir, serviceUser string) (logDirState, error)
-	serviceBin   func() string
-	binVersion   func(path string) string
-	pathBinaries func() []string
+	unit           func() (string, error)
+	dropIns        func() []string
+	binaryExists   func(path string) bool
+	mainPID        func() (string, error)
+	exeLink        func(pid string) (string, error)
+	sameContents   func(a, b string) (bool, error)
+	logGroup       string
+	groupMember    func(user string) (member, groupExists bool, err error)
+	logDirAccess   func(dir, serviceUser string) (logDirState, error)
+	serviceBin     func() string
+	binVersion     func(path string) string
+	pathBinaries   func() []string
+	systemdVersion func() int
 }
 
 type logDirState struct {

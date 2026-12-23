@@ -69,6 +69,45 @@ func TestUnitRefresherAfterUpdate(t *testing.T) {
 	}
 }
 
+func TestUnitRefresherReportsTheOmittedFilter(t *testing.T) {
+	const path = "/etc/systemd/system/senhub-agent.service"
+	current := packagedSystemdUnit
+	updated := unitForSystemd(packagedSystemdUnit, 237)
+	notice := syscallFilterNotice(updated)
+	if notice == "" {
+		t.Fatal("updated unit has no omission notice")
+	}
+
+	var readPath string
+	ran := false
+	r := unitRefresher{
+		unitPath: func() string { return path },
+		read: func(gotPath string) ([]byte, error) {
+			readPath = gotPath
+			return []byte(current), nil
+		},
+		run: func(string) ([]byte, error) {
+			ran = true
+			current = updated
+			return []byte(current), nil
+		},
+	}
+
+	line, err := r.refresh("new-binary")
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if !ran {
+		t.Fatal("refresh did not run the unit refresher")
+	}
+	if readPath != path {
+		t.Fatalf("read path = %q, want %q", readPath, path)
+	}
+	if !strings.Contains(line, notice) {
+		t.Fatalf("refresh line %q does not contain notice %q", line, notice)
+	}
+}
+
 // A host carries drop-ins next to the CLI unit (credentials, socket
 // visibility). Refreshing the unit, by refresh-unit or by update, rewrites
 // the unit file only; the drop-ins stay byte for byte, and the reload is
