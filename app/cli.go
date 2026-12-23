@@ -565,6 +565,14 @@ func Main() {
 			}
 			return
 		}
+		if len(os.Args) > 2 && os.Args[2] == "choose-http-port" {
+			// agent config choose-http-port [--config-path <path>]
+			// Replace a taken default HTTP port with the first free one.
+			if code := runConfigChooseHTTPPort(os.Args[3:], os.Stdout, defaultChooseHTTPPortEnv()); code != cliexit.OK {
+				os.Exit(code)
+			}
+			return
+		}
 		if len(os.Args) > 2 && os.Args[2] == "set" {
 			// agent config set <key> <value> [--config-path <path>]
 			// Change one setting in the multi-file layout without
@@ -767,6 +775,8 @@ Other Commands:
                           --json, --ok-if-unchanged;
                           refuses a port already in use; exits 3 when the
                           configuration was already there
+    config choose-http-port
+                          Pick a free port from 8081 to 8089 if 8080 is taken
     config set <key> <v>  Change one setting (http.port, http.bind_address);
                           exits 3 when it already holds the value
     config check [path]   Validate configuration (covers fragments under

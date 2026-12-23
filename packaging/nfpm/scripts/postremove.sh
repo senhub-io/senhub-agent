@@ -38,6 +38,10 @@ case "$1" in
         if [ -f "${cfg}.rpmsave" ] && [ ! -e "${cfg}" ]; then
             mv "${cfg}.rpmsave" "${cfg}" || true
         fi
+        cfg=/etc/senhub-agent/strategies.d/00-http.yaml
+        if [ -f "${cfg}.rpmsave" ] && [ ! -e "${cfg}" ]; then
+            mv "${cfg}.rpmsave" "${cfg}" || true
+        fi
         ;;
 esac
 

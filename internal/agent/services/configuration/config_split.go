@@ -483,6 +483,12 @@ func installHTTPFragmentPattern05() *regexp.Regexp {
 	return templatePattern(httpStrategyFragmentTemplate05)
 }
 
+// installHTTPFragmentPattern07 matches 00-http.yaml as install wrote it
+// up to 0.7.4, before the comment required an active strategy.
+func installHTTPFragmentPattern07() *regexp.Regexp {
+	return templatePattern(httpStrategyFragmentTemplate07)
+}
+
 // installServicesFragmentPattern matches probes.d/05-services.yaml as
 // install writes it, with the OS-specific probe type left free.
 func installServicesFragmentPattern() *regexp.Regexp {
@@ -507,6 +513,23 @@ http:
   bind_address: %s
   endpoints: %s
 `
+
+// httpStrategyFragmentTemplate07 is the 00-http.yaml written by install up
+// to 0.7.4, before the comment said that one strategy must stay active.
+const httpStrategyFragmentTemplate07 = `# Default HTTP strategy — exposes PRTG / Nagios / Prometheus / Web UI endpoints.
+# Each file in strategies.d/ MUST have exactly ONE top-level key (the
+# strategy name). Add other strategies (otlp, prtg, ...) by creating
+# new files. Disable a strategy by renaming the file to *.disabled.
+
+http:
+  port: %d
+  bind_address: "%s"
+  endpoints: [%s]
+  # Opens the console, the configuration API, the log levels and the
+  # cache. The agent key is what a monitoring tool reads with; this one
+  # is what changes the agent. Give it to nobody who only needs to read.
+  admin_key: "%s"
+%s`
 
 // templatePattern turns a fragment template into a pattern matching it
 // with every formatting verb left free.
@@ -547,7 +570,9 @@ func isInstallDefaultFragment(path string) bool {
 	case "probes.d/06-swarm.yaml":
 		return installSwarmFragmentPattern().Match(data)
 	case "strategies.d/00-http.yaml":
-		return installHTTPFragmentPattern().Match(data) || installHTTPFragmentPattern05().Match(data)
+		return installHTTPFragmentPattern().Match(data) ||
+			installHTTPFragmentPattern05().Match(data) ||
+			installHTTPFragmentPattern07().Match(data)
 	}
 	return false
 }

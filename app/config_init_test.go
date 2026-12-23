@@ -1,9 +1,14 @@
 package app
 
 import (
+	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"senhub-agent.go/internal/cliexit"
 )
 
 // parseInitConfigArgs must fail closed on unattended install paths: an
@@ -230,4 +235,122 @@ func TestParseInitConfigArgs_HTTPBind(t *testing.T) {
 	if _, err := parseInitConfigArgs([]string{"--http-bind", "0.0.0.0\n  tls: {}"}); err == nil {
 		t.Error("a value that is not an IP address must be refused")
 	}
+}
+
+func TestConfigInitReplacesOnlyTheDefaultPort(t *testing.T) {
+	run := func(t *testing.T, dir string, argv []string, taken map[int]bool, searchPort bool) (int, string) {
+		t.Helper()
+
+		var out bytes.Buffer
+		env := initEnv{
+			generate:   defaultInitEnv().generate,
+			searchPort: searchPort,
+			checkPort: func(_ string, port int) error {
+				if taken[port] {
+					return fmt.Errorf("port %d is in use", port)
+				}
+				return nil
+			},
+		}
+		code := runConfigInit(append([]string{"--config-path", filepath.Join(dir, "agent.yaml")}, argv...), &out, env)
+		return code, out.String()
+	}
+
+	requireNoAgent := func(t *testing.T, dir string) {
+		t.Helper()
+		_, err := os.Stat(filepath.Join(dir, "agent.yaml"))
+		if err == nil || !os.IsNotExist(err) {
+			t.Fatalf("agent.yaml was written or could not be checked: %v", err)
+		}
+	}
+
+	t.Run("default port uses first free replacement", func(t *testing.T) {
+		dir := t.TempDir()
+		code, output := run(t, dir, nil, map[int]bool{8080: true}, true)
+		if code != cliexit.OK {
+			t.Fatalf("exit code = %d, want %d; output: %s", code, cliexit.OK, output)
+		}
+		if !strings.Contains(output, "port 8081 instead") {
+			t.Errorf("output does not mention replacement: %q", output)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "strategies.d", "00-http.yaml")) // #nosec G304 - path is under the test directory
+		if err != nil {
+			t.Fatalf("read HTTP strategy: %v", err)
+		}
+		text := string(data)
+		if !strings.Contains(text, "port: 8081") {
+			t.Errorf("HTTP strategy does not contain port 8081: %s", text)
+		}
+		if !strings.Contains(text, "8081 was chosen instead") {
+			t.Errorf("HTTP strategy does not explain replacement: %s", text)
+		}
+	})
+
+	t.Run("explicit taken port is refused", func(t *testing.T) {
+		dir := t.TempDir()
+		code, output := run(t, dir, []string{"--http-port", "8080"}, map[int]bool{8080: true}, true)
+		if code != cliexit.Failure {
+			t.Fatalf("exit code = %d, want %d; output: %s", code, cliexit.Failure, output)
+		}
+		requireNoAgent(t, dir)
+	})
+
+	t.Run("no free port writes nothing", func(t *testing.T) {
+		dir := t.TempDir()
+		taken := map[int]bool{}
+		for port := 8080; port <= 8089; port++ {
+			taken[port] = true
+		}
+		code, output := run(t, dir, nil, taken, true)
+		if code != cliexit.Failure {
+			t.Fatalf("exit code = %d, want %d; output: %s", code, cliexit.Failure, output)
+		}
+		requireNoAgent(t, dir)
+	})
+
+	t.Run("search disabled refuses taken default", func(t *testing.T) {
+		dir := t.TempDir()
+		code, output := run(t, dir, nil, map[int]bool{8080: true}, false)
+		if code != cliexit.Failure {
+			t.Fatalf("exit code = %d, want %d; output: %s", code, cliexit.Failure, output)
+		}
+		requireNoAgent(t, dir)
+	})
+
+	t.Run("existing configuration remains unchanged", func(t *testing.T) {
+		dir := t.TempDir()
+		code, output := run(t, dir, nil, map[int]bool{8080: true}, true)
+		if code != cliexit.OK {
+			t.Fatalf("first exit code = %d, want %d; output: %s", code, cliexit.OK, output)
+		}
+		agentPath := filepath.Join(dir, "agent.yaml")
+		httpPath := filepath.Join(dir, "strategies.d", "00-http.yaml")
+		beforeAgent, err := os.ReadFile(agentPath) // #nosec G304 - path is under the test directory
+		if err != nil {
+			t.Fatalf("read agent.yaml: %v", err)
+		}
+		beforeHTTP, err := os.ReadFile(httpPath) // #nosec G304 - path is under the test directory
+		if err != nil {
+			t.Fatalf("read HTTP strategy: %v", err)
+		}
+
+		code, output = run(t, dir, nil, map[int]bool{8080: true, 8081: true}, true)
+		if code != cliexit.Unchanged {
+			t.Fatalf("second exit code = %d, want %d; output: %s", code, cliexit.Unchanged, output)
+		}
+		afterAgent, err := os.ReadFile(agentPath) // #nosec G304 - path is under the test directory
+		if err != nil {
+			t.Fatalf("reread agent.yaml: %v", err)
+		}
+		afterHTTP, err := os.ReadFile(httpPath) // #nosec G304 - path is under the test directory
+		if err != nil {
+			t.Fatalf("reread HTTP strategy: %v", err)
+		}
+		if !bytes.Equal(afterAgent, beforeAgent) {
+			t.Error("agent.yaml changed on the second run")
+		}
+		if !bytes.Equal(afterHTTP, beforeHTTP) {
+			t.Error("00-http.yaml changed on the second run")
+		}
+	})
 }

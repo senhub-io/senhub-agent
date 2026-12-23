@@ -493,6 +493,7 @@ func (lc *LocalConfiguration) Start(ctx context.Context) error {
 	if err := lc.loadOrCreateConfiguration(); err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
 	}
+	lc.logChosenHTTPPort()
 
 	// Initialize file watcher. We watch:
 	//   - the directory containing the top-level config file
