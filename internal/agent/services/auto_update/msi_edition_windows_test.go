@@ -53,7 +53,7 @@ func newTestMsi(t *testing.T, agent []byte) string {
 	}
 
 	cabPath := filepath.Join(dir, "cab1.cab")
-	cmd := exec.Command(
+	cmd := exec.Command( // #nosec G204 -- fixed program from System32, files of the test
 		filepath.Join(system32Path(), "makecab.exe"),
 		"/D", "CompressionType=LZX",
 		"/D", "CompressionMemory=18",

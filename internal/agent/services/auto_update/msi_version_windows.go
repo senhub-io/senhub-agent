@@ -119,7 +119,7 @@ func msiSaveStream(path, name, dest string) (err error) {
 		return fmt.Errorf("msiSaveStream: stream name %q contains a single quote", name)
 	}
 
-	f, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 - dest is in the private staging directory
 	if err != nil {
 		return fmt.Errorf("create MSI stream destination: %w", err)
 	}
@@ -133,7 +133,7 @@ func msiSaveStream(path, name, dest string) (err error) {
 	err = msiFirstRow(path, query, func(record uintptr) error {
 		buf := make([]byte, 1<<20)
 		for {
-			size := uint32(len(buf))
+			size := uint32(len(buf)) // #nosec G115 - 1 MiB, set above
 			ret, _, _ := procMsiRecordReadStream.Call(record, 1, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
 			if ret != 0 && ret != msiErrorMoreData {
 				return fmt.Errorf("MsiRecordReadStream failed with code %d", ret)
@@ -141,7 +141,7 @@ func msiSaveStream(path, name, dest string) (err error) {
 			if size == 0 {
 				return nil
 			}
-			if size > uint32(len(buf)) {
+			if size > uint32(len(buf)) { // #nosec G115 - 1 MiB, set above
 				return fmt.Errorf("MsiRecordReadStream returned implausible size %d", size)
 			}
 			if _, err := f.Write(buf[:size]); err != nil {
