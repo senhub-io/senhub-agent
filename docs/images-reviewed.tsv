@@ -18,3 +18,6 @@ d3321522d1d151b41c1377f8f60b5e59ef15b395a41370057f87b932b29b38e1	docs/user-guide
 85f1135ceb83359807bf50cd81fedc8b01fe96b8741a1a3f667fbfcae097ceab	packaging/windows/banner.bmp	2026-12-23	installer artwork
 2c13c990914fe1c457df0bda8cf081e9016bb180269e6f132a3a65b71e712469	packaging/windows/dialog.bmp	2026-12-23	installer artwork
 980db8501a47e3d24adf039528f071c35732b3024feaa7ee422a50c834628e7c	packaging/windows/senhub.ico	2026-12-23	installer artwork
+105cb1eac5b816ce62ba4a5d7a0a17536f444f90b3e6c8ecdebc668640e39c49	docs/user-guide/docs/assets/probe-logos/modbus.svg	2026-12-23	product logo, picture inside opened, nothing else
+79480f7bffb56f81c056ceec4884764ed089c3cafafd514df7f8b34cf7eaf224	docs/user-guide/docs/assets/probe-logos/redfish.svg	2026-12-23	product logo, picture inside opened, nothing else
+cb0104366894f5ff32cce44381fe01215fb9f7afefdc0f2abbd07e716025274e	docs/user-guide/docs/assets/probe-logos/wildfly.svg	2026-12-23	product logo, picture inside opened, nothing else

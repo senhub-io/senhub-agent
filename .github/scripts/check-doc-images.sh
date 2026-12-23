@@ -27,8 +27,9 @@ is_covered() {
     ext=${1##*.}
     ext=$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')
     case "$ext" in
-        webp|png|apng|jpg|jpeg|jfif|heic|heif|gif|bmp|tif|tiff|avif|ico|pdf|mp4|webm) return 0 ;;
-        *) return 1 ;;
+        webp|png|apng|jpg|jpeg|jfif|heic|heif|gif|bmp|tif|tiff|avif|ico|pdf|mp4|webm|svgz) return 0 ;;
+        svg) git grep --cached -qiE 'data:|<image' -- ":(literal)$1" ;;
+        *) [[ "$1" == docs/* && -n "$(git ls-files --eol -- ":(literal)$1" | grep '^i/-text')" ]] ;;
     esac
 }
 

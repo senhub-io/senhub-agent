@@ -194,6 +194,52 @@ case_svg_ignored() {
     expect_success "$repo" "0 reviewed images, all unchanged."
 }
 
+case_svg_with_picture() {
+    local repo=$tmp/svg-with-picture
+    new_repo "$repo" || return 1
+    : > "$repo/docs/images-reviewed.tsv"
+    printf '<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,AAAA"/><!--' > "$repo/docs/picture.svg"
+    printf '%200001s' '' >> "$repo/docs/picture.svg"
+    printf -- '--></svg>\n' >> "$repo/docs/picture.svg"
+    track_all "$repo" || return 1
+    expect_refusal "$repo" "Covered file absent from review list: docs/picture.svg" || return 1
+    add_review "$repo" docs/picture.svg "Checked embedded picture" || return 1
+    track_all "$repo" || return 1
+    expect_success "$repo" "1 reviewed images, all unchanged."
+}
+
+case_svg_upper_case_data() {
+    local repo=$tmp/svg-upper-case-data
+    new_repo "$repo" || return 1
+    : > "$repo/docs/images-reviewed.tsv"
+    printf '<svg xmlns="http://www.w3.org/2000/svg">DATA:image/png</svg>\n' > "$repo/docs/LOGO.SVG"
+    track_all "$repo" || return 1
+    expect_refusal "$repo" "Covered file absent from review list: docs/LOGO.SVG"
+}
+
+case_svgz() {
+    local repo=$tmp/svgz
+    new_repo "$repo" || return 1
+    : > "$repo/docs/images-reviewed.tsv"
+    printf 'compressed svg\n' > "$repo/docs/logo.svgz"
+    track_all "$repo" || return 1
+    expect_refusal "$repo" "Covered file absent from review list: docs/logo.svgz"
+}
+
+case_unknown_binary() {
+    local repo=$tmp/unknown-binary
+    new_repo "$repo" || return 1
+    : > "$repo/docs/images-reviewed.tsv"
+    printf 'binary\0data\n' > "$repo/docs/picture.bin"
+    printf 'plain text\n' > "$repo/docs/notes.txt"
+    : > "$repo/docs/.gitkeep"
+    track_all "$repo" || return 1
+    expect_refusal "$repo" "Covered file absent from review list: docs/picture.bin" || return 1
+    rm -f "$repo/docs/picture.bin" || return 1
+    track_all "$repo" || return 1
+    expect_success "$repo" "0 reviewed images, all unchanged."
+}
+
 case_line_output_accepted() {
     local repo=$tmp/line-output
     local line
@@ -276,6 +322,10 @@ run_case "malformed sha" case_malformed_sha
 run_case "TODO note" case_todo_note
 run_case "missing list" case_missing_list
 run_case "svg ignored" case_svg_ignored
+run_case "svg holding a picture" case_svg_with_picture
+run_case "svg holding upper-case data" case_svg_upper_case_data
+run_case "svgz" case_svgz
+run_case "binary of unknown type under docs" case_unknown_binary
 run_case "--line output accepted after replacing TODO" case_line_output_accepted
 run_case "--line unknown file exits 2" case_line_unknown
 run_case "image outside docs is covered" case_outside_docs
