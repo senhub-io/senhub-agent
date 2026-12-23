@@ -116,6 +116,23 @@ if [ "${defaults_off}" = 0 ] && [ ! -e "${defaults_marker}" ] && [ ! -L "${defau
     chown -h senhub:senhub "${defaults_marker}" 2>/dev/null || true
 fi
 
+# dpkg preserves the owner of anything an operator created before
+# installation; the senhub agent might then not read it or add its key.
+if [ "$fresh" = 1 ]; then
+    for path in /etc/senhub-agent \
+        /etc/senhub-agent/agent.yaml \
+        /etc/senhub-agent/probes.d \
+        /etc/senhub-agent/probes.d/00-host.yaml \
+        /etc/senhub-agent/strategies.d \
+        /etc/senhub-agent/strategies.d/00-http.yaml
+    do
+        if [ ! -e "$path" ] || [ -L "$path" ]; then
+            continue
+        fi
+        chown -h senhub:senhub "$path" 2>/dev/null || :
+    done
+fi
+
 # The shipped config carries an empty agent key; the agent refuses to start
 # without one. Each host gets its own, and an operator-set key is never
 # touched. Written in place (cat >) so owner and mode survive.

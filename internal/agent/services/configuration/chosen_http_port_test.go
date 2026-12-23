@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -157,7 +158,7 @@ func TestReplaceDefaultHTTPPort(t *testing.T) {
 		if err != nil {
 			t.Fatalf("stat rewritten strategy: %v", err)
 		}
-		if info.Mode().Perm() != 0600 {
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
 			t.Fatalf("mode is %04o, want 0600", info.Mode().Perm())
 		}
 
