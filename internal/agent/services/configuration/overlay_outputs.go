@@ -77,14 +77,18 @@ func (t *overlayTarget) AddOutput(o extension.ManagedOutput) bool {
 		return false
 	}
 	if refusal := OutputAdoptionRefusal(nil, o, t.configPath); refusal != "" {
-		log.Warn().Str("output", o.Name).Str("reason", refusal).Msg("Managed output not added")
+		if t.newRefusal("output", o.Name, refusal) {
+			log.Warn().Str("output", o.Name).Str("reason", refusal).Msg("Managed output not added")
+		}
 		return false
 	}
 
 	out, _ := outputspec.For(o.Type)
 	params, err := resolveManagedOutputParams(out.Params, o.Params)
 	if err != nil {
-		log.Warn().Str("output", o.Name).Err(err).Msg("Managed output not added")
+		if t.newRefusal("output", o.Name, err.Error()) {
+			log.Warn().Str("output", o.Name).Err(err).Msg("Managed output not added")
+		}
 		return false
 	}
 	if t.refusesNetworkPath("output", o.Name, out.Params, params, nil) {
@@ -127,14 +131,18 @@ func (t *overlayTarget) AdoptOutput(o extension.ManagedOutput) bool {
 
 	local := t.cfg.Storage[i]
 	if refusal := OutputAdoptionRefusal(&local, o, t.configPath); refusal != "" {
-		log.Warn().Str("output", o.Name).Str("reason", refusal).Msg("Adoption not applied")
+		if t.newRefusal("output", o.Name, refusal) {
+			log.Warn().Str("output", o.Name).Str("reason", refusal).Msg("Adoption not applied")
+		}
 		return false
 	}
 
 	out, _ := outputspec.For(o.Type)
 	resolved, err := resolveManagedOutputParams(out.Params, o.Params)
 	if err != nil {
-		log.Warn().Str("output", o.Name).Err(err).Msg("Adoption not applied")
+		if t.newRefusal("output", o.Name, err.Error()) {
+			log.Warn().Str("output", o.Name).Err(err).Msg("Adoption not applied")
+		}
 		return false
 	}
 	if t.refusesNetworkPath("output", o.Name, out.Params, resolved, map[string]any(local.Params)) {

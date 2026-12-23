@@ -29,6 +29,9 @@ type overlayTarget struct {
 	cfg        *LocalConfigurationData
 	configPath string
 	undo       []func()
+	extension  string
+	// previous and reported hold the refusals of the last load and this load.
+	previous, reported map[string]string
 	// refusals records why each element was refused for a value, by kind and name.
 	refusals map[string]string
 }
@@ -39,12 +42,20 @@ type overlayTarget struct {
 // during a reload nor leave half of its changes behind. Probe
 // parameters are copied before the first change so a map shared with
 // the previous configuration is never written.
-func applyOverlays(cfg *LocalConfigurationData, configPath string) {
+// The returned map contains this load's refusals, keyed by extension,
+// so the next load can suppress warnings for unchanged refusals.
+func applyOverlays(cfg *LocalConfigurationData, configPath string, previous map[string]string) map[string]string {
+	reported := make(map[string]string)
 	for _, e := range extension.Registered() {
 		if e.Overlay == nil {
 			continue
 		}
-		t := &overlayTarget{cfg: cfg, configPath: configPath}
+		t := &overlayTarget{
+			cfg:        cfg,
+			configPath: configPath,
+			extension:  e.Name,
+			previous:   previous,
+		}
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
@@ -54,7 +65,9 @@ func applyOverlays(cfg *LocalConfigurationData, configPath string) {
 			}()
 			e.Overlay(t)
 		}()
+		maps.Copy(reported, t.reported)
 	}
+	return reported
 }
 
 // rollback undoes every change this overlay made, last first.
@@ -296,7 +309,9 @@ func (t *overlayTarget) AddProbe(p extension.ManagedProbe) bool {
 	}
 	params, err := resolveManagedParams(p.Params)
 	if err != nil {
-		log.Warn().Str("probe", p.Name).Err(err).Msg("Managed probe not added")
+		if t.newRefusal("probe", p.Name, err.Error()) {
+			log.Warn().Str("probe", p.Name).Err(err).Msg("Managed probe not added")
+		}
 		return false
 	}
 	probeSpec, _ := spec.For(p.Type)
@@ -332,7 +347,9 @@ func (t *overlayTarget) AdoptProbe(p extension.ManagedProbe) bool {
 	// other ${…} refuses the adoption.
 	resolved, err := resolveManagedParams(p.Params)
 	if err != nil {
-		log.Warn().Str("probe", p.Name).Err(err).Msg("Adoption not applied")
+		if t.newRefusal("probe", p.Name, err.Error()) {
+			log.Warn().Str("probe", p.Name).Err(err).Msg("Adoption not applied")
+		}
 		return false
 	}
 	probeSpec, _ := spec.For(p.Type)
