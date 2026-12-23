@@ -220,10 +220,11 @@ func (a *autoUpdate) stageVerifiedMsi(msiURL, version string) (msiPath, logPath,
 		return "", "", "", fmt.Errorf("staging MSI update: %w", err)
 	}
 	staged := false
+	cleanupDir := stageDir // A refusal returns an empty stageDir, set before the deferred cleanup runs.
 	defer func() {
 		if !staged {
-			if rmErr := os.RemoveAll(stageDir); rmErr != nil {
-				a.logger.Warn().Err(rmErr).Str("dir", stageDir).Msg("Failed to clean up staging dir")
+			if rmErr := os.RemoveAll(cleanupDir); rmErr != nil {
+				a.logger.Warn().Err(rmErr).Str("dir", cleanupDir).Msg("Failed to clean up staging dir")
 			}
 		}
 	}()
