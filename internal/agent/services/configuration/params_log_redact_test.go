@@ -186,7 +186,7 @@ storage:
 	// the change-detected log line is emitted.
 	lc.storeData(LocalConfigurationData{})
 
-	if err := lc.reloadConfiguration(); err != nil {
+	if err := lc.Reload(); err != nil {
 		t.Fatalf("reloadConfiguration: %v", err)
 	}
 

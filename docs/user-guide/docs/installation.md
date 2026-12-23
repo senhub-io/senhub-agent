@@ -477,9 +477,9 @@ The package creates the `senhub` service user, installs the binary at `/usr/bin/
 
 On a first Linux or Windows installation, the agent uses `127.0.0.1:8080` when no port was chosen. If `8080` is taken, it uses the first free port from `8081` to `8089` on the same address. A program listening on `0.0.0.0` or `[::]` also holds the port. Linux prints the port. On Windows, the MSI writes it to `%ProgramData%\SenHub\strategies.d\00-http.yaml` with a comment and records it in the install log. The agent log shows it at each start, and `senhub-agent doctor` shows it too. The last page of the Windows wizard shows the port written in the configuration when it is not `8080`. If it cannot be read, the page says where to find it. The console shortcut opens the correct port.
 
-The port is saved with a comment in `strategies.d/00-http.yaml`. The agent logs it at each start, and `senhub-agent doctor` shows it.
+The port is saved with a comment in `strategies.d/00-http.yaml`.
 
-If all ten ports are taken on Linux, the installation stops before installing anything. Free a port, or write `/etc/senhub-agent/strategies.d/00-http.yaml` with another port first. On Windows, the MSI fails with exit code `1603` and rolls back. The reason is in the install log.
+With `dnf -q` or `zypper -q`, the package manager hides the installer's messages, so the chosen port is not displayed. See it in the agent log (`journalctl -u senhub-agent`) or with `senhub-agent doctor`. If all ten ports are taken on Linux, the installation stops before installing anything. Free a port, or write `/etc/senhub-agent/strategies.d/00-http.yaml` with another port first. On Windows, the MSI fails with exit code `1603` and rolls back. The reason is in the install log.
 
 ```bash
 sudo grep port: /etc/senhub-agent/strategies.d/00-http.yaml

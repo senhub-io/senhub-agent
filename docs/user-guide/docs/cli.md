@@ -367,7 +367,7 @@ sudo senhub-agent config regenerate-key --yes --admin-key --json
 
 The command writes a new random `agent.key` (and a new `admin_key` with `--admin-key`) and prints the new key and `service.instance.id`. The old key is never printed. Run it on the copy only; the original machine keeps its key. Then:
 
-1. Restart the service; it seals the new key at start.
+1. Restart the service; it seals the new key at start. Until then, the running agent keeps the old key, whereas a new `admin_key` is served at once.
 2. Update the PRTG sensor URLs that carry the old agent key.
 3. Have a licence bound to this agent (its old key or instance id as subject) re-issued. A customer licence is not affected.
 4. On a fleet server this is a new agent: enrol it with a token, and revoke or clear the record the copy used.

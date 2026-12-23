@@ -87,6 +87,17 @@ func (lc *LocalConfiguration) loadConfiguration() error {
 
 	// Fix YAML interface conversion issues
 	config = lc.fixYAMLTypes(config)
+
+	// Every service of the agent started with the key in force, so taking another one on a reload
+	// would split the agent's identity between them until the restart.
+	keyHeldBack := false
+	if keyInForce := lc.snapshot().Agent.Key; keyInForce != "" &&
+		config.Agent.Key != "" && config.Agent.Key != keyInForce {
+		// An empty file key must still reach validation and be rejected.
+		config.Agent.Key = keyInForce
+		keyHeldBack = true
+	}
+
 	applyOverlays(&config, lc.configPath)
 
 	// Validate configuration
@@ -95,7 +106,18 @@ func (lc *LocalConfiguration) loadConfiguration() error {
 	}
 
 	lc.storeData(config)
-	lc.logger.Info().Msg("Configuration loaded successfully")
+
+	if lc.agentKeyHeld.Swap(keyHeldBack) != keyHeldBack {
+		if keyHeldBack {
+			lc.logger.Warn().Msg("The agent key in the configuration file changed; the new key is not in force, restart the agent to apply it")
+		} else {
+			lc.logger.Info().Msg("The agent key in the configuration file matches the key in force again; no restart needed")
+		}
+	}
+
+	if !lc.agentKeyHeld.Load() {
+		lc.logger.Info().Msg("Configuration loaded successfully")
+	}
 	return nil
 }
 

@@ -109,8 +109,8 @@ pkg_file() { # version [name]
 install_cmd() { # file
     case "$DISTRO" in
         debian12|ubuntu*) echo "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Dpkg::Options::=--force-confold /pkgs/$1" ;;
-        rocky9) echo "dnf install -y -q /pkgs/$1" ;;
-        leap156) echo "zypper --non-interactive --no-gpg-checks -q install --allow-unsigned-rpm /pkgs/$1" ;;
+        rocky9) echo "dnf install -y /pkgs/$1" ;;
+        leap156) echo "zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm /pkgs/$1" ;;
     esac
 }
 
@@ -275,7 +275,7 @@ run_ports_chosen() {
         check "$addr: installer names port 8081" "grep -Fq 'uses port 8081 instead' /tmp/install.out"
         check_port "$addr" 8081
         check "$addr: fallback comment is present" "grep -Fq '  # Port 8080 was not available at installation: 8081 was chosen instead.' $HTTP_FILE"
-        check "$addr: fallback is logged" "grep -Fq 'The default HTTP port was not available at installation' /var/log/senhub-agent/senhubagent.log"
+        check "$addr: fallback is logged" "journalctl -u senhub-agent --no-pager | grep -Fq 'The default HTTP port was not available at installation'"
         check "$addr: all files belong to senhub" "test -z \"\$(find /etc/senhub-agent /var/lib/senhub-agent /var/log/senhub-agent ! -user senhub -print)\""
         check "$addr: status succeeds" "senhub-agent status"
         check "$addr: doctor identifies the serving port" "senhub-agent doctor | grep -Fq 'port 8081 is served by the running agent'"
@@ -362,7 +362,7 @@ run_ports_refused() {
     check "one port released: installer reports fallback" "grep -Fq 'uses port 8085 instead' /tmp/install.out"
     check "one port released: fallback comment is written" "grep -Fq '# Port 8080 was not available at installation: 8085 was chosen instead.' $HTTP_FILE"
     check_port "one port released" 8085
-    check "one port released: fallback is logged" "grep -Fq 'The default HTTP port was not available at installation' /var/log/senhub-agent/senhubagent.log"
+    check "one port released: fallback is logged" "journalctl -u senhub-agent --no-pager | grep -Fq 'The default HTTP port was not available at installation'"
     cleanup
 
     printf '  operator HTTP file is preserved\n'
@@ -374,10 +374,10 @@ run_ports_refused() {
     check "operator file: comment is preserved" "grep -Fq '# mine' $HTTP_FILE"
     check "operator file: port is preserved" "grep -q '^  port: 8080$' $HTTP_FILE"
     check "operator file: no fallback comment is added" "! grep -Fq 'was chosen instead' $HTTP_FILE"
-    check "operator file: only an admin_key line is added" "test \"\$(grep -c 'admin_key' $HTTP_FILE)\" -eq 1 && sed '/admin_key/d' $HTTP_FILE | cmp -s - /tmp/operator-http.yaml"
     release 8080
     x "systemctl reset-failed senhub-agent; systemctl start senhub-agent"
     check_port "operator file" 8080
+    check "operator file: only the admin_key and its comments are added" "! grep -vxFf $HTTP_FILE /tmp/operator-http.yaml && ! grep -vxFf /tmp/operator-http.yaml $HTTP_FILE | grep -vE '^ *(#|admin_key:|$)' && test \"\$(grep -c '^ *admin_key:' $HTTP_FILE)\" -eq 1"
     cleanup
 
     printf '  HTTP output in another file needs no fallback\n'
@@ -492,7 +492,7 @@ run_distro() {
     check "root update units pass systemd-analyze verify" "systemd-analyze verify /usr/lib/systemd/system/senhub-agent-update.service /usr/lib/systemd/system/senhub-agent-update.path /usr/lib/systemd/system/senhub-agent-update-reset.service /usr/lib/systemd/system/senhub-agent-update-reset.timer"
     check "doctor reads the packaged unit" "senhub-agent doctor --json | tr -d '\\n ' | grep -q '\"id\":\"install.unit\",\"level\":\"ok\"'"
     check "refresh-unit finds the packaged unit" "senhub-agent refresh-unit --yes 2>&1 | grep -q 'up to date'"
-    check "doctor --json exit code is not 2" "senhub-agent doctor --json >/dev/null; rc=\$?; echo exit=\$rc; [ \$rc -ne 2 ]"
+    check "doctor --json exit code is not 2" "senhub-agent doctor --json >/tmp/doctor.json; rc=\$?; echo exit=\$rc; grep -B3 -A3 '\"level\": *\"fail\"' /tmp/doctor.json; [ \$rc -ne 2 ]"
 
     # --- upgrade
     wait_sealed

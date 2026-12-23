@@ -644,3 +644,12 @@ func (h *host) DetachedOutputSecretParams(file, outputType string) ([]string, er
 	}
 	return configuration.DetachedOutputSecretParams(h.deps.Config.GetConfigPath(), file, outputType)
 }
+
+var _ extension.DetachedProbeHost = (*host)(nil)
+
+func (h *host) DetachedProbeSecretParams(file, name, probeType string) ([]string, error) {
+	if h.deps.Config == nil {
+		return nil, errors.New("no configuration")
+	}
+	return configuration.DetachedProbeSecretParams(h.deps.Config.GetConfigPath(), file, name, probeType)
+}
