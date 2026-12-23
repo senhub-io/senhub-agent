@@ -74,6 +74,8 @@ type (
 	DebugWindowHost = iextension.DebugWindowHost
 	// DetachedOutputHost is the optional Host side for comparing a managed output with the file it replaces.
 	DetachedOutputHost = iextension.DetachedOutputHost
+	// DetachedProbeHost is the optional Host side for naming the secrets of a probes.d file the agent set aside.
+	DetachedProbeHost = iextension.DetachedProbeHost
 )
 
 // ProbeTestMaxSample bounds the point sample returned by a probe test.
