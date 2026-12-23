@@ -496,7 +496,7 @@ The package creates the `senhub` service user, installs the binary at `/usr/bin/
 
 Signed APT and YUM/DNF/Zypper repositories are served at `https://packages.senhub.io`. Two channels exist, `stable` (final releases) and `beta` (pre-releases, `X.Y.Z~beta.N`); pick one per machine. The commands below follow `stable`; replace `stable` by `beta` in them to follow pre-releases. The same page, <https://packages.senhub.io>, carries these commands for both channels. The package names are the ones of the table above: `senhub-agent-oss` (open source edition) and `senhub-agent` (full edition).
 
-The signing key is served at `https://packages.senhub.io/gpg.key`; its fingerprint is printed on the repository page. The repository metadata and every package are signed with it, and the clients check both.
+The signing key is served at `https://packages.senhub.io/gpg.key`; its fingerprint is printed on the repository page. The repository metadata is signed with it. Each `.rpm` is signed too. A `.deb` has no signature of its own. The signed index carries its hash, and apt checks it.
 
 Debian, Ubuntu:
 
