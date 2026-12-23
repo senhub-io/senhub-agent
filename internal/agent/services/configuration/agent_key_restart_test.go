@@ -350,4 +350,8 @@ func TestAgentKeyRefusedFileKeepsTheState(t *testing.T) {
 	if strings.Contains(log, agentKeyChangedWarning) || strings.Contains(log, keyTestWarnLevel) {
 		t.Errorf("refused empty key logged a warning; log:\n%s", log)
 	}
+
+	writeKeyConfig(t, root, secondTestKey, "one")
+	lc.reloadAndReport()
+	assertOneKeyWarning(t, keyLogAfterMark(t, logs, mark))
 }
