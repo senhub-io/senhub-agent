@@ -98,6 +98,12 @@ With --check, exits 2 when the port is taken and 3 otherwise.
 Without --check, exits 3 when nothing was changed.
 Restart the service after a replacement.
 `,
+	"record-http-port": `Usage: agent config record-http-port [--config-path PATH]
+
+Records the HTTP port of the configuration for the last page of the Windows installer.
+There is no need to run it by hand.
+Exits 2 outside Windows or when the configuration cannot be read.
+`,
 	"set": `Usage: agent config set <key> <v>
 
 Change one setting (http.port, http.bind_address); exits 3 when it

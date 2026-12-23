@@ -15,7 +15,7 @@ func init() {
 			{Key: "timeout", Kind: probes.KindInt, Default: 10, TestOverridable: true, Group: "collection", Description: "Whole-request budget in seconds"},
 			{Key: "interval", Kind: probes.KindInt, Default: 60, Group: "collection", Description: "Seconds between cycles"},
 			{Key: "expected_status", Kind: probes.KindInt, Group: "request", Description: "Exact status that counts as up; empty means any 2xx or 3xx"},
-			{Key: "content_match", Kind: probes.KindString, Group: "request", Description: "Regular expression the body must match", Example: "\"status\":\"ok\""},
+			{Key: "content_match", Kind: probes.KindString, Group: "request", Description: "Regular expression the body must match", Example: "\"status\":\"ok\"", FreeText: true},
 			{Key: "insecure_skip_verify", Kind: probes.KindBool, Default: false, Group: "tls", Description: "Accept self-signed certificates"},
 		},
 	})

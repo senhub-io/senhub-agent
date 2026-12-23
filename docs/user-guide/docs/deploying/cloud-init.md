@@ -5,7 +5,8 @@ boots, which makes it the natural way to install the agent on machines
 created from a cloud image: Ubuntu, Debian, RHEL, Rocky Linux and
 AlmaLinux. It runs once per instance, so everything here is a first-boot
 setup. A later change belongs to another tool (see
-[Upgrade](#upgrade)).
+[Upgrade](#upgrade)). For tested Linux versions, see
+[Linux versions](../installation.md#linux-versions).
 
 The example installs the agent from the signed package repository, pins the
 repository key by its fingerprint, writes a probe and an output, checks the

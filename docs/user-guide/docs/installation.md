@@ -22,14 +22,16 @@ Install the open source edition from the package repositories on a supported pla
     sudo senhub-agent key show
     ```
 
-=== "RHEL"
+=== "RHEL 9"
 
-    RHEL, Rocky Linux and AlmaLinux:
+    RHEL 9, Rocky Linux 9 and AlmaLinux 9:
 
     ```bash
     sudo curl -fsSLo /etc/yum.repos.d/senhub.repo https://packages.senhub.io/rpm/stable/senhub.repo
     sudo dnf install senhub-agent-oss
     ```
+
+    On version 8, use the archive. See [Linux versions](#linux-versions).
 
     The package enables and starts the service on first install and generates the agent key. The HTTP endpoints listen on `127.0.0.1` only by default.
 
@@ -53,7 +55,7 @@ Install the open source edition from the package repositories on a supported pla
     & "C:\Program Files\SenHub Agent\senhub-agent.exe" key show
     ```
 
-If port 8080 is taken, the installation uses the first free port from 8081 to 8089 and prints it. Find it later with `sudo grep port: /etc/senhub-agent/strategies.d/00-http.yaml`, and use it in place of 8080 in the commands on this page. See [When port 8080 is taken](#when-port-8080-is-taken).
+On a first Linux or Windows installation, if port 8080 is taken and no port was chosen, the installation uses the first free port from 8081 to 8089 on `127.0.0.1`. Linux prints the port. On Windows, the last page of the wizard shows the port written in the configuration when it is not 8080. If it cannot be read, the page says where to find it. Find a Linux port later with `sudo grep port: /etc/senhub-agent/strategies.d/00-http.yaml`. On Windows, check `%ProgramData%\SenHub\strategies.d\00-http.yaml` or run `senhub-agent doctor`. Use the selected port in place of 8080 in the commands on this page. See [When port 8080 is taken](#when-port-8080-is-taken).
 
 To run the agent in a container, see [Running the agent in a container](container.md).
 
@@ -64,10 +66,29 @@ For channel details and the full edition (`senhub-agent`, with paid probes), see
 | Platform | Versions | Architecture |
 |----------|----------|--------------|
 | **Windows** | Server 2016+, Windows 10+ | x64 |
-| **Linux** | RHEL 7+, Ubuntu 18.04+, Debian 10+ | x64, ARM64 |
+| **Linux** | See [Linux versions](#linux-versions) | x64, ARM64 |
 | **Container** | any host running a container runtime | x64, ARM64 |
 
 A container is a supported deployment and has its own page: see [Running the agent in a container](container.md). The rest of this page installs the agent as a system service.
+
+### Linux versions
+
+Package means a package from `packages.senhub.io` or a downloaded `.deb` or `.rpm`. Archive means the ZIP archive.
+
+| Distribution | Package | Archive |
+|--------------|---------|---------|
+| Debian 10, 12 | Tested | Not tested |
+| Debian 11 | Tested | Tested |
+| Ubuntu 20.04 | Tested | Tested |
+| Ubuntu 22.04, 24.04 | Tested | Not tested |
+| Rocky Linux 9 (RHEL 9 and its derivatives) | Tested | Not tested |
+| Rocky Linux 8 (RHEL 8 and its derivatives) | Not supported | Tested |
+| SLES 15 SP3 and later | Tested on SP3 and SP6 | Tested on SP6 |
+| openSUSE Leap 15.5 and later | Tested on 15.5 and 15.6 | Not tested |
+
+On RHEL 8 and its derivatives, the package repository is not supported, because `rpm` there cannot import the signing key. Use the [archive](#linux-installation).
+
+Tested on x64. A version that is not in the table is not tested.
 
 **Resource requirements**: 1 CPU core, 512 MB RAM, 500 MB disk space.
 
@@ -208,7 +229,7 @@ Public MSI properties drive an unattended install from the `msiexec` command lin
 | `OTLP_ENDPOINT` | Optional collector `host:port` — writes an OTLP push strategy (`strategies.d\10-otlp.yaml`) |
 | `ZABBIX_SERVER` | Optional Zabbix server or proxy `host:port` — writes the Zabbix output (`strategies.d\20-zabbix.yaml`); the host then registers in Zabbix at its first contact |
 | `ZABBIX_HOST_METADATA` | Host metadata the Zabbix autoregistration action matches (default `senhub-agent`) |
-| `HTTP_PORT` | Port of the local HTTP endpoints, PRTG / Web UI / Nagios / Prometheus (default `8080`). A port already in use fails the install. |
+| `HTTP_PORT` | Port of the local HTTP endpoints, PRTG / Web UI / Nagios / Prometheus (default `8080`). For the MSI, an explicit value, including `8080`, is never replaced. A taken explicit port fails the install. Omit it to search for a free port. |
 | `DESKTOP_SHORTCUT` | `1` (default) creates a "SenHub Agent Console" desktop shortcut; `0` skips it |
 | `AUTO_UPDATE` | `1` (default) turns automatic updates on: the agent applies each new signed MSI itself. `0` leaves the version to your management tool (Intune, SCCM) |
 | `INSTALLFOLDER` | Override the install directory (default `%ProgramFiles%\SenHub Agent\`) |
@@ -475,11 +496,11 @@ The package creates the `senhub` service user, installs the binary at `/usr/bin/
 
 #### When port 8080 is taken
 
-On a first Linux installation, the agent uses `127.0.0.1:8080`. If `8080` is taken, it uses the first free port from `8081` to `8089` on the same address. The installation prints the port.
+On a first Linux or Windows installation, the agent uses `127.0.0.1:8080` when no port was chosen. If `8080` is taken, it uses the first free port from `8081` to `8089` on the same address. A program listening on `0.0.0.0` or `[::]` also holds the port. Linux prints the port. On Windows, the MSI writes it to `%ProgramData%\SenHub\strategies.d\00-http.yaml` with a comment and records it in the install log. The agent log shows it at each start, and `senhub-agent doctor` shows it too. The last page of the Windows wizard shows the port written in the configuration when it is not `8080`. If it cannot be read, the page says where to find it. The console shortcut opens the correct port.
 
 The port is saved with a comment in `strategies.d/00-http.yaml`.
 
-With `dnf -q` or `zypper -q`, the package manager hides the installer's messages, so the chosen port is not displayed. See it in the agent log (`journalctl -u senhub-agent`) or with `senhub-agent doctor`. If all ten ports are taken, the installation stops before installing anything and exits with a non-zero code. Free a port, or write `/etc/senhub-agent/strategies.d/00-http.yaml` with another port first.
+With `dnf -q` or `zypper -q`, the package manager hides the installer's messages, so the chosen port is not displayed. See it in the agent log (`journalctl -u senhub-agent`) or with `senhub-agent doctor`. If all ten ports are taken on Linux, the installation stops before installing anything. Free a port, or write `/etc/senhub-agent/strategies.d/00-http.yaml` with another port first. On Windows, the MSI fails with exit code `1603` and rolls back. The reason is in the install log.
 
 ```bash
 sudo grep port: /etc/senhub-agent/strategies.d/00-http.yaml
@@ -490,13 +511,13 @@ Use the second command to pick another port. Use `senhub-agent config choose-htt
 
 An upgrade, reinstallation, or edition switch never changes the port. A file you wrote is never changed. If its port is taken, the installation says so.
 
-If another process takes the port later, the agent cannot start. See [Port already in use](troubleshooting.md#port-already-in-use). On Windows, installation is unchanged, and a taken port still makes the MSI fail.
+If another process takes the port later, the agent cannot start. See [Port already in use](troubleshooting.md#port-already-in-use).
 
 #### Install from the package repositories
 
 Signed APT and YUM/DNF/Zypper repositories are served at `https://packages.senhub.io`. Two channels exist, `stable` (final releases) and `beta` (pre-releases, `X.Y.Z~beta.N`); pick one per machine. The commands below follow `stable`; replace `stable` by `beta` in them to follow pre-releases. The same page, <https://packages.senhub.io>, carries these commands for both channels. The package names are the ones of the table above: `senhub-agent-oss` (open source edition) and `senhub-agent` (full edition).
 
-The signing key is served at `https://packages.senhub.io/gpg.key`; its fingerprint is printed on the repository page. The repository metadata and every package are signed with it, and the clients check both.
+The signing key is served at `https://packages.senhub.io/gpg.key`; its fingerprint is printed on the repository page. The repository metadata is signed with it. Each `.rpm` is signed too. A `.deb` has no signature of its own. The signed index carries its hash, and apt checks it.
 
 Debian, Ubuntu:
 

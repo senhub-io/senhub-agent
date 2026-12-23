@@ -87,3 +87,15 @@ func IsFilePathParam(key string) bool { return ispec.IsFilePathParam(key) }
 
 // Ambient returns a pointer to v, for Probe.AmbientCredentials.
 func Ambient(v bool) *bool { return ispec.Ambient(v) }
+
+// NetworkPath returns the dotted path of the first managed value that names a network path.
+// Values identical at the same place in known are skipped. FreeText and secret parameters
+// that do not name a file are not checked. It returns "" when no value qualifies.
+func NetworkPath(params []ParamSpec, managed map[string]any, known ...map[string]any) string {
+	return ispec.NetworkPath(params, managed, known...)
+}
+
+// SealedNetworkPath reports whether an opened sealed value is a network path set on a parameter that names a file.
+func SealedNetworkPath(params []ParamSpec, path, value string) bool {
+	return ispec.SealedNetworkPath(params, path, value)
+}
