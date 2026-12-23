@@ -53,14 +53,33 @@ func newTestMsi(t *testing.T, agent []byte) string {
 		t.Fatalf("write agent: %v", err)
 	}
 
+	consolePath := filepath.Join(dir, "SenHubConsoleExe")
+	if err := os.WriteFile(consolePath, []byte("console"), 0o600); err != nil {
+		t.Fatalf("write console: %v", err)
+	}
+
+	// Match the published installers: with one file, expand.exe names the output differently.
+	ddfPath := filepath.Join(dir, "cab.ddf")
+	ddf := ".OPTION EXPLICIT\r\n" +
+		".Set CabinetNameTemplate=cab1.cab\r\n" +
+		".Set DiskDirectoryTemplate=\"" + dir + "\"\r\n" +
+		".Set CompressionType=LZX\r\n" +
+		".Set CompressionMemory=18\r\n" +
+		".Set Cabinet=on\r\n" +
+		".Set Compress=on\r\n" +
+		".Set MaxDiskSize=0\r\n" +
+		"\"" + agentPath + "\" " + msiAgentFile + "\r\n" +
+		"\"" + consolePath + "\" SenHubConsoleExe\r\n"
+	if err := os.WriteFile(ddfPath, []byte(ddf), 0o600); err != nil {
+		t.Fatalf("write cabinet directive file: %v", err)
+	}
+
 	cabPath := filepath.Join(dir, "cab1.cab")
 	cmd := exec.Command( // #nosec G204 -- fixed program from System32, files of the test
 		filepath.Join(system32Path(), "makecab.exe"),
-		"/D", "CompressionType=LZX",
-		"/D", "CompressionMemory=18",
-		agentPath,
-		cabPath,
+		"/F", ddfPath,
 	)
+	cmd.Dir = dir
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("makecab: %v\n%s", err, output)
 	}
