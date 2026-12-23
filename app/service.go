@@ -208,7 +208,11 @@ func handleServiceCommand(command string, args *cliArgs.ParsedArgs) {
 		// places StartLimitInterval/StartLimitBurst in [Service], where
 		// systemd does not honour them (#577), so the root unit gets a
 		// corrected template too.
-		svcConfig.Option["SystemdScript"] = linuxSystemdScript(serviceUser)
+		systemdScript := linuxSystemdScript(serviceUser)
+		if command == "install" {
+			systemdScript = unitForSystemd(systemdScript, hostSystemdVersion())
+		}
+		svcConfig.Option["SystemdScript"] = systemdScript
 
 		// Install the ONE binary at a root-owned system path and point
 		// ExecStart there (#794). The daemon must not be able to write
@@ -298,6 +302,7 @@ func handleServiceCommand(command string, args *cliArgs.ParsedArgs) {
 			}
 		}
 		if err == nil {
+			printSyscallFilterNotice()
 			printLicenseNotice()
 
 			// A fresh configuration is about to be written: say now if

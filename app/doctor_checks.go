@@ -135,6 +135,9 @@ func unitCheck(d doctorDeps, installed string, err error) doctorCheck {
 		exists = func(string) bool { return true }
 	}
 	refreshed := refreshedUnit(installed, exists)
+	if d.install.systemdVersion != nil {
+		refreshed = unitForSystemd(refreshed, d.install.systemdVersion())
+	}
 	if refreshed == installed {
 		return okCheck(sectionInstall, "install.unit", "the systemd unit matches the one this binary ships")
 	}

@@ -34,17 +34,21 @@ func restartServiceAfterRootUpdate(startIfStopped bool) (string, error) {
 
 func newRootServiceRestarter(startIfStopped bool, binary string) serviceRestarter {
 	r := newServiceRestarter(startIfStopped, func(string) (string, error) { return binary, nil })
-	r.resetFailed = func() error {
-		if out, err := exec.Command("systemctl", "reset-failed", serviceUnitName).CombinedOutput(); err != nil {
-			return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
-		}
-		return nil
-	}
+	r.resetFailed = clearFailedState
 	return r
 }
 
+// A failed version can use up systemd's start limit, so clear its counter
+// before restarting the restored version.
+func clearFailedState() error {
+	if out, err := exec.Command("systemctl", "reset-failed", serviceUnitName).CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 func newServiceRestarter(startIfStopped bool, exePath func(pid string) (string, error)) serviceRestarter {
-	return serviceRestarter{
+	r := serviceRestarter{
 		startIfStopped: startIfStopped,
 		installed: func() bool {
 			return resolveUnitPath("", func(p string) bool { _, err := os.Stat(p); return err == nil }) != ""
@@ -77,4 +81,8 @@ func newServiceRestarter(startIfStopped bool, exePath func(pid string) (string, 
 		settle:     10 * time.Second,
 		statusHint: "check 'systemctl status senhub-agent'",
 	}
+	if startIfStopped {
+		r.resetFailed = clearFailedState
+	}
+	return r
 }

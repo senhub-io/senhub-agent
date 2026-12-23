@@ -100,6 +100,26 @@ func refreshedUnitBody(installed string, binaryExists func(string) bool) string 
 // read clock synchronisation again.
 var retiredUnitDirectives = []string{"MemoryDenyWriteExecute", "ProtectClock"}
 
+func managedDirectiveKeys(rendered string) map[string]bool {
+	managed := serviceDirectiveKeys(rendered)
+	// Keys the refresh decides on its own, including by deliberately
+	// omitting them: a root unit carries no User=, and an ExecStart with
+	// no WorkingDirectory means the refresh dropped it on purpose.
+	// Preserving those would undo the rules above.
+	for _, decided := range []string{"ExecStart", "WorkingDirectory", "User", "Group"} {
+		managed[decided] = true
+	}
+	for _, retired := range retiredUnitDirectives {
+		managed[retired] = true
+	}
+	// Without this key the filter of the installed unit is carried over as
+	// an operator's directive instead of staying omitted on old systemd.
+	if omitsSyscallFilter(rendered) {
+		managed["SystemCallFilter"] = true
+	}
+	return managed
+}
+
 // withPreservedDirectives carries operator-added [Service] directives from
 // the installed unit over to the refreshed one.
 //
@@ -114,17 +134,7 @@ var retiredUnitDirectives = []string{"MemoryDenyWriteExecute", "ProtectClock"}
 // manage (hardening, ExecStart, User=) are the point of the refresh and must
 // win. Drop-ins are unaffected, they were never part of this file.
 func withPreservedDirectives(refreshed, installed string) string {
-	managed := serviceDirectiveKeys(refreshed)
-	// Keys the refresh decides on its own, including by deliberately
-	// omitting them: a root unit carries no User=, and an ExecStart with
-	// no WorkingDirectory means the refresh dropped it on purpose.
-	// Preserving those would undo the rules above.
-	for _, decided := range []string{"ExecStart", "WorkingDirectory", "User", "Group"} {
-		managed[decided] = true
-	}
-	for _, retired := range retiredUnitDirectives {
-		managed[retired] = true
-	}
+	managed := managedDirectiveKeys(refreshed)
 	var extra []string
 	for _, line := range serviceSectionLines(installed) {
 		key, ok := directiveKey(line)

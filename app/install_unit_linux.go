@@ -35,6 +35,14 @@ func installedUnitOps() unitOps {
 	}
 }
 
+func desiredInstallUnitOnHost(serviceUser string, serviceArgs []string) (string, error) {
+	desired, err := desiredInstallUnit(serviceUser, serviceArgs)
+	if err != nil {
+		return "", err
+	}
+	return unitForSystemd(desired, hostSystemdVersion()), nil
+}
+
 // installUnitCurrent reports whether the unit on disk is what install would
 // write for serviceUser and serviceArgs. A unit the package manager owns is
 // the package's to update and never counts as drift.
@@ -43,7 +51,7 @@ func installUnitCurrent(serviceUser string, serviceArgs []string) bool {
 	if ops.packageOwned {
 		return true
 	}
-	desired, err := desiredInstallUnit(serviceUser, serviceArgs)
+	desired, err := desiredInstallUnitOnHost(serviceUser, serviceArgs)
 	if err != nil {
 		return false
 	}
@@ -54,7 +62,7 @@ func installUnitCurrent(serviceUser string, serviceArgs []string) bool {
 // reconcileInstalledServiceOnHost applies the reconciliation to the real
 // service manager.
 func reconcileInstalledServiceOnHost(serviceUser string, serviceArgs []string) ([]string, error) {
-	desired, err := desiredInstallUnit(serviceUser, serviceArgs)
+	desired, err := desiredInstallUnitOnHost(serviceUser, serviceArgs)
 	if err != nil {
 		return nil, err
 	}
