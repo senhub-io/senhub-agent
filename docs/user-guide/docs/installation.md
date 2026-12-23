@@ -22,14 +22,16 @@ Install the open source edition from the package repositories on a supported pla
     sudo senhub-agent key show
     ```
 
-=== "RHEL"
+=== "RHEL 9"
 
-    RHEL, Rocky Linux and AlmaLinux:
+    RHEL 9, Rocky Linux 9 and AlmaLinux 9:
 
     ```bash
     sudo curl -fsSLo /etc/yum.repos.d/senhub.repo https://packages.senhub.io/rpm/stable/senhub.repo
     sudo dnf install senhub-agent-oss
     ```
+
+    On version 8, use the archive. See [Linux versions](#linux-versions).
 
     The package enables and starts the service on first install and generates the agent key. The HTTP endpoints listen on `127.0.0.1` only by default.
 
@@ -64,10 +66,29 @@ For channel details and the full edition (`senhub-agent`, with paid probes), see
 | Platform | Versions | Architecture |
 |----------|----------|--------------|
 | **Windows** | Server 2016+, Windows 10+ | x64 |
-| **Linux** | RHEL 7+, Ubuntu 18.04+, Debian 10+ | x64, ARM64 |
+| **Linux** | See [Linux versions](#linux-versions) | x64, ARM64 |
 | **Container** | any host running a container runtime | x64, ARM64 |
 
 A container is a supported deployment and has its own page: see [Running the agent in a container](container.md). The rest of this page installs the agent as a system service.
+
+### Linux versions
+
+Package means a package from `packages.senhub.io` or a downloaded `.deb` or `.rpm`. Archive means the ZIP archive.
+
+| Distribution | Package | Archive |
+|--------------|---------|---------|
+| Debian 10, 12 | Tested | Not tested |
+| Debian 11 | Tested | Tested |
+| Ubuntu 20.04 | Tested | Tested |
+| Ubuntu 22.04, 24.04 | Tested | Not tested |
+| Rocky Linux 9 (RHEL 9 and its derivatives) | Tested | Not tested |
+| Rocky Linux 8 (RHEL 8 and its derivatives) | Not supported | Tested |
+| SLES 15 SP3 and later | Tested on SP3 and SP6 | Tested on SP6 |
+| openSUSE Leap 15.5 and later | Tested on 15.5 and 15.6 | Not tested |
+
+On RHEL 8 and its derivatives, the package repository is not supported, because `rpm` there cannot import the signing key. Use the [archive](#linux-installation).
+
+Tested on x64. A version that is not in the table is not tested.
 
 **Resource requirements**: 1 CPU core, 512 MB RAM, 500 MB disk space.
 
@@ -496,7 +517,7 @@ If another process takes the port later, the agent cannot start. See [Port alrea
 
 Signed APT and YUM/DNF/Zypper repositories are served at `https://packages.senhub.io`. Two channels exist, `stable` (final releases) and `beta` (pre-releases, `X.Y.Z~beta.N`); pick one per machine. The commands below follow `stable`; replace `stable` by `beta` in them to follow pre-releases. The same page, <https://packages.senhub.io>, carries these commands for both channels. The package names are the ones of the table above: `senhub-agent-oss` (open source edition) and `senhub-agent` (full edition).
 
-The signing key is served at `https://packages.senhub.io/gpg.key`; its fingerprint is printed on the repository page. The repository metadata and every package are signed with it, and the clients check both.
+The signing key is served at `https://packages.senhub.io/gpg.key`; its fingerprint is printed on the repository page. The repository metadata is signed with it. Each `.rpm` is signed too. A `.deb` has no signature of its own. The signed index carries its hash, and apt checks it.
 
 Debian, Ubuntu:
 

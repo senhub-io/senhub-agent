@@ -31,7 +31,8 @@ msiexec /i senhub-agent-oss-<version>-amd64.msi /qn
 ```
 
 For RHEL, the container image and the full detail, see
-[Installation](installation.md#quick-install).
+[Installation](installation.md#quick-install). For tested versions, see
+[Linux versions](installation.md#linux-versions).
 
 ## Connect your tool
 
