@@ -374,10 +374,10 @@ run_ports_refused() {
     check "operator file: comment is preserved" "grep -Fq '# mine' $HTTP_FILE"
     check "operator file: port is preserved" "grep -q '^  port: 8080$' $HTTP_FILE"
     check "operator file: no fallback comment is added" "! grep -Fq 'was chosen instead' $HTTP_FILE"
-    check "operator file: only the admin_key and its comments are added" "! grep -vxFf $HTTP_FILE /tmp/operator-http.yaml && ! grep -vxFf /tmp/operator-http.yaml $HTTP_FILE | grep -vE '^ *(#|admin_key:|$)' && test \"\$(grep -c '^ *admin_key:' $HTTP_FILE)\" -eq 1"
     release 8080
     x "systemctl reset-failed senhub-agent; systemctl start senhub-agent"
     check_port "operator file" 8080
+    check "operator file: only the admin_key and its comments are added" "! grep -vxFf $HTTP_FILE /tmp/operator-http.yaml && ! grep -vxFf /tmp/operator-http.yaml $HTTP_FILE | grep -vE '^ *(#|admin_key:|$)' && test \"\$(grep -c '^ *admin_key:' $HTTP_FILE)\" -eq 1"
     cleanup
 
     printf '  HTTP output in another file needs no fallback\n'
