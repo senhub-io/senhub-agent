@@ -22,7 +22,7 @@ The `opamp:` block of `agent.yaml` configures the client.
 | `opamp.overlay.signing_keys` | empty | Pinned ed25519 public keys. Each entry has `id` and `public_key`. A key never arrives over OpAMP. |
 | `opamp.overlay.managed_probe_types` | empty | Probe types the server may create as managed probes. Empty means every type except `exec`. |
 | `opamp.license_from_server` | `false` | Receives the licence and the revocation list from the fleet server. While it is `true`, `license activate` and `license remove` refuse: the server is the only writer of the licence. See [Licence delivered by the server](#licence-delivered-by-the-server). |
-| `opamp.remote_actions` | every action except `detach` | Actions the agent accepts from the fleet server: `restart`, `diagnostics`, `probe_test`, `debug_window`, `detach`. A list replaces the default; `[]` accepts none. An action left out is not announced to the server, and a request for it is refused. `config check` reports an unknown name as an error; the running agent ignores it and logs a warning. |
+| `opamp.remote_actions` | every action except `detach` | Actions the agent accepts from the fleet server: `restart`, `diagnostics`, `probe_test`, `debug_window`, `detach`. A list replaces the default; `[]` accepts none. An action left out is not announced to the server. A request for `diagnostics`, `probe_test` or `debug_window` gets no answer, and nothing runs. A `restart` command that arrives anyway is refused with a reason, and for `detach` the revision is refused. `config check` reports an unknown name as an error; the running agent ignores it and logs a warning. |
 
 Minimal example:
 
@@ -419,7 +419,7 @@ A server can ask for a diagnostics report through the custom capability `io.senh
 - Requests closer than ten seconds apart are refused (`rate_limited`); a repeated `request_id` returns the report already built.
 - On Windows, `log_tail` reads the agent's log file only, not the event log.
 
-The agent announces the capability when `opamp.remote_actions` permits `diagnostics`, which it does by default. Without `diagnostics` in the list, the capability is not announced, and a request that arrives anyway is answered with an error report, code `not_permitted`, without any section.
+The agent announces the capability when `opamp.remote_actions` permits `diagnostics`, which it does by default. Without `diagnostics` in the list, the capability is not announced. A request that arrives anyway gets no answer, and nothing runs.
 
 ### Sample of what the agent sends (v2)
 
@@ -431,7 +431,7 @@ The agent also announces `io.senhub.diagnostics/v2`, adding `sample`: the last p
 - Each point contains `metric` (the agent's name), `otel_name` (its OpenTelemetry name when defined), `attributes`, `value`, `unit`, `ts`, and `outputs` (routing destinations). Routing is not delivery proof; `health` keeps each output's last delivery as `last_sent`.
 - Private tags are omitted; secret-like attribute names become `***`, and credentials in URL user info, query tokens, and `password=` pairs are masked. Values are cut at 1 KiB; report masking also applies.
 - Over 256 KiB, halve points per probe until the report fits, then remove probes. The section and report are marked `truncated`. Omission order places `sample` after `doctor` and before `status` and `health`.
-- `sample` requires `diagnostics` in `opamp.remote_actions`; without it, neither capability is announced and sample requests get `not_permitted`.
+- `sample` requires `diagnostics` in `opamp.remote_actions`; without it, neither capability is announced and sample requests get no answer, and nothing runs.
 
 ## Probe test
 
@@ -448,7 +448,7 @@ The definition is either a complete managed probe or a local probe with a few pa
 
 What a test may change is declared in each probe's catalogue entry. It is refused by default. A test that starts from a local probe may change only the parameters the probe declares test-overridable (filters, include and exclude lists, timeouts, metric selections), plus its secrets sent sealed. Anything else is refused with `param_not_overridable`. A test never runs with a secret it did not receive sealed. When the test starts from a local probe, every secret of that probe must be sent sealed in the request. This includes secrets from the local file and secrets supplied by the applied overlay. Otherwise, the request is refused with `retarget_local_secret`. A test that changes the target of a local probe also follows the adoption rule and is refused with `retarget_local_secret`.
 
-A complete definition is checked against the parameters the probe declares, at every depth, including blocks and lists. A key the probe does not declare is refused. A parameter that names a file, a directory, a socket or a program on the host is refused at any depth, whatever the spelling of the parameter. This includes a certificate, a CA bundle, a key, a kubeconfig and a socket path. A network path is refused wherever it appears in the definition. This includes a Windows UNC path (`\\server\share`) with either separator, and an `smb:` or `file:` address. These cases are refused with `param_not_overridable`. From a local probe, a change inside a block follows the same rule and may not change a destination. A probe whose catalogue entry says it can authenticate with credentials of the host (a service-account token, a local socket, integrated authentication, a password file or environment read by its client library) cannot be tested from a complete definition. The request is refused with `ambient_credentials`. Such a probe can still be tested from its local probe, changing only test-overridable parameters.
+A complete definition is checked against the parameters the probe declares, at every depth, including blocks and lists. A key the probe does not declare is refused with `bad_request`. A parameter that names a file, a directory, a socket or a program on the host is refused at any depth, whatever the spelling of the parameter. This includes a certificate, a CA bundle, a key, a kubeconfig and a socket path. A network path is refused wherever it appears in the definition. This includes a Windows UNC path (`\\server\share`) with either separator, and an `smb:` or `file:` address. The other cases are refused with `param_not_overridable`. From a local probe, a change inside a block follows the same rule and may not change a destination. A probe whose catalogue entry says it can authenticate with credentials of the host (a service-account token, a local socket, integrated authentication, a password file or environment read by its client library) cannot be tested from a complete definition. The request is refused with `ambient_credentials`. Such a probe can still be tested from its local probe, changing only test-overridable parameters.
 
 Only probe types whose catalogue entry is `testable` can be tested. These are probes that query a target: HTTP, TCP, ping, DNS, NTP, databases, brokers, web servers, and application and container APIs. A probe that runs a command, listens on a port, keeps a read position on disk, or measures a difference between two cycles is not testable.
 
@@ -464,13 +464,13 @@ A refused test returns one of exactly these 14 reasons, the closed list agreed w
 | `wrong_agent` | The request names another agent or another tenant. |
 | `replayed` | The request id was already used with another definition. |
 | `retarget_local_secret` | A secret of a local probe would be used without being sent sealed, or a local secret would follow a changed target. |
-| `param_not_overridable` | The definition contains a key the probe does not declare, a parameter that names a host file, directory, socket or program, or a network path. A local probe change inside a block follows the same rule and may not change a destination. |
+| `param_not_overridable` | The definition contains a declared parameter a test may not change, a parameter that names a host file, directory, socket or program, or a network path. A local probe change inside a block follows the same rule and may not change a destination. |
 | `ambient_credentials` | The probe can authenticate with host credentials and the test is a complete definition. |
-| `type_not_licensed` | The licence does not cover the type. |
+| `type_not_licensed` | Reserved. No testable type needs a licence today. |
 | `unknown_type` | The agent has no probe of that type. |
 | `not_testable` | The type cannot be tested here (not testable, not supported by this build or this operating system). |
 | `busy` | Another test is running. |
-| `not_permitted` | The local configuration does not allow it (`opamp.remote_actions`, the signed overlay, `opamp.overlay.managed_probe_types`, a local probe disabled or defined by environment variables). |
+| `not_permitted` | The type is outside `opamp.overlay.managed_probe_types`, or the local probe is disabled or defined by environment variables. |
 | `bad_request` | The request cannot be used (unreadable, wrong parameters, a sealed secret that does not open, a name already taken locally). |
 
 `timeout` and `failed` are statuses of a test that ran, not refusal reasons.
@@ -507,7 +507,7 @@ The answer to the open request:
 {"request_id": "01JF8K2", "schema": "senhub.debug-window.report/v1", "agent_version": "0.7.5", "generated_at": "2026-12-22T10:00:00Z", "status": "active", "until": "2026-12-22T10:15:00Z", "minutes": 15, "probe_types": ["mysql"]}
 ```
 
-When `action` is absent, it defaults to `open`. A refusal carries `error` with a code: `bad_request` for an unreadable request, a duration below one minute, or an invalid, unknown or excluded probe type; `not_permitted`; `unsupported`; or `failed`. The capability is announced when `opamp.remote_actions` permits `debug_window`, which it does by default. Otherwise it is not announced, and a request that arrives anyway is refused with `not_permitted`.
+When `action` is absent, it defaults to `open`. A refusal carries `error` with a code: `bad_request` for an unreadable request, a duration below one minute, or an invalid, unknown or excluded probe type; `not_permitted`; `unsupported`; or `failed`. The capability is announced when `opamp.remote_actions` permits `debug_window`, which it does by default. Otherwise it is not announced, and a request that arrives anyway gets no answer, and nothing runs.
 
 ## State and persistence
 
