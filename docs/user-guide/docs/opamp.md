@@ -286,6 +286,7 @@ It accepts `file:///local/path` and HTTP or HTTPS URLs.
 
 On receipt, a new or changed network path refuses the whole revision with `param_invalid:<path>`.
 The error gives the dotted path of the parameter, never its value. A value already held at the same place is not a change.
+A value sent under another name of the same parameter counts as a change, for example `tls.ca_cert` for `tls.ca_file` in the `mysql` probe.
 The element matches by kind, name, and type in the revision in force. This lets the server still hold, stop, or update the agent.
 
 A revision that turns `detach` on for an element is refused with the same code whether the element is new or was previously managed or adopted, if the element holds a network path, even when the value has not changed. The local file is not touched. If the element was already detached in the revision in force, its unchanged value is kept, the revision is accepted, and the element stays stopped.
