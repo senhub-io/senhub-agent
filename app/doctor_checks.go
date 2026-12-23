@@ -489,6 +489,10 @@ func httpPortCheck(d doctorDeps, cfg doctorConfig, st statusResult) doctorCheck 
 		bind = defaultHTTPBindAddress
 	}
 	if err := d.portFree(bind, port); err != nil {
+		// The agent may have started listening after the initial status check.
+		if daemonAnswered(d.status()) {
+			return okCheck(sectionConfiguration, "config.http_port", fmt.Sprintf("port %d is served by the running agent", port))
+		}
 		return failCheck(sectionConfiguration, "config.http_port", err.Error(),
 			"stop the process holding the port, or set another one in strategies.d/00-http.yaml")
 	}

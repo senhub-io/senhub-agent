@@ -4,6 +4,58 @@
 # Mirrors ensureServiceUser in app/service_user_linux.go.
 set -e
 
+# Return "unknown" rather than aborting if listener information is unavailable.
+every_http_port_taken() {
+    tcp_data=$(cat /proc/net/tcp 2>/dev/null) || return 1
+    tcp6_data=
+    if [ -r /proc/net/tcp6 ]; then
+        tcp6_data=$(cat /proc/net/tcp6 2>/dev/null) || tcp6_data=
+    fi
+
+    taken_ports=
+    while read -r _ local _ state _; do
+        if [ "$state" != "0A" ]; then
+            continue
+        fi
+        address=${local%%:*}
+        case $address in
+            0100007F|00000000|00000000000000000000000000000000|0000000000000000FFFF00000100007F|0000000000000000FFFF000000000000)
+                taken_ports="$taken_ports ${local##*:}"
+                ;;
+        esac
+    done <<EOF
+$tcp_data
+$tcp6_data
+EOF
+
+    for port in 8080 8081 8082 8083 8084 8085 8086 8087 8088 8089; do
+        port_hex=$(printf '%04X' "$port")
+        case " $taken_ports " in
+            *" $port_hex "*) ;;
+            *) return 1 ;;
+        esac
+    done
+    return 0
+}
+
+# Abort a first installation only when the agent would have no HTTP port.
+if { [ "${1:-}" = "install" ] && [ -z "${2:-}" ]; } || [ "${1:-}" = "1" ]; then
+    if [ -d /run/systemd/system ] &&
+        [ ! -e /etc/senhub-agent/agent.yaml ] &&
+        [ ! -e /etc/senhub-agent/agent-config.yaml ] &&
+        [ ! -e /etc/senhub-agent/strategies.d/00-http.yaml ] &&
+        [ ! -e /etc/systemd/system/senhub-agent.service ] &&
+        [ ! -e /usr/bin/senhub-agent ] &&
+        ! grep -Eqs '^http:' /etc/senhub-agent/strategies.d/*.yaml /etc/senhub-agent/strategies.d/*.yml 2>/dev/null; then
+        if every_http_port_taken; then
+            printf '%s\n' \
+                'senhub-agent: not installed. Ports 8080 to 8089 are all taken on 127.0.0.1, and the agent needs one of them for its HTTP output.' \
+                'Free one of them and install again, or write your own /etc/senhub-agent/strategies.d/00-http.yaml with another port first.' >&2
+            exit 1
+        fi
+    fi
+fi
+
 # A host set up with `senhub-agent install` runs the old binary from a unit
 # in /etc/systemd/system. Stop it before the package unpacks; postinstall
 # removes that layout and starts the packaged service.
