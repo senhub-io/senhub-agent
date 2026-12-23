@@ -57,6 +57,14 @@ type OverlayTarget interface {
 	SetEntities(EntitySwitches)
 }
 
+// OverlayRefusals is implemented by an OverlayTarget that can say why it
+// refused an element. ElementRefusal's kind is "probe" or "output"; the reason
+// is "param_invalid:<path>", never the value, and "" when the element was not
+// refused for a value.
+type OverlayRefusals interface {
+	ElementRefusal(kind, name string) string
+}
+
 // ManagedProbe is a whole probe defined by the overlay, not by a local file.
 type ManagedProbe struct {
 	Name     string

@@ -351,6 +351,8 @@ alias OverlayProbe = senhub-agent.go/internal/agent/services/extension.OverlayPr
   field SecretParams []string
   field TargetParams []string
   field Type string
+alias OverlayRefusals = senhub-agent.go/internal/agent/services/extension.OverlayRefusals
+  imethod ElementRefusal(kind string, name string) string
 alias OverlayTarget = senhub-agent.go/internal/agent/services/extension.OverlayTarget
   imethod AddOutput(o senhub-agent.go/internal/agent/services/extension.ManagedOutput) bool
   imethod AddProbe(p senhub-agent.go/internal/agent/services/extension.ManagedProbe) bool

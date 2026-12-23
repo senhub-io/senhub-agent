@@ -41,6 +41,9 @@ type (
 	OverlayTarget  = iextension.OverlayTarget
 	OverlayProbe   = iextension.OverlayProbe
 	EntitySwitches = iextension.EntitySwitches
+	// OverlayRefusals is implemented by an OverlayTarget that can say why
+	// it refused an element.
+	OverlayRefusals = iextension.OverlayRefusals
 	// OverlayOutput is one local output; DetachedFile one file set aside
 	// as <file>.detached.
 	OverlayOutput = iextension.OverlayOutput

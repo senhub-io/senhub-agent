@@ -29,6 +29,8 @@ type overlayTarget struct {
 	cfg        *LocalConfigurationData
 	configPath string
 	undo       []func()
+	// refusals records why each element was refused for a value, by kind and name.
+	refusals map[string]string
 }
 
 // applyOverlays runs the registered overlays on cfg, one extension at a
@@ -297,6 +299,10 @@ func (t *overlayTarget) AddProbe(p extension.ManagedProbe) bool {
 		log.Warn().Str("probe", p.Name).Err(err).Msg("Managed probe not added")
 		return false
 	}
+	probeSpec, _ := spec.For(p.Type)
+	if t.refusesNetworkPath("probe", p.Name, probeSpec.Params, params, nil) {
+		return false
+	}
 	if p.Interval != 0 {
 		params["interval"] = p.Interval
 	}
@@ -328,6 +334,16 @@ func (t *overlayTarget) AdoptProbe(p extension.ManagedProbe) bool {
 	if err != nil {
 		log.Warn().Str("probe", p.Name).Err(err).Msg("Adoption not applied")
 		return false
+	}
+	probeSpec, _ := spec.For(p.Type)
+	if t.refusesNetworkPath("probe", p.Name, probeSpec.Params, resolved, map[string]any(local.Params)) {
+		if p.Enabled {
+			return false
+		}
+		// A refused pause still holds: disable the local element with its own
+		// parameters, ignoring managed values and any interval.
+		resolved = nil
+		p.Interval = 0
 	}
 	prev := t.cfg.Probes[i]
 	t.undo = append(t.undo, func() { t.cfg.Probes[i] = prev })

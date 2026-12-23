@@ -86,6 +86,9 @@ func (t *overlayTarget) AddOutput(o extension.ManagedOutput) bool {
 		log.Warn().Str("output", o.Name).Err(err).Msg("Managed output not added")
 		return false
 	}
+	if t.refusesNetworkPath("output", o.Name, out.Params, params, nil) {
+		return false
+	}
 
 	sc := StorageConfig{Name: o.Type, Params: StorageConfigParams(params)}
 	if o.Name != o.Type {
@@ -132,6 +135,14 @@ func (t *overlayTarget) AdoptOutput(o extension.ManagedOutput) bool {
 	if err != nil {
 		log.Warn().Str("output", o.Name).Err(err).Msg("Adoption not applied")
 		return false
+	}
+	if t.refusesNetworkPath("output", o.Name, out.Params, resolved, map[string]any(local.Params)) {
+		if o.Enabled {
+			return false
+		}
+		// A refused pause still holds: disable the local element with its own
+		// parameters, ignoring managed values and any interval.
+		resolved = nil
 	}
 
 	merged, _ := mergeOutputParams(out.Params, map[string]any(local.Params), resolved)
