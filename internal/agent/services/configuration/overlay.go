@@ -347,10 +347,7 @@ func (t *overlayTarget) AdoptProbe(p extension.ManagedProbe) bool {
 	}
 	prev := t.cfg.Probes[i]
 	t.undo = append(t.undo, func() { t.cfg.Probes[i] = prev })
-	params := maps.Clone(prev.Params)
-	if params == nil {
-		params = ProbeConfigParams{}
-	}
+	params := spec.WithoutOtherNames(probeSpec.Params, map[string]any(prev.Params), resolved)
 	for k, v := range resolved {
 		params[k] = v
 	}

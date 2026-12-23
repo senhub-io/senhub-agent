@@ -30,7 +30,7 @@ func copiedOutputMap(values map[string]any) map[string]any {
 
 // mergeOutputMap retains omitted local settings while applying managed precedence.
 func mergeOutputMap(p spec.ParamSpec, local, managed map[string]any, prefix string, invalid *string) map[string]any {
-	result := copiedOutputMap(local)
+	result := spec.WithoutOtherNames(p.Fields, copiedOutputMap(local), managed)
 	for _, key := range adoptionSortedKeys(managed) {
 		field, _ := spec.ParamNamed(p.Fields, key)
 		localValue, exists := result[key]
