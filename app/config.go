@@ -635,8 +635,13 @@ func checkConfig(configPath string) checkOutcome {
 
 	// Storage
 	if len(config.Storage) == 0 {
-		fmt.Println("  [ERROR] at least one storage strategy is required (the agent refuses to load a configuration without one)")
-		errorCount++
+		if name := configuration.KeptReachableBy(config); name != "" {
+			fmt.Printf("  [WARN] no output is configured: the agent starts, collects nothing and waits for one, from \"%s\" or a local file\n", name)
+			warnings++
+		} else {
+			fmt.Println("  [ERROR] at least one storage strategy is required (the agent refuses to load a configuration without one)")
+			errorCount++
+		}
 	} else {
 		if err := configuration.HostNameConflict(config.Agent.GlobalTags, config.Storage); err != nil {
 			fmt.Printf("  [ERROR] %v\n", err)
