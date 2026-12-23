@@ -7,7 +7,7 @@ import (
 )
 
 func TestGetMsiUrl(t *testing.T) {
-	a := &autoUpdate{}
+	a := &autoUpdate{archiveBase: archiveFull}
 	got, err := a.GetMsiUrl("https://reg.example.io/", "0.4.2")
 	if err != nil {
 		t.Fatalf("GetMsiUrl: %v", err)

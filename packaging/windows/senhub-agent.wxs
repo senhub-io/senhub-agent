@@ -528,6 +528,7 @@
 
       <!-- The agent binary + the Windows service registration. -->
       <Component Id="AgentExe" Directory="INSTALLFOLDER" Guid="*">
+        <!-- Installed agents read this file by its Id in the next MSI before they update: keep the Id and the embedded cabinet. -->
         <File Id="SenHubAgentExe"
               Name="senhub-agent.exe"
               Source="$(BinDir)\senhub-agent.exe"

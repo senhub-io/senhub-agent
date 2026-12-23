@@ -87,6 +87,7 @@ func UpdateAgent(args *cliArgs.ParsedArgs, opts ...UpdateOption) {
 		// path allowed to install the binary on Linux (#794).
 		OperatorDriven: true,
 		IncludeBeta:    includeBeta,
+		Edition:        buildEdition(),
 	})
 
 	if args.WantedVersion != "list" {

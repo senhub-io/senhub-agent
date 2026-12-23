@@ -624,6 +624,7 @@ func TestAutoUpdate_GetBinaryUrl(t *testing.T) {
 				configSource: remoteConfig,
 				logger:       createTestModuleLogger(),
 				httpClient:   httpClient,
+				archiveBase:  archiveFull,
 			}
 
 			// Instead of trying to modify runtime.GOOS/GOARCH which is not possible in Go,
@@ -680,6 +681,7 @@ func TestAutoUpdate_GetBinaryName(t *testing.T) {
 				configSource: remoteConfig,
 				logger:       createTestModuleLogger(),
 				httpClient:   httpClient,
+				archiveBase:  archiveFull,
 			}
 			result := au.getBinaryNameForOptions(
 				tc.os,
@@ -744,6 +746,7 @@ func TestAutoUpdate_ResolvedVersionNamesTheConcreteRelease(t *testing.T) {
 		configSource:   newMockConfiguration("http://localhost:8000", `{ "agent": {} }`),
 		logger:         createTestModuleLogger(),
 		httpClient:     httpretry.NewDefaultClient(),
+		archiveBase:    archiveFull,
 		operatorDriven: true,
 		dryRun:         true,
 	}

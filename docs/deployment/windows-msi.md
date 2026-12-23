@@ -227,7 +227,9 @@ An MSI-managed install does **not** self-replace its binary (that would drift
 from Windows Installer tracking — a repair could revert it, and ARP would show
 the wrong version). Auto-update stays automatic but **applies a new signed MSI**
 instead: when an update is available the agent downloads
-`senhub-agent-<version>-amd64.msi`, verifies its signature, and runs
+`senhub-agent-<version>-amd64.msi` (`senhub-agent-oss-<version>-amd64.msi`
+for the open source edition), verifies its signature and that it holds the
+same edition, and runs
 `msiexec /i /qn` (a clean MajorUpgrade that preserves `%ProgramData%\SenHub`).
 
 This is enabled automatically — the agent detects the MSI registry marker and
