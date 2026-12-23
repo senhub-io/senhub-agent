@@ -341,9 +341,13 @@ func restorePrevious(options updateOptions, self string, restoreBinary func() er
 			return false
 		}
 	}
-	if _, err := options.restart(true); err != nil {
+	line, err := options.restart(true)
+	if err != nil {
 		log.Error().Err(err).Msg("The previous version did not start either")
 		return false
+	}
+	if line != "" {
+		log.Info().Msg(line)
 	}
 	return true
 }

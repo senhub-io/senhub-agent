@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"bytes"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/rs/zerolog"
@@ -114,6 +116,23 @@ func TestRestorePreviousRestartError(t *testing.T) {
 	restoreBinary := func() error { return nil }
 	if restorePrevious(options, "/opt/senhub-agent", restoreBinary, &log) {
 		t.Fatal("restorePrevious returned true")
+	}
+}
+
+func TestRestorePreviousLogsTheRestartLine(t *testing.T) {
+	var buf bytes.Buffer
+	log := zerolog.New(&buf)
+	options := updateOptions{
+		restart: func(startIfStopped bool) (string, error) {
+			return "Service restarted (clearing the failed state of the service: denied).", nil
+		},
+	}
+	restoreBinary := func() error { return nil }
+	if !restorePrevious(options, "/opt/senhub-agent", restoreBinary, &log) {
+		t.Fatal("restorePrevious returned false")
+	}
+	if !strings.Contains(buf.String(), "clearing the failed state") {
+		t.Fatalf("restart line not logged: %q", buf.String())
 	}
 }
 
