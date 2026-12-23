@@ -34,6 +34,7 @@
 ## Updates
 
 - **An update keeps the edition that is installed.** The automatic update, rollback and `update` command use the file of the edition that is running. Before installation, the agent checks the downloaded file and refuses another edition, leaving the installed agent unchanged. To change editions, install the file of the other edition by hand.
+- **Open source agents in version 0.7.4 or earlier receive the full edition's file at their next update.** This affects MSI and ZIP installations, but not .deb or .rpm packages. Windows can update by itself when automatic updates are on. Linux ZIP agents update only when someone runs `senhub-agent update`. The correction applies only after 0.7.5 is installed. The change and the return keep configuration, the agent key, the HTTP port and the licence. See [Open source agents in version 0.7.4 or earlier](../installation.md#open-source-agents-in-version-074-or-earlier) to avoid the change or go back.
 - **From this version on, the MSI of the version an automatic update installed can be run again by hand.** The update gives Windows Installer the file under its published name. After an update carried out by an older version, running the same MSI by hand still ends with error 1603, and the service keeps running.
 
 ## Azure Monitor
