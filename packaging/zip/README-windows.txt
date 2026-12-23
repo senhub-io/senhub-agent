@@ -29,9 +29,11 @@ Or compare with the SHA256SUMS file of the release:
 New install from this archive
 -----------------------------
 
-    mkdir C:\SenHub
-    Expand-Archive .\senhub-agent-windows-amd64.zip -DestinationPath C:\SenHub\
-    cd C:\SenHub
+    New-Item -ItemType Directory -Force `
+    "C:\Program Files\SenHub Agent" | Out-Null
+    Expand-Archive .\senhub-agent-windows-amd64.zip `
+    -DestinationPath "C:\Program Files\SenHub Agent"
+    cd "C:\Program Files\SenHub Agent"
     .\senhub-agent.exe install
     .\senhub-agent.exe start
     .\senhub-agent.exe status
