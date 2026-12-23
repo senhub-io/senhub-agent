@@ -704,6 +704,78 @@ sudo /usr/local/bin/senhub-agent update <version>
 
 On an MSI-managed Windows install, auto-update applies a new signed MSI rather than swapping the binary in place — see the note under [MSI installer](#msi-installer-recommended).
 
+#### Open source agents in version 0.7.4 or earlier
+
+The updater in version 0.7.4 or earlier downloads the full edition's file. An open source agent becomes the full edition at its next update. From version 0.7.5, an update keeps the edition. The old updater makes the decision. Therefore, an update from 0.7.4 or earlier to 0.7.5 or later still changes the edition.
+
+On Windows with MSI or ZIP, the change happens by itself at the next stable version when `auto_update.enabled` is `true` in `agent.yaml`. It also happens when a user runs `senhub-agent update`. The MSI turns automatic updates on by default from version 0.7.2.
+
+On Linux installed from the ZIP archive, the service never updates by itself. It only reports a new version. The change happens only when a user runs `senhub-agent update`. The package manager updates .deb and .rpm packages, so this problem does not affect them.
+
+To tell which edition runs, run `senhub-agent version` and compare its two commits. In the open source edition, `commit` starts with the value of `Core commit`. In the full edition, the two are different.
+
+**To avoid it**
+
+1. Do not run `senhub-agent update` on the affected agent.
+2. Set `auto_update.enabled` to `false` in `C:\ProgramData\SenHub\agent.yaml` on Windows or `/etc/senhub-agent/agent.yaml` on Linux:
+
+    ```yaml
+    auto_update:
+      enabled: false
+    ```
+
+3. Restart the service. On Windows, run `Restart-Service senhub-agent`. On Linux, run `sudo systemctl restart senhub-agent`.
+4. Install the open source file of version 0.7.5 or later by hand. Use the matching tab below. Use the MSI way only for an agent installed by MSI. Use the ZIP way only for an agent installed from ZIP. Do not mix them.
+5. If you want automatic updates on Windows, set `auto_update.enabled` back to `true` in `agent.yaml` and restart the service.
+
+**To go back to the open source edition**
+
+Install the open source file of the same version as the running agent or of a newer one. Use version 0.7.5 or later. Follow the same steps and use the matching tab below. Never uninstall first: uninstalling deletes the configuration folder.
+
+Replace `<version>` with `0.7.5` or later. Check the signature as in [Verifying a download](#verifying-a-download).
+
+=== "Windows, MSI"
+
+    Run these commands in elevated PowerShell:
+
+    ```powershell
+    $version = "<version>"
+    $msi = "senhub-agent-oss-$version-amd64.msi"
+    Invoke-WebRequest "https://github.com/senhub-io/senhub-agent/releases/download/$version/$msi" -OutFile $msi
+    Start-Process msiexec -Wait -ArgumentList "/i", $msi, "/qn", "/l*", "$env:TEMP\senhub-agent-install.log"
+    & "$env:ProgramFiles\SenHub Agent\senhub-agent.exe" version
+    ```
+
+=== "Windows, ZIP"
+
+    Run these commands in elevated PowerShell, in the folder that holds `senhub-agent.exe`:
+
+    ```powershell
+    $version = "<version>"
+    Invoke-WebRequest "https://github.com/senhub-io/senhub-agent/releases/download/$version/senhub-agent-oss-windows-amd64.zip" -OutFile senhub-agent-oss.zip
+    Expand-Archive senhub-agent-oss.zip -DestinationPath oss
+    .\senhub-agent.exe stop
+    Copy-Item oss\senhub-agent.exe, oss\senhub-console.exe . -Force
+    .\senhub-agent.exe start
+    .\senhub-agent.exe version
+    ```
+
+=== "Linux, ZIP archive"
+
+    On arm64, replace `amd64` with `arm64`.
+
+    ```bash
+    version="<version>"
+    curl -fLO "https://github.com/senhub-io/senhub-agent/releases/download/$version/senhub-agent-oss-linux-amd64.zip"
+    unzip senhub-agent-oss-linux-amd64.zip -d senhub-agent-oss
+    sudo /usr/local/bin/senhub-agent stop
+    sudo install -m 0755 -o root -g root senhub-agent-oss/senhub-agent /usr/local/bin/senhub-agent
+    sudo /usr/local/bin/senhub-agent start
+    sudo /usr/local/bin/senhub-agent version
+    ```
+
+The full edition runs with the same configuration. Without a licence, its paid probes stay locked. The change and the return keep configuration, the agent key, the HTTP port and the licence. Neither installation touches the configuration folder.
+
 #### Upgrading from the ZIP
 
 Each ZIP carries a `README.txt` with these commands. A machine installed by the MSI or by a `.deb`/`.rpm` package is upgraded the same way it was installed (a newer MSI over the older one, or the package manager), never from the ZIP. A machine installed from the ZIP without access to the release server is upgraded by replacing the binary while the service is stopped; the configuration is kept.
