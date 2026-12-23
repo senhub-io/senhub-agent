@@ -34,6 +34,7 @@ func msiExec(t *testing.T, db uintptr, query string, record uintptr) {
 	if code != 0 {
 		t.Fatalf("MsiDatabaseOpenViewW(%q) failed with code %d", query, code)
 	}
+	defer procMsiCloseHandle.Call(view)
 	defer procMsiViewClose.Call(view)
 
 	code, _, _ = procMsiViewExecute.Call(view, record)
