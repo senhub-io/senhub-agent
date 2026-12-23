@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -232,7 +233,7 @@ func TestRunConfigChooseHTTPPort(t *testing.T) {
 		}
 		want := "Port 8080 was not available on 127.0.0.1: the agent uses port 8081 instead.\n" +
 			"It is set in " + config.httpPath + "; change it there or with 'senhub-agent config set http.port PORT'.\n" +
-			"Restart the service to apply it: sudo systemctl restart senhub-agent\n"
+			"Restart the service to apply it: " + restartServiceCommand(runtime.GOOS) + "\n"
 		if out != want {
 			t.Fatalf("output = %q, want %q", out, want)
 		}
