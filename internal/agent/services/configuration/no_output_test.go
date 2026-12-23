@@ -287,8 +287,8 @@ func TestOverlayLearnsWhetherTheLoadWasAccepted(t *testing.T) {
 	if err := lc.Reload(); err == nil {
 		t.Fatal("Reload with an invalid probe succeeded, want error")
 	}
-	if len(loads) == 0 || loads[len(loads)-1] {
-		t.Fatalf("loads after invalid probe = %v, want last value false", loads)
+	if len(loads) != 3 || loads[2] {
+		t.Fatalf("loads after invalid probe = %v, want [true false false]", loads)
 	}
 }
 
