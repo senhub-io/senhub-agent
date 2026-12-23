@@ -419,7 +419,7 @@ On Windows, run `Start-Service senhub-agent` in PowerShell as administrator.
 
 Renaming the file to `00-http.yaml.disabled` works only if another output is configured. The agent does not start without at least one.
 
-On a first Linux installation, the installer tries ports `8080` to `8089` and prints the port it uses, or stops before installing anything if all ten are taken. See [When port 8080 is taken](installation.md#when-port-8080-is-taken).
+On a first Linux or Windows installation with no chosen port, the installer tries `127.0.0.1:8080` and then ports `8081` to `8089`. Linux prints the port it uses. On Windows, the MSI writes it to the configuration and install logs. The agent log and `senhub-agent doctor` also show it. If all ten are taken, Linux stops before installing anything. The MSI fails with exit code `1603` and rolls back. See [When port 8080 is taken](installation.md#when-port-8080-is-taken).
 
 ### Configuration Changes Not Applied
 

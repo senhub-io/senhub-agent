@@ -573,6 +573,14 @@ func Main() {
 			}
 			return
 		}
+		if len(os.Args) > 2 && os.Args[2] == "record-http-port" {
+			// agent config record-http-port [--config-path <path>]
+			// Run by the Windows installer so the last page can show the configured port.
+			if code := runConfigRecordHTTPPort(os.Args[3:], os.Stdout, recordHTTPPort); code != cliexit.OK {
+				os.Exit(code)
+			}
+			return
+		}
 		if len(os.Args) > 2 && os.Args[2] == "set" {
 			// agent config set <key> <value> [--config-path <path>]
 			// Change one setting in the multi-file layout without
