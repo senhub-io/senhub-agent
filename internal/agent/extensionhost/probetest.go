@@ -87,12 +87,11 @@ func (h *host) TestProbe(ctx context.Context, t extension.ProbeTest) extension.P
 		}
 	}
 
-	params := make(map[string]interface{}, len(t.Params)+1)
+	var inherited map[string]any
 	if local != nil {
-		for key, value := range local.Params {
-			params[key] = value
-		}
+		inherited = local.Params
 	}
+	params := spec.WithoutOtherNames(sp.Params, inherited, t.Params)
 	for key, value := range t.Params {
 		params[key] = value
 	}

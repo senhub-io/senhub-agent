@@ -605,6 +605,7 @@ func ParamNamed(params []senhub-agent.go/probesdk/spec.ParamSpec, key string) (s
 alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field AdoptOverridable bool `json:"adopt_overridable,omitempty"`
   field Advanced bool `json:"advanced,omitempty"`
+  field AliasTurnsOn map[string]string `json:"-"`
   field AlsoAccepts []string `json:"also_accepts,omitempty"`
   field CommaList bool `json:"comma_list,omitempty"`
   field Default interface{} `json:"default,omitempty"`
@@ -748,6 +749,7 @@ type senhub-agent.go/internal/agent/probes/spec.ParamKind string
 type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
   field AdoptOverridable bool `json:"adopt_overridable,omitempty"`
   field Advanced bool `json:"advanced,omitempty"`
+  field AliasTurnsOn map[string]string `json:"-"`
   field AlsoAccepts []string `json:"also_accepts,omitempty"`
   field CommaList bool `json:"comma_list,omitempty"`
   field Default interface{} `json:"default,omitempty"`

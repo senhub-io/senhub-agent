@@ -207,6 +207,9 @@ type LocalConfiguration struct {
 	started       atomic.Bool
 	withoutOutput atomic.Bool
 
+	// refusals suppresses refusal warnings repeated by unchanged reloads.
+	refusals refusalLog
+
 	// lastCacheRetention is the retention GetCacheConfig last announced, so a
 	// value that has not changed is not re-announced on every call.
 	lastCacheRetention atomic.Int32

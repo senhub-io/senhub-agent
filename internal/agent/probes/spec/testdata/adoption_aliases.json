@@ -1,0 +1,469 @@
+{
+  "description": "Each case is the adoption of one element of the local file, enabled, by a revision that sets some of its params. local is the element in the file, params what the revision sets, expect the merged definition: a managed value replaces the parameter under every name it goes by. The file does not change. All values are invented.",
+  "cases": [
+    {
+      "name": "mysql_file_name_managed_alias",
+      "kind": "probe",
+      "type": "mysql",
+      "reason": "The file uses the main name and the revision the other one.",
+      "local": {
+        "host": "db.example.test",
+        "per_database": false,
+        "username": "monitor"
+      },
+      "params": {
+        "expose_per_database": true
+      },
+      "expect": {
+        "expose_per_database": true,
+        "host": "db.example.test",
+        "username": "monitor"
+      }
+    },
+    {
+      "name": "mysql_file_alias_managed_name",
+      "kind": "probe",
+      "type": "mysql",
+      "reason": "The file uses the other name and the revision the main one.",
+      "local": {
+        "expose_per_database": false,
+        "host": "db.example.test",
+        "username": "monitor"
+      },
+      "params": {
+        "per_database": true
+      },
+      "expect": {
+        "host": "db.example.test",
+        "per_database": true,
+        "username": "monitor"
+      }
+    },
+    {
+      "name": "mysql_file_alias_managed_name_off",
+      "kind": "probe",
+      "type": "mysql",
+      "reason": "A managed false must win over the value of the file.",
+      "local": {
+        "expose_per_database": true,
+        "host": "db.example.test",
+        "username": "monitor"
+      },
+      "params": {
+        "per_database": false
+      },
+      "expect": {
+        "host": "db.example.test",
+        "per_database": false,
+        "username": "monitor"
+      }
+    },
+    {
+      "name": "mysql_file_name_managed_alias_top_tables",
+      "kind": "probe",
+      "type": "mysql",
+      "reason": "expose_top_tables stands for per_table and top_n_tables: a managed one removes both from the merged definition.",
+      "local": {
+        "host": "db.example.test",
+        "per_table": true,
+        "top_n_tables": 5,
+        "username": "monitor"
+      },
+      "params": {
+        "expose_top_tables": 9
+      },
+      "expect": {
+        "host": "db.example.test",
+        "username": "monitor",
+        "expose_top_tables": 9
+      }
+    },
+    {
+      "name": "mysql_file_alias_managed_name_top_tables",
+      "kind": "probe",
+      "type": "mysql",
+      "reason": "expose_top_tables also turned per_table on: what a removed name set elsewhere is kept, unless the revision also sets that param.",
+      "local": {
+        "expose_top_tables": 9,
+        "host": "db.example.test",
+        "username": "monitor"
+      },
+      "params": {
+        "top_n_tables": 5
+      },
+      "expect": {
+        "host": "db.example.test",
+        "username": "monitor",
+        "per_table": true,
+        "top_n_tables": 5
+      }
+    },
+    {
+      "name": "mysql_file_alias_managed_name_and_per_table",
+      "kind": "probe",
+      "type": "mysql",
+      "reason": "The revision also sets per_table: its value wins over what the removed name had set.",
+      "local": {
+        "host": "db.example.test",
+        "username": "monitor",
+        "expose_top_tables": 9
+      },
+      "params": {
+        "top_n_tables": 5,
+        "per_table": false
+      },
+      "expect": {
+        "host": "db.example.test",
+        "username": "monitor",
+        "top_n_tables": 5,
+        "per_table": false
+      }
+    },
+    {
+      "name": "mysql_file_per_table_off_managed_alias",
+      "kind": "probe",
+      "type": "mysql",
+      "reason": "A managed expose_top_tables removes the per_table of the file too.",
+      "local": {
+        "host": "db.example.test",
+        "username": "monitor",
+        "per_table": false,
+        "top_n_tables": 5
+      },
+      "params": {
+        "expose_top_tables": 9
+      },
+      "expect": {
+        "host": "db.example.test",
+        "username": "monitor",
+        "expose_top_tables": 9
+      }
+    },
+    {
+      "name": "mysql_managed_alias_and_per_table",
+      "kind": "probe",
+      "type": "mysql",
+      "reason": "A managed per_table is kept beside a managed expose_top_tables.",
+      "local": {
+        "host": "db.example.test",
+        "username": "monitor",
+        "per_table": true,
+        "top_n_tables": 5
+      },
+      "params": {
+        "expose_top_tables": 9,
+        "per_table": false
+      },
+      "expect": {
+        "host": "db.example.test",
+        "username": "monitor",
+        "expose_top_tables": 9,
+        "per_table": false
+      }
+    },
+    {
+      "name": "postgresql_file_list_managed_single",
+      "kind": "probe",
+      "type": "postgresql",
+      "reason": "PostgreSQL adds both names up.",
+      "local": {
+        "databases": [
+          "app",
+          "audit"
+        ],
+        "host": "db.example.test",
+        "password": "invented",
+        "username": "monitor"
+      },
+      "params": {
+        "database": "billing"
+      },
+      "expect": {
+        "database": "billing",
+        "host": "db.example.test",
+        "password": "invented",
+        "username": "monitor"
+      }
+    },
+    {
+      "name": "postgresql_file_single_managed_list",
+      "kind": "probe",
+      "type": "postgresql",
+      "reason": "PostgreSQL adds both names up.",
+      "local": {
+        "database": "app",
+        "host": "db.example.test",
+        "password": "invented",
+        "username": "monitor"
+      },
+      "params": {
+        "databases": [
+          "billing"
+        ]
+      },
+      "expect": {
+        "databases": [
+          "billing"
+        ],
+        "host": "db.example.test",
+        "password": "invented",
+        "username": "monitor"
+      }
+    },
+    {
+      "name": "mysql_tls_block_other_name",
+      "kind": "probe",
+      "type": "mysql",
+      "reason": "A block is replaced whole: the names inside it never mix.",
+      "local": {
+        "host": "db.example.test",
+        "tls": {
+          "ca_cert": "/etc/ssl/local.pem",
+          "skip_verify": true
+        },
+        "username": "monitor"
+      },
+      "params": {
+        "tls": {
+          "ca_file": "/etc/ssl/managed.pem"
+        }
+      },
+      "expect": {
+        "host": "db.example.test",
+        "tls": {
+          "ca_file": "/etc/ssl/managed.pem"
+        },
+        "username": "monitor"
+      }
+    },
+    {
+      "name": "postgresql_tls_block_other_name",
+      "kind": "probe",
+      "type": "postgresql",
+      "reason": "A block is replaced whole: the names inside it never mix.",
+      "local": {
+        "host": "db.example.test",
+        "password": "invented",
+        "tls": {
+          "ca_file": "/etc/ssl/local.pem"
+        },
+        "username": "monitor"
+      },
+      "params": {
+        "tls": {
+          "ca_cert": "/etc/ssl/managed.pem"
+        }
+      },
+      "expect": {
+        "host": "db.example.test",
+        "password": "invented",
+        "tls": {
+          "ca_cert": "/etc/ssl/managed.pem"
+        },
+        "username": "monitor"
+      }
+    },
+    {
+      "name": "mysql_same_name",
+      "kind": "probe",
+      "type": "mysql",
+      "reason": "Same name on both sides.",
+      "local": {
+        "host": "db.example.test",
+        "per_database": false,
+        "username": "monitor"
+      },
+      "params": {
+        "per_database": true
+      },
+      "expect": {
+        "host": "db.example.test",
+        "per_database": true,
+        "username": "monitor"
+      }
+    },
+    {
+      "name": "mysql_same_alias",
+      "kind": "probe",
+      "type": "mysql",
+      "reason": "Same name on both sides, and it is not the main one: it is kept as written.",
+      "local": {
+        "expose_per_database": false,
+        "host": "db.example.test",
+        "username": "monitor"
+      },
+      "params": {
+        "expose_per_database": true
+      },
+      "expect": {
+        "expose_per_database": true,
+        "host": "db.example.test",
+        "username": "monitor"
+      }
+    },
+    {
+      "name": "postgresql_same_alias",
+      "kind": "probe",
+      "type": "postgresql",
+      "reason": "Same name on both sides.",
+      "local": {
+        "databases": [
+          "app"
+        ],
+        "host": "db.example.test",
+        "password": "invented",
+        "username": "monitor"
+      },
+      "params": {
+        "databases": [
+          "billing"
+        ]
+      },
+      "expect": {
+        "databases": [
+          "billing"
+        ],
+        "host": "db.example.test",
+        "password": "invented",
+        "username": "monitor"
+      }
+    },
+    {
+      "name": "mysql_file_name_not_managed",
+      "kind": "probe",
+      "type": "mysql",
+      "reason": "The revision does not set this param: the name of the file stays.",
+      "local": {
+        "expose_per_database": true,
+        "host": "db.example.test",
+        "username": "monitor"
+      },
+      "params": {
+        "top_n_tables": 7
+      },
+      "expect": {
+        "expose_per_database": true,
+        "host": "db.example.test",
+        "top_n_tables": 7,
+        "username": "monitor"
+      }
+    },
+    {
+      "name": "otlp_file_name_managed_alias",
+      "kind": "output",
+      "type": "otlp",
+      "reason": "The file uses the main name and the revision the other one.",
+      "local": {
+        "endpoint": "collector.example.test:4317",
+        "tenant": "local"
+      },
+      "params": {
+        "org_id": "managed"
+      },
+      "expect": {
+        "endpoint": "collector.example.test:4317",
+        "org_id": "managed"
+      }
+    },
+    {
+      "name": "otlp_file_alias_managed_name",
+      "kind": "output",
+      "type": "otlp",
+      "reason": "The file uses the other name and the revision the main one.",
+      "local": {
+        "endpoint": "collector.example.test:4317",
+        "org_id": "local"
+      },
+      "params": {
+        "tenant": "managed"
+      },
+      "expect": {
+        "endpoint": "collector.example.test:4317",
+        "tenant": "managed"
+      }
+    },
+    {
+      "name": "otlp_same_name",
+      "kind": "output",
+      "type": "otlp",
+      "reason": "Same name on both sides.",
+      "local": {
+        "endpoint": "collector.example.test:4317",
+        "tenant": "local"
+      },
+      "params": {
+        "tenant": "managed"
+      },
+      "expect": {
+        "endpoint": "collector.example.test:4317",
+        "tenant": "managed"
+      }
+    },
+    {
+      "name": "otlp_file_header_managed_tenant",
+      "kind": "output",
+      "type": "otlp",
+      "reason": "The catalog does not declare the header as another name of tenant.",
+      "local": {
+        "endpoint": "collector.example.test:4317",
+        "headers": {
+          "X-Scope-OrgID": "local"
+        }
+      },
+      "params": {
+        "tenant": "managed"
+      },
+      "expect": {
+        "endpoint": "collector.example.test:4317",
+        "headers": {
+          "X-Scope-OrgID": "local"
+        },
+        "tenant": "managed"
+      }
+    },
+    {
+      "name": "otlp_file_header_and_name_managed_alias",
+      "kind": "output",
+      "type": "otlp",
+      "reason": "The explicit header wins over tenant and org_id.",
+      "local": {
+        "endpoint": "collector.example.test:4317",
+        "headers": {
+          "X-Scope-OrgID": "header"
+        },
+        "tenant": "local"
+      },
+      "params": {
+        "org_id": "managed"
+      },
+      "expect": {
+        "endpoint": "collector.example.test:4317",
+        "headers": {
+          "X-Scope-OrgID": "header"
+        },
+        "org_id": "managed"
+      }
+    },
+    {
+      "name": "mysql_file_alias_and_per_table_off_managed_name",
+      "kind": "probe",
+      "type": "mysql",
+      "reason": "The file turned per_table off itself: it stays off.",
+      "local": {
+        "host": "db.example.test",
+        "username": "monitor",
+        "expose_top_tables": 9,
+        "per_table": false
+      },
+      "params": {
+        "top_n_tables": 5
+      },
+      "expect": {
+        "host": "db.example.test",
+        "username": "monitor",
+        "top_n_tables": 5,
+        "per_table": false
+      }
+    }
+  ]
+}
