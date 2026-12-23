@@ -155,6 +155,10 @@ func (a *autoUpdate) stageVerifiedMsi(msiURL, version string) (msiPath, logPath,
 		return "", "", "", fmt.Errorf("unsafe URL scheme - only HTTPS URLs are allowed: %s", msiURL)
 	}
 
+	// The version names the staged file, whose path ends up on a command line.
+	if _, _, err := parseSemver(version); err != nil {
+		return "", "", "", fmt.Errorf("staging the MSI: %w", err)
+	}
 	// Sweep abandoned stagings from prior runs before we add a new one, so a
 	// persistently failing install cannot grow the disk unboundedly (M2).
 	sweepStagedUpdates(updateStagingBaseDir(), stagedUpdateMaxAge, a.logger)
@@ -216,15 +220,20 @@ func (a *autoUpdate) stageVerifiedMsi(msiURL, version string) (msiPath, logPath,
 		return "", "", "", fmt.Errorf("staging MSI update: %w", err)
 	}
 	staged := false
+	cleanupDir := stageDir // A refusal returns an empty stageDir, set before the deferred cleanup runs.
 	defer func() {
 		if !staged {
-			if rmErr := os.RemoveAll(stageDir); rmErr != nil {
-				a.logger.Warn().Err(rmErr).Str("dir", stageDir).Msg("Failed to clean up staging dir")
+			if rmErr := os.RemoveAll(cleanupDir); rmErr != nil {
+				a.logger.Warn().Err(rmErr).Str("dir", cleanupDir).Msg("Failed to clean up staging dir")
 			}
 		}
 	}()
 
-	msiPath, err = writeStagedFile(stageDir, "senhub-agent-update.msi", body)
+	// Windows Installer records this file name for the product; a later run of
+	// the same MSI by hand is a repair, which looks for the recorded name beside
+	// the file launched and fails with 1603 when it differs. The name is ours,
+	// never one a server sent.
+	msiPath, err = writeStagedFile(stageDir, a.msiFileName(version), body)
 	if err != nil {
 		return "", "", "", fmt.Errorf("staging MSI: %w", err)
 	}
@@ -239,6 +248,9 @@ func (a *autoUpdate) stageVerifiedMsi(msiURL, version string) (msiPath, logPath,
 	if !msiVersionMatches(productVersion, version) {
 		agentstate.IncrementUpdateRejected("version_mismatch")
 		return "", "", "", fmt.Errorf("update REJECTED — the MSI is version %s, expected %s", productVersion, version)
+	}
+	if err := a.checkMsiEdition(msiPath, stageDir); err != nil {
+		return "", "", "", err
 	}
 	logPath = filepath.Join(stageDir, "senhub-agent-update.log")
 	staged = true

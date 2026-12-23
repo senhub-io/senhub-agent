@@ -116,11 +116,13 @@ func newSigningTestUpdater(t *testing.T, srv *httptest.Server) *autoUpdate {
 	t.Helper()
 	zlog := zerolog.New(os.Stderr)
 	return &autoUpdate{
-		logger:     logger.NewModuleLogger((*logger.Logger)(&zlog), "service.auto_update.test"),
-		httpClient: srv.Client(),
+		logger:      logger.NewModuleLogger((*logger.Logger)(&zlog), "service.auto_update.test"),
+		httpClient:  srv.Client(),
+		archiveBase: archiveFull,
 		// The MSI fixtures are not MSI databases: report the version the
-		// MSI tests request.
+		// MSI tests request. The agent inside is not read either.
 		readMsiVersion: func(string) (string, error) { return "9.9.9", nil },
+		extractMsi:     func(string, string) (string, error) { return "agent", nil },
 	}
 }
 

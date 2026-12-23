@@ -24,6 +24,7 @@ func TestAutoUpdate_UpdateAvailabilityTracksResolvedRelease(t *testing.T) {
 		configSource:   newMockConfiguration("http://localhost:8000", `{ "agent": {} }`),
 		logger:         createTestModuleLogger(),
 		httpClient:     httpretry.NewDefaultClient(),
+		archiveBase:    archiveFull,
 		operatorDriven: true,
 		dryRun:         true,
 	}

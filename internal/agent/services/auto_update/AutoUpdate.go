@@ -72,6 +72,10 @@ type AutoUpdateConfig struct {
 	// ConfigSource to read it from: the update CLI reads it from the
 	// configuration file itself.
 	IncludeBeta bool
+	// Edition is the edition of the running build (EditionOSS or EditionFull);
+	// updates come from the files of the same edition, and with any other
+	// value every update is refused.
+	Edition string
 }
 
 type autoUpdate struct {
@@ -133,9 +137,9 @@ type autoUpdate struct {
 	// resultPoll is the pause between reads of the root unit's result file;
 	// nil means resultPollEvery. Tests set it small.
 	resultPoll *time.Duration
-	// archiveBase, when set, names the archive family downloaded
-	// (senhub-agent-oss for the open source edition); empty is the default
-	// archive.
+	// archiveBase names the release files downloaded
+	// (senhub-agent-oss for the open source edition, senhub-agent for the full
+	// one); empty refuses every update.
 	archiveBase string
 	// launchInstaller runs the staged MSI. Nil in production (the real msiexec
 	// launch is used); injected by tests to assert applyMsiUpdate orchestration
@@ -146,6 +150,8 @@ type autoUpdate struct {
 	launchRollback func(msiPath, logPath string) error
 	// readMsiVersion replaces the msi.dll ProductVersion reader in tests.
 	readMsiVersion func(path string) (string, error)
+	// extractMsi replaces the extraction of the agent from an MSI in tests.
+	extractMsi func(msiPath, dir string) (string, error)
 	// lastMsiAttempt records the last version handed to msiexec, the log it
 	// wrote to and when it was launched. msiexec is detached and
 	// fire-and-forget, so a failed install is otherwise invisible: if a later
@@ -196,6 +202,7 @@ func NewAutoUpdate(config AutoUpdateConfig) AutoUpdate {
 
 		operatorDriven: config.OperatorDriven,
 		includeBeta:    config.IncludeBeta,
+		archiveBase:    archiveBaseForEdition(config.Edition),
 	}
 	// The daemon's boot guard rolls a failed MSI update back by launching the
 	// previous MSI; register the launcher the rollback env will pick up. The
@@ -512,18 +519,27 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 // request to, or "" before any call.
 func (a *autoUpdate) ResolvedVersion() string { return a.resolved }
 
+// msiFileName is the name the MSI of a version is published under for
+// this edition and architecture.
+//
+// Derive the arch from the running binary, matching the ZIP path
+// (getBinaryNameForOptions). Today the ship matrix is windows/amd64 only,
+// but a future windows/arm64 build carrying the MSI marker must not silently
+// fetch an amd64 MSI (m9).
+func (a *autoUpdate) msiFileName(version string) string {
+	return fmt.Sprintf("%s-%s-%s.msi", a.archiveBase, version, runtime.GOARCH)
+}
+
 // GetMsiUrl builds the download URL of the per-version MSI installer, alongside
 // the ZIP path. The filename matches what the windows-msi workflow publishes
-// (senhub-agent-<version>-amd64.msi); a detached minisign signature is expected
+// (<archive base>-<version>-amd64.msi); a detached minisign signature is expected
 // next to it as <url>.minisig, verified exactly like the ZIP archive.
 func (a *autoUpdate) GetMsiUrl(registryUrl, version string) (string, error) {
+	if a.archiveBase == "" {
+		return "", errEditionUnknown
+	}
 	registryUrl = a.GetRegistryUrl(registryUrl)
-	// Derive the arch from the running binary, matching the ZIP path
-	// (getBinaryNameForOptions). Today the ship matrix is windows/amd64 only,
-	// but a future windows/arm64 build carrying the MSI marker must not silently
-	// fetch an amd64 MSI (m9).
-	filename := fmt.Sprintf("senhub-agent-%s-%s.msi", version, runtime.GOARCH)
-	downloadPath := fmt.Sprintf(VERSION_BINARY_PATH, FormatVersionForUrl(version), filename)
+	downloadPath := fmt.Sprintf(VERSION_BINARY_PATH, FormatVersionForUrl(version), a.msiFileName(version))
 	return url.JoinPath(registryUrl, downloadPath)
 }
 
@@ -645,16 +661,23 @@ func (a *autoUpdate) doUpdate(downloadURL, toVersion string) error {
 
 	env := a.rollbackEnvFor(target)
 	var keepErr error
-	if toVersion != "" {
-		keepErr = env.keepPreviousBinary()
-	}
-	if keepErr != nil {
-		a.logger.Warn().Err(keepErr).Str("binary", target).
-			Msg("Could not keep the current binary for rollback; this update cannot be rolled back automatically")
+	ready := func(newPath string) error {
+		if err := a.checkEdition(newPath); err != nil {
+			return err
+		}
+		// A refused download leaves the previous binary copy as it was.
+		if toVersion != "" {
+			keepErr = env.keepPreviousBinary()
+		}
+		if keepErr != nil {
+			a.logger.Warn().Err(keepErr).Str("binary", target).
+				Msg("Could not keep the current binary for rollback; this update cannot be rolled back automatically")
+		}
+		return a.settingChanged()
 	}
 
 	setStatus(Status{State: StateInstalling, Target: toVersion})
-	if err := applyBinary(rc, target, a.settingChanged); err != nil {
+	if err := applyBinary(rc, target, ready); err != nil {
 		return fail(ReasonInstall, fmt.Errorf("failed to apply update: %w", err))
 	}
 
@@ -1150,28 +1173,29 @@ func (a *autoUpdate) getExpectedVersion(expectedVersionStr string, registryUrl s
 
 // getBinaryNameForOptions returns the asset filename to download for
 // the given OS/arch. 0.2.0+ ships ZIP archives named
-// `senhub-agent-<os>-<arch>.zip`; the binary inside the archive is
+// `senhub-agent-<os>-<arch>.zip` or `senhub-agent-oss-<os>-<arch>.zip`
+// for the open source edition; the binary inside the archive is
 // always `senhub-agent` (or `senhub-agent.exe` on Windows). Pre-0.2.0
 // shipped raw binaries with an `_os_arch` suffix; the auto-updater
 // will not be able to upgrade from a pre-0.2.0 install to a 0.2.0
 // release using the registry directly — operators must replace the
 // binary manually for that one transition.
 func (a *autoUpdate) getBinaryNameForOptions(goos, goarch string) string {
-	return fmt.Sprintf("senhub-agent-%s-%s.zip", goos, goarch)
+	return fmt.Sprintf("%s-%s-%s.zip", a.archiveBase, goos, goarch)
 }
 
 func (a *autoUpdate) GetBinaryUrl(
 	registryUrl string,
 	version string,
 ) (string, error) {
+	if a.archiveBase == "" {
+		return "", errEditionUnknown
+	}
 	arch := runtime.GOARCH
 	os := runtime.GOOS
 	registryUrl = a.GetRegistryUrl(registryUrl)
 
 	filename := a.getBinaryNameForOptions(os, arch)
-	if a.archiveBase != "" {
-		filename = fmt.Sprintf("%s-%s-%s.zip", a.archiveBase, os, arch)
-	}
 	formattedVersion := FormatVersionForUrl(version)
 
 	// Always use the same download path pattern, regardless of beta or not

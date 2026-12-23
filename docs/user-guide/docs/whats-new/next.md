@@ -25,6 +25,11 @@
 - **A changed agent key takes effect at the restart, and the agent now says so.** Before, the log said "Configuration reloaded successfully" while the old key stayed in use, and a later unrelated change could check the licence against the new key. Now, the log carries one warning. See [Applying configuration changes](../configuration.md#applying-configuration-changes).
 - **The installation guide names the Linux versions the agent is tested on.** RHEL 7 and Ubuntu 18.04 are no longer listed, and on RHEL 8 the agent installs from the archive, not from the package repository. See [Linux versions](../installation.md#linux-versions).
 
+## Updates
+
+- **An update keeps the edition that is installed.** The automatic update, rollback and `update` command use the file of the edition that is running. Before installation, the agent checks the downloaded file and refuses another edition, leaving the installed agent unchanged. To change editions, install the file of the other edition by hand.
+- **From this version on, the MSI of the version an automatic update installed can be run again by hand.** The update gives Windows Installer the file under its published name. After an update carried out by an older version, running the same MSI by hand still ends with error 1603, and the service keeps running.
+
 ## Azure Monitor
 
 - **An `azure_monitor` instance can take over a SenHub platform Azure Resources or Azure Filtered Metrics sensor without renaming its PRTG channels.** With `legacy_channels: true` and exactly one entry in `resources`, the instance publishes the platform sensor's channels under the same names: a `State` channel, then one channel per Azure metric named by Azure's English display name, with `<name> : <dimension value>` for a metric split into several series. `max_metrics` (50 by default, PRTG's limit) caps the list in the platform's order; a cut is logged once with the names left out. Plugin channels (Service Bus, App Service Plan, VM disk) are not reproduced yet. A `Total` or `Count` channel reads the sum of the last five closed minutes, where the platform published the newest minute alone. See [Keeping the channels of a SenHub platform sensor](../probes/azure_monitor.md#keeping-the-channels-of-a-senhub-platform-sensor-prtg).

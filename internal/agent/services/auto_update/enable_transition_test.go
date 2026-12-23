@@ -20,7 +20,7 @@ func newCountingRegistry(t *testing.T) (*httptest.Server, *atomic.Int32) {
 }
 
 func newTestAutoUpdate(cfg *mockConfiguration, client *http.Client) *autoUpdate {
-	a := &autoUpdate{configSource: cfg, logger: createTestModuleLogger(), httpClient: client}
+	a := &autoUpdate{configSource: cfg, archiveBase: archiveFull, logger: createTestModuleLogger(), httpClient: client}
 	a.acquireUpdateLock = func() (func(), error) { return func() {}, nil }
 	return a
 }

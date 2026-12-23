@@ -506,7 +506,7 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 	}
 
 	// Self-update rejections — artifact verification refused an update
-	// (signature_unavailable, signature_invalid). A nonzero value is a
+	// (signature, version or edition of the file). A nonzero value is a
 	// mis-published release or an attempted supply-chain tamper (#266);
 	// operators should alert on this rising.
 	for reason, n := range agentstate.GetUpdateRejectedByReason() {
