@@ -492,7 +492,7 @@ run_distro() {
     check "root update units pass systemd-analyze verify" "systemd-analyze verify /usr/lib/systemd/system/senhub-agent-update.service /usr/lib/systemd/system/senhub-agent-update.path /usr/lib/systemd/system/senhub-agent-update-reset.service /usr/lib/systemd/system/senhub-agent-update-reset.timer"
     check "doctor reads the packaged unit" "senhub-agent doctor --json | tr -d '\\n ' | grep -q '\"id\":\"install.unit\",\"level\":\"ok\"'"
     check "refresh-unit finds the packaged unit" "senhub-agent refresh-unit --yes 2>&1 | grep -q 'up to date'"
-    check "doctor --json exit code is not 2" "senhub-agent doctor --json >/dev/null; rc=\$?; echo exit=\$rc; [ \$rc -ne 2 ]"
+    check "doctor --json exit code is not 2" "senhub-agent doctor --json >/tmp/doctor.json; rc=\$?; echo exit=\$rc; grep -B3 -A3 '\"level\": *\"fail\"' /tmp/doctor.json; [ \$rc -ne 2 ]"
 
     # --- upgrade
     wait_sealed
