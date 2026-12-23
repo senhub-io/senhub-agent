@@ -12,15 +12,18 @@ func (t *overlayTarget) refusesNetworkPath(kind, name string, params []spec.Para
 	if path == "" {
 		return false
 	}
+	reason := "param_invalid:" + path
 	if t.refusals == nil {
 		t.refusals = make(map[string]string)
 	}
-	t.refusals[elementKey(kind, name)] = "param_invalid:" + path
-	log.Warn().
-		Str("kind", kind).
-		Str("name", name).
-		Str("param", path).
-		Msg("Managed element not applied: a parameter names a network path")
+	t.refusals[elementKey(kind, name)] = reason
+	if t.newRefusal(kind, name, reason) {
+		log.Warn().
+			Str("kind", kind).
+			Str("name", name).
+			Str("param", path).
+			Msg("Managed element not applied: a parameter names a network path")
+	}
 	return true
 }
 
