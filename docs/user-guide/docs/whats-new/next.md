@@ -29,6 +29,7 @@
 - **A changed agent key takes effect at the restart, and the agent now says so.** Before, the log said "Configuration reloaded successfully" while the old key stayed in use, and a later unrelated change could check the licence against the new key. Now, the log carries one warning. See [Applying configuration changes](../configuration.md#applying-configuration-changes).
 - **The installation guide names the Linux versions the agent is tested on.** RHEL 7 and Ubuntu 18.04 are no longer listed, and on RHEL 8 the agent installs from the archive, not from the package repository. See [Linux versions](../installation.md#linux-versions).
 - **A server can set the `hostname` of a managed Zabbix output.** Until now it was compared with `allowed_destinations` and refused with `destination_not_allowed`, although it is the name the host registers under. `server` is still checked.
+- **The agent logs a refused managed element once.** The warning was repeated at start and at every reload. It now comes back only when its reason changes, or when the refusal ends and returns.
 
 ## Updates
 
