@@ -1,0 +1,20 @@
+# Images and PDF files of this repository, each checked before it was added.
+# sha256, path, review date, what was checked. See .github/scripts/check-doc-images.sh.
+d69998f34c0d72cfc1db325c9366653269de76dfa749ac05c513a9e8e45c16da	docs/user-guide/docs/images/cli/config-check.webp	2026-12-23	terminal output, full size: no key, host or customer name
+56a1fe64a0a946e9678fecab6e6aefa10ebe30f21d9d72638cf9a7539c555b25	docs/user-guide/docs/images/cli/update-list.webp	2026-12-23	terminal output, full size: no key, host or customer name
+eb56f9319862a518c3c002152cb34d22addd668e3995a81786000a2214fe2ebe	docs/user-guide/docs/images/installation/windows-service-running.webp	2026-12-23	services window, full size: only Windows services and the agent
+fb9ae57d27ac7faf585683b7e0971cadabdef99cfacc0db2a52f4854de68acb7	docs/user-guide/docs/images/web-interface/output-editor.webp	2026-12-23	console, full size: example host and identifiers only
+66206e580522038f85099b60afab474c33ff3a1797709214bb0c90f971f5e611	docs/user-guide/docs/images/web-interface/outputs.webp	2026-12-23	console, full size: example host and identifiers only
+361cab0067659e060afdfc246b5f98958ca08dc1f2bd0c5067252c8be9ebd34a	docs/user-guide/docs/images/web-interface/overview.webp	2026-12-23	console, full size: example host and identifiers only
+0bbf46b5dde84f7d574af20a70fe13e15ff4c5e16ca963662748affc82d0cef6	docs/user-guide/docs/images/web-interface/probe-editor.webp	2026-12-23	console, full size: example host and identifiers only
+acf4dc4562c37a0b5a00a7c535c011f100e3da27a3504c5b62bfec3d33700fd0	docs/user-guide/docs/images/web-interface/probe-types.webp	2026-12-23	console, full size: example host and identifiers only
+bd70b986da7bd7d93cbf71a66333f3f0e8ea409cf8ff4bdbd85334bcdf87c642	docs/user-guide/docs/images/web-interface/probes.webp	2026-12-23	console, full size: example host and identifiers only
+dcd71c9b1098555287188ea4011f019e8efb685fa8f6d9c67c9571aa0f799c9b	docs/user-guide/docs/images/web-interface/sensor-urls.webp	2026-12-23	console, full size: example host and identifiers only
+d3321522d1d151b41c1377f8f60b5e59ef15b395a41370057f87b932b29b38e1	docs/user-guide/docs/images/web-interface/settings.webp	2026-12-23	console, full size: example host and identifiers only
+07282938935c809ea952d6f7d98332a6f78fbe5d3868e146b520c4307b612405	docs/user-guide/docs/images/web-interface/prtg-sensor-setup.webp	2026-12-23	PRTG form, full size: local address and example key only
+97696ec81fa3dadb94ad4c50ff683e5fc98d4bbac8aa529ab3202e40c08e27ee	docs/user-guide/docs/license/contrat-de-licence-senhub-agent.pdf	2026-12-23	text searched: publisher details only, no customer
+83cb3e8a0b5c195b0ab21f7ff38ab68f10f5b28c7af4dcfb8ca49ca230c772a7	docs/user-guide/docs/license/senhub-agent-license-agreement.pdf	2026-12-23	text searched: publisher details only, no customer
+5e6acc81091885cfdd5ce6a3162ae1e28aef1c341afc2745a6d8191a2f0e6ea5	internal/agent/services/data_store/strategies/http/web/logo-senhubagent.png	2026-12-23	logo
+85f1135ceb83359807bf50cd81fedc8b01fe96b8741a1a3f667fbfcae097ceab	packaging/windows/banner.bmp	2026-12-23	installer artwork
+2c13c990914fe1c457df0bda8cf081e9016bb180269e6f132a3a65b71e712469	packaging/windows/dialog.bmp	2026-12-23	installer artwork
+980db8501a47e3d24adf039528f071c35732b3024feaa7ee422a50c834628e7c	packaging/windows/senhub.ico	2026-12-23	installer artwork
