@@ -79,6 +79,7 @@ func TestOverlayTargetAddProbe(t *testing.T) {
 			t.Fatal("AddProbe accepted a network path")
 		}
 		if len(cfg.Probes) != 0 {
+			t.Fatal("a refused probe was added to the configuration")
 		}
 		if got := target.ElementRefusal("probe", probe.Name); got != "param_invalid:paths" {
 			t.Fatalf("refusal = %q", got)
