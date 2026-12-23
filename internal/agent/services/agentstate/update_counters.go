@@ -3,8 +3,8 @@ package agentstate
 import "sync"
 
 // updateRejected counts self-update attempts refused by the artifact
-// verification layer, labelled by reason (signature_unavailable,
-// signature_invalid). A nonzero value on a fleet host is either a
+// verification layer, labelled by reason (signature, version or edition
+// of the file). A nonzero value on a fleet host is either a
 // mis-published release or an attempted supply-chain tamper — both
 // need eyes (#266).
 var updateRejected = struct {

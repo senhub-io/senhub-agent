@@ -77,9 +77,10 @@ func releaseServer(t *testing.T, archive, signature []byte) *httptest.Server {
 func updaterFor(t *testing.T, srv *httptest.Server, target string) *autoUpdate {
 	t.Helper()
 	return &autoUpdate{
-		logger:     createTestModuleLogger(),
-		httpClient: srv.Client(),
-		targetPath: target,
+		logger:      createTestModuleLogger(),
+		httpClient:  srv.Client(),
+		archiveBase: archiveFull,
+		targetPath:  target,
 	}
 }
 

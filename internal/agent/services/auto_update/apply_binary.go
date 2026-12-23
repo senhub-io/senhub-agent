@@ -17,10 +17,11 @@ import (
 // aside, new in place, old removed or, on Windows, hidden). Streaming
 // keeps the peak memory at one copy buffer whatever the binary weighs;
 // selfupdate.Apply would read the whole binary first (#891).
-// ready is asked last, once the new file is complete and just before
-// the swap; its error leaves the target untouched and removes the new
+// ready receives the path of the new file and is asked last, once the new
+// file is complete and just before the swap; its error leaves the target
+// untouched and removes the new
 // file.
-func applyBinary(binary io.Reader, target string, ready func() error) error {
+func applyBinary(binary io.Reader, target string, ready func(newPath string) error) error {
 	mode := os.FileMode(0755)
 	if info, err := os.Stat(target); err == nil {
 		mode = info.Mode().Perm()
@@ -43,7 +44,7 @@ func applyBinary(binary io.Reader, target string, ready func() error) error {
 		return errors.Join(fmt.Errorf("closing %s: %w", newPath, err), os.Remove(newPath))
 	}
 
-	if err := ready(); err != nil {
+	if err := ready(newPath); err != nil {
 		return errors.Join(err, os.Remove(newPath))
 	}
 	if err := selfupdate.CommitBinary(selfupdate.Options{TargetPath: target, TargetMode: mode}); err != nil {

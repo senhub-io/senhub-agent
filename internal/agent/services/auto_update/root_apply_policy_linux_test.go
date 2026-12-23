@@ -70,6 +70,7 @@ func TestRootApplyEditionPicksTheMatchingArchive(t *testing.T) {
 		t.Run(tc.pkg, func(t *testing.T) {
 			f := newRootApplyFixture(t, "0.7.2\n")
 			f.opts.PackageName = func(string) string { return tc.pkg }
+			withArchiveBaseReader(t, func(string) (string, error) { return tc.pkg, nil })
 			if err := RootApply(f.opts); err != nil {
 				t.Fatal(err)
 			}
