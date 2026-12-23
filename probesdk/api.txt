@@ -612,6 +612,7 @@ alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field Key string `json:"key"`
   field Kind senhub-agent.go/internal/agent/probes/spec.ParamKind `json:"kind"`
   field Label string `json:"label,omitempty"`
+  field LocalName bool `json:"local_name,omitempty"`
   field Max *float64 `json:"max,omitempty"`
   field Min *float64 `json:"min,omitempty"`
   field Order int `json:"order,omitempty"`
@@ -751,6 +752,7 @@ type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
   field Key string `json:"key"`
   field Kind senhub-agent.go/internal/agent/probes/spec.ParamKind `json:"kind"`
   field Label string `json:"label,omitempty"`
+  field LocalName bool `json:"local_name,omitempty"`
   field Max *float64 `json:"max,omitempty"`
   field Min *float64 `json:"min,omitempty"`
   field Order int `json:"order,omitempty"`

@@ -12,7 +12,7 @@ func init() {
 		DocsPath: "docs/user-guide/docs/zabbix.md",
 		Params: []spec.ParamSpec{
 			{Key: "server", Kind: spec.KindString, Required: true, Group: "connection", Description: "Zabbix server or proxy, host:port; 10051 when the port is omitted. Several addresses separated by commas name a proxy group, whose members redirect the agent to whichever holds this host", Example: "zabbix.example.com:10051", Destination: true},
-			{Key: "hostname", Kind: spec.KindString, Group: "connection", Description: "Name this host registers under; the machine's host name by default", Destination: true},
+			{Key: "hostname", Kind: spec.KindString, Group: "connection", Description: "Name this host registers under; the machine's host name by default", Destination: true, LocalName: true},
 			{Key: "host_metadata", Kind: spec.KindString, Default: defaultHostMetadata, Group: "connection", Description: "Sent with every check-list request; the autoregistration action matches on it to pick groups and templates. The agent appends its operating system, so \"senhub-agent\" registers as \"senhub-agent linux\", which is how the per-platform templates are chosen", Destination: true},
 			{Key: "interval", Kind: spec.KindDuration, Default: "60s", Group: "delivery", Description: "Push cadence of the collected values", AdoptOverridable: true},
 			{Key: "refresh_interval", Kind: spec.KindDuration, Default: "120s", Group: "delivery", Description: "How often the item list is asked again", AdoptOverridable: true},
