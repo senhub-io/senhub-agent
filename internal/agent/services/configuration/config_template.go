@@ -118,7 +118,9 @@ const SwarmProbeFragmentTemplate = `# Default Docker Swarm probe. The docker pro
 const HTTPStrategyFragmentTemplate = `# Default HTTP strategy — exposes PRTG / Nagios / Prometheus / Web UI endpoints.
 # Each file in strategies.d/ MUST have exactly ONE top-level key (the
 # strategy name). Add other strategies (otlp, prtg, ...) by creating
-# new files. Disable a strategy by renaming the file to *.disabled.
+# new files. Disable a strategy by renaming the file to *.disabled,
+# but only while another strategy stays active: the agent
+# does not start without one.
 
 http:
   port: %d

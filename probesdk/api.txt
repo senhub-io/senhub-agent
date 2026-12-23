@@ -22,6 +22,7 @@ alias ParsedArgs = senhub-agent.go/internal/agent/cliArgs.ParsedArgs
   field Env string
   field HttpBindAddress string
   field HttpPort int
+  field HttpPortInsteadOf int
   field HttpsHosts []string
   field HttpsPort int
   field KeyFile string

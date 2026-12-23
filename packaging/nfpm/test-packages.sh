@@ -109,8 +109,8 @@ pkg_file() { # version [name]
 install_cmd() { # file
     case "$DISTRO" in
         debian12|ubuntu*) echo "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Dpkg::Options::=--force-confold /pkgs/$1" ;;
-        rocky9) echo "dnf install -y -q /pkgs/$1" ;;
-        leap156) echo "zypper --non-interactive --no-gpg-checks -q install --allow-unsigned-rpm /pkgs/$1" ;;
+        rocky9) echo "dnf install -y /pkgs/$1" ;;
+        leap156) echo "zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm /pkgs/$1" ;;
     esac
 }
 
@@ -185,6 +185,8 @@ run_migration() {
     check "configuration comment kept" "grep -qx '$MARK' $CFG"
     key2=$(x "/usr/bin/senhub-agent license key" 2>/dev/null | tail -1)
     check "same agent key" "[ '$key1' = '$key2' ]"
+    check "HTTP port unchanged by the migration" "grep -q '^  port: 8080$' $HTTP_FILE"
+    check "no port chosen by the migration" "! grep -q 'was chosen instead' $HTTP_FILE"
     cleanup
 }
 
@@ -235,6 +237,162 @@ run_switch() {
     key2=$(x "/usr/bin/senhub-agent license key" 2>/dev/null | tail -1)
     check "same agent key" "[ '$key1' = '$key2' ]"
     check "data kept" "[ -f /var/lib/senhub-agent/marker ]"
+    check "HTTP port unchanged by the switch" "grep -q '^  port: 8080$' $HTTP_FILE"
+    check "no port chosen by the switch" "! grep -q 'was chosen instead' $HTTP_FILE"
+    cleanup
+}
+
+HTTP_FILE=/etc/senhub-agent/strategies.d/00-http.yaml
+
+hold() {
+    x "systemd-run --quiet --unit=held-$2 --socket-property=ListenStream=$1:$2 /bin/true"
+}
+
+release() {
+    x "systemctl stop held-$1.socket"
+}
+
+check_port() {
+    check "$1: HTTP file uses port $2" "grep -q '^  port: $2$' $HTTP_FILE"
+    wait_active
+    check "$1: service is active" "systemctl is-active --quiet senhub-agent"
+    check "$1: /health answers on port $2" "bash -c 'for i in {1..20}; do response=\$(exec 3<>/dev/tcp/127.0.0.1/$2 2>/dev/null && printf \"GET /health HTTP/1.0\\r\\n\\r\\n\" >&3 && cat <&3); if printf \"%s\" \"\$response\" | grep -q \\\"status\\\"; then exit 0; fi; sleep 1; done; exit 1'"
+}
+
+run_ports_chosen() {
+    local tag=$1
+    local f1=$(pkg_file "$V1")
+    local f2=$(pkg_file "$V2")
+    local addr i=0
+
+    for addr in 127.0.0.1 0.0.0.0 '[::]'; do
+        i=$((i + 1))
+        start_container "$tag"
+        printf '  installation port fallback on %s\n' "$addr"
+        hold "$addr" 8080
+        x "$(install_cmd "$f1") > /tmp/install.out 2>&1; echo \$? > /tmp/install.rc"
+        check "$addr: installation succeeds" "grep -qx 0 /tmp/install.rc"
+        check "$addr: installer names port 8081" "grep -Fq 'uses port 8081 instead' /tmp/install.out"
+        check_port "$addr" 8081
+        check "$addr: fallback comment is present" "grep -Fq '  # Port 8080 was not available at installation: 8081 was chosen instead.' $HTTP_FILE"
+        check "$addr: fallback is logged" "journalctl -u senhub-agent --no-pager | grep -Fq 'The default HTTP port was not available at installation'"
+        check "$addr: all files belong to senhub" "test -z \"\$(find /etc/senhub-agent /var/lib/senhub-agent /var/log/senhub-agent ! -user senhub -print)\""
+        check "$addr: status succeeds" "senhub-agent status"
+        check "$addr: doctor identifies the serving port" "senhub-agent doctor | grep -Fq 'port 8081 is served by the running agent'"
+
+        if [ "$addr" = 127.0.0.1 ]; then
+            printf '  upgrade and explicit HTTP port selection\n'
+            x "$(upgrade_cmd "$f2") > /tmp/install.out 2>&1; echo \$? > /tmp/install.rc"
+            check "upgrade to V2 succeeds while the agent uses 8081" "grep -qx 0 /tmp/install.rc"
+            check_port "upgrade" 8081
+            x "systemctl stop senhub-agent"
+            hold 127.0.0.1 8081
+            x "senhub-agent config choose-http-port > /tmp/choose-http-port.out 2>&1; echo \$? > /tmp/choose-http-port.rc"
+            check "choose-http-port exits 2 when the port is held" "grep -qx 2 /tmp/choose-http-port.rc"
+            check "choose-http-port failure preserves port 8081" "grep -q '^  port: 8081$' $HTTP_FILE"
+            release 8081
+            x "systemctl reset-failed senhub-agent; systemctl start senhub-agent"
+            check_port "restart" 8081
+        fi
+        cleanup
+    done
+}
+
+run_ports_kept() {
+    local tag=$1 f1 f2
+    f1=$(pkg_file "$V1")
+    f2=$(pkg_file "$V2")
+
+    printf '%s\n' '  upgrade with a taken port'
+    start_container "$tag"
+    x "$(install_cmd "$f1") > /tmp/install.out 2>&1; echo \$? > /tmp/install.rc"
+    check "upgrade with a taken port: initial installation succeeds" "grep -qx 0 /tmp/install.rc"
+    wait_sealed
+    x "systemctl stop senhub-agent"
+    hold 127.0.0.1 8080
+    x "$(upgrade_cmd "$f2") > /tmp/install.out 2>&1; echo \$? > /tmp/install.rc"
+    check "upgrade with a taken port: upgrade succeeds" "grep -qx 0 /tmp/install.rc"
+    check "upgrade with a taken port: HTTP file keeps port 8080" "grep -q '^  port: 8080$' $HTTP_FILE"
+    check "upgrade with a taken port: no fallback comment is added" "! grep -Fq 'was chosen instead' $HTTP_FILE"
+    release 8080
+    x "systemctl reset-failed senhub-agent; systemctl start senhub-agent"
+    check_port "upgrade with a taken port" 8080
+    cleanup
+
+    printf '%s\n' '  removal then reinstallation'
+    start_container "$tag"
+    hold 127.0.0.1 8080
+    x "$(install_cmd "$f1") > /tmp/install.out 2>&1; echo \$? > /tmp/install.rc"
+    check "removal then reinstallation: initial installation succeeds" "grep -qx 0 /tmp/install.rc"
+    wait_sealed
+    x "$(remove_cmd)"
+    check "removal then reinstallation: HTTP file survives removal with port 8081" "test -f $HTTP_FILE && grep -q '^  port: 8081$' $HTTP_FILE"
+    x "$(install_cmd "$f1") > /tmp/install.out 2>&1; echo \$? > /tmp/install.rc"
+    check "removal then reinstallation: reinstallation succeeds" "grep -qx 0 /tmp/install.rc"
+    check "removal then reinstallation: HTTP file keeps port 8081" "grep -q '^  port: 8081$' $HTTP_FILE"
+    x "systemctl reset-failed senhub-agent; systemctl start senhub-agent"
+    check_port "removal then reinstallation" 8081
+    cleanup
+}
+
+run_ports_refused() {
+    local tag=$1 f1=$(pkg_file "$V1") f2=$(pkg_file "$V2") p
+
+    printf '  all HTTP ports taken, then one released\n'
+    start_container "$tag"
+    for p in 8080 8081 8082 8083 8084 8085 8086 8087 8088 8089; do
+        hold 127.0.0.1 "$p"
+    done
+    x "$(install_cmd "$f1") > /tmp/install.out 2>&1; echo \$? > /tmp/install.rc"
+    check "all ports taken: installation fails" "test \"\$(cat /tmp/install.rc)\" -ne 0"
+    check "all ports taken: diagnostic is printed" "grep -Fq 'Ports 8080 to 8089 are all taken' /tmp/install.out"
+    check "all ports taken: package is not installed" "! $(installed_cmd senhub-agent-oss)"
+    check "all ports taken: no senhub user" "! id senhub >/dev/null 2>&1"
+    check "all ports taken: no configuration directory" "! test -e /etc/senhub-agent"
+    check "all ports taken: no state directory" "! test -e /var/lib/senhub-agent"
+    check "all ports taken: no agent binary" "! test -e /usr/bin/senhub-agent"
+    if [ "$FMT" = deb ]; then
+        check "all ports taken: dpkg audit is empty" "test -z \"\$(dpkg --audit)\""
+        check "all ports taken: apt dependencies are consistent" "apt-get check >/dev/null 2>&1"
+        check "all ports taken: dpkg has no installed package state" "state=\$(dpkg-query -W -f='\${db:Status-Abbrev}' senhub-agent-oss 2>/dev/null || true); test -z \"\$state\" || printf '%s' \"\$state\" | grep -Eq '^.n'"
+    fi
+    release 8085
+    x "$(install_cmd "$f1") > /tmp/install.out 2>&1; echo \$? > /tmp/install.rc"
+    check "one port released: installation succeeds" "grep -qx 0 /tmp/install.rc"
+    check "one port released: installer reports fallback" "grep -Fq 'uses port 8085 instead' /tmp/install.out"
+    check "one port released: fallback comment is written" "grep -Fq '# Port 8080 was not available at installation: 8085 was chosen instead.' $HTTP_FILE"
+    check_port "one port released" 8085
+    check "one port released: fallback is logged" "journalctl -u senhub-agent --no-pager | grep -Fq 'The default HTTP port was not available at installation'"
+    cleanup
+
+    printf '  operator HTTP file is preserved\n'
+    start_container "$tag"
+    x "mkdir -p /etc/senhub-agent/strategies.d; printf '%s\n' 'http:' '  port: 8080' '  bind_address: \"127.0.0.1\"' '  endpoints: [\"prtg\"]' '# mine' > $HTTP_FILE; cp $HTTP_FILE /tmp/operator-http.yaml; chmod 600 $HTTP_FILE"
+    hold 127.0.0.1 8080
+    x "$(install_cmd "$f1") > /tmp/install.out 2>&1; echo \$? > /tmp/install.rc"
+    check "operator file: installation succeeds" "grep -qx 0 /tmp/install.rc"
+    check "operator file: comment is preserved" "grep -Fq '# mine' $HTTP_FILE"
+    check "operator file: port is preserved" "grep -q '^  port: 8080$' $HTTP_FILE"
+    check "operator file: no fallback comment is added" "! grep -Fq 'was chosen instead' $HTTP_FILE"
+    release 8080
+    x "systemctl reset-failed senhub-agent; systemctl start senhub-agent"
+    check_port "operator file" 8080
+    check "operator file: only the admin_key and its comments are added" "! grep -vxFf $HTTP_FILE /tmp/operator-http.yaml && ! grep -vxFf /tmp/operator-http.yaml $HTTP_FILE | grep -vE '^ *(#|admin_key:|$)' && test \"\$(grep -c '^ *admin_key:' $HTTP_FILE)\" -eq 1"
+    cleanup
+
+    printf '  HTTP output in another file needs no fallback\n'
+    start_container "$tag"
+    x "mkdir -p /etc/senhub-agent/strategies.d; printf '%s\n' 'http:' '  port: 9090' '  bind_address: \"127.0.0.1\"' '  endpoints: [\"prtg\"]' > /etc/senhub-agent/strategies.d/50-mine.yaml"
+    for p in 8080 8081 8082 8083 8084 8085 8086 8087 8088 8089; do
+        hold 127.0.0.1 "$p"
+    done
+    x "$(install_cmd "$f1") > /tmp/install.out 2>&1; echo \$? > /tmp/install.rc"
+    check "other HTTP file: installation succeeds" "grep -qx 0 /tmp/install.rc"
+    check "other HTTP file: default file keeps port 8080" "grep -q '^  port: 8080$' $HTTP_FILE"
+    check "other HTTP file: neither file gets a fallback comment" "! grep -Fq 'was chosen instead' $HTTP_FILE /etc/senhub-agent/strategies.d/50-mine.yaml"
+    wait_active
+    check "other HTTP file: service is active" "systemctl is-active --quiet senhub-agent"
+    check "other HTTP file: the agent serves port 9090" "senhub-agent doctor | grep -Fq 'port 9090 is served by the running agent'"
     cleanup
 }
 
@@ -334,7 +492,7 @@ run_distro() {
     check "root update units pass systemd-analyze verify" "systemd-analyze verify /usr/lib/systemd/system/senhub-agent-update.service /usr/lib/systemd/system/senhub-agent-update.path /usr/lib/systemd/system/senhub-agent-update-reset.service /usr/lib/systemd/system/senhub-agent-update-reset.timer"
     check "doctor reads the packaged unit" "senhub-agent doctor --json | tr -d '\\n ' | grep -q '\"id\":\"install.unit\",\"level\":\"ok\"'"
     check "refresh-unit finds the packaged unit" "senhub-agent refresh-unit --yes 2>&1 | grep -q 'up to date'"
-    check "doctor --json exit code is not 2" "senhub-agent doctor --json >/dev/null; rc=\$?; echo exit=\$rc; [ \$rc -ne 2 ]"
+    check "doctor --json exit code is not 2" "senhub-agent doctor --json >/tmp/doctor.json; rc=\$?; echo exit=\$rc; grep -B3 -A3 '\"level\": *\"fail\"' /tmp/doctor.json; [ \$rc -ne 2 ]"
 
     # --- upgrade
     wait_sealed
@@ -377,6 +535,7 @@ run_distro() {
     run_migration "$f2" "$tag"
     cleanup
     run_switch "$tag"
+    for i in chosen kept refused; do cleanup; "run_ports_$i" "$tag"; done
     if [ $DISTRO_FAIL = 0 ]; then RESULTS+=("$DISTRO $ARCH PASS"); else RESULTS+=("$DISTRO $ARCH FAIL"); FAILED=1; fi
 }
 

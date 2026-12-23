@@ -248,3 +248,30 @@ func TestRestoreMovedAside_ReportsFailedRename(t *testing.T) {
 		t.Errorf("error should name the file that was not restored: %v", err)
 	}
 }
+
+func TestMigrateToMultiFile_SetsAsideThe07HTTPDefault(t *testing.T) {
+	dir := t.TempDir()
+	path := writeMonolithicFixture(t, dir)
+	seedInstallDefaults(t, dir)
+
+	body := fmt.Sprintf(httpStrategyFragmentTemplate07,
+		8080, "127.0.0.1", `"prtg", "web", "nagios", "prometheus"`, "11111111-2222-4333-8444-555555555555", "")
+	httpPath := filepath.Join(dir, "strategies.d", "00-http.yaml")
+	if err := os.WriteFile(httpPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := MigrateToMultiFile(path, nil); err != nil {
+		t.Fatalf("0.7 HTTP default beside a monolithic file must not block the split: %v", err)
+	}
+	aside := filepath.Join(dir, "strategies.d", "00-http.yaml.install-default")
+	if _, err := os.Stat(aside); err != nil {
+		t.Errorf("0.7 HTTP default not kept aside: %v", err)
+	}
+}
+
+func TestHTTPFragmentCommentSaysOneStrategyMustStay(t *testing.T) {
+	if !strings.Contains(HTTPStrategyFragmentTemplate, "does not start without one") {
+		t.Error("HTTP strategy comment must say the agent does not start without one active strategy")
+	}
+}

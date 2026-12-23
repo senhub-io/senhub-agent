@@ -51,6 +51,8 @@ Subcommands:
                           --json, --ok-if-unchanged;
                           refuses a port already in use; exits 3 when the
                           configuration was already there
+    config choose-http-port
+                          Pick a free port from 8081 to 8089 if 8080 is taken
     config set <key> <v>  Change one setting (http.port, http.bind_address);
                           exits 3 when it already holds the value
     config check [path]   Validate configuration (covers fragments under
@@ -85,6 +87,16 @@ configuration was copied from another machine and both agents share one
 identity. Asks for confirmation unless --yes; --config-path selects the
 file; --json prints one JSON object. Restart the service afterwards and
 update PRTG sensor URLs that embed the old key.
+`,
+	"choose-http-port": `Usage: agent config choose-http-port [--check] [--config-path PATH]
+
+If the HTTP output uses the default port 8080 and that port is taken,
+set the first free port from 8081 to 8089 on the same bind address.
+Never changes a non-default port.
+The --check flag only reports the result and writes nothing.
+With --check, exits 2 when the port is taken and 3 otherwise.
+Without --check, exits 3 when nothing was changed.
+Restart the service after a replacement.
 `,
 	"set": `Usage: agent config set <key> <v>
 
