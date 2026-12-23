@@ -36,7 +36,12 @@ func (r unitRefresher) refresh(newBinary string) (string, error) {
 	if bytes.Equal(before, after) {
 		return "", nil
 	}
-	return fmt.Sprintf("Systemd unit refreshed from the new binary: %s", path), nil
+	message := fmt.Sprintf("Systemd unit refreshed from the new binary: %s", path)
+	if notice := syscallFilterNotice(string(after)); notice != "" {
+		// update does not show refresh-unit's output, so include the notice here.
+		message += "\n" + notice
+	}
+	return message, nil
 }
 
 // writeRefreshedUnit replaces the unit file and reloads systemd. It writes
