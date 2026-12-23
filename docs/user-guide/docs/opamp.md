@@ -204,7 +204,7 @@ The agent reports its local outputs in the effective configuration under `senhub
 
 The revision merges into the local file. Objects merge key by key at every level, including `signals`, `tls`, and `headers`. Lists and simple values are replaced whole. Omitted values keep their local values, including secrets. An empty object changes nothing. A revision cannot remove a local value. Detach the output to remove one.
 
-A value the revision sends replaces the parameter under all its names, at every level: a managed `org_id` replaces a local `tenant`. The rules below apply under every name. While a local secret is kept, the same value under another name counts as a change. An `X-Scope-OrgID` header is not another name of `tenant`: when the local file sets it, the header is the one sent.
+A value the revision sends replaces the parameter under all its names, at every level: a managed `org_id` replaces a local `tenant`. The rules below apply under every name. The same value under another name is not a change, and an empty object leaves the local value as it is. An `X-Scope-OrgID` header is not another name of `tenant`: when the local file sets it, the header is the one sent.
 
 What an overlay may change is declared in each output's catalogue entry. Anything else is refused by default:
 

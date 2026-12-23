@@ -175,11 +175,9 @@ func OutputAdoptionRefusal(local *StorageConfig, o extension.ManagedOutput, conf
 		return AdoptRefusedUnknownOutput + ":" + invalid
 	}
 
-	respelled := respellHeaders(out.Params, localParams, merged)
+	respelled := respellLocal(out.Params, localParams, merged)
 	var changed [][]string
-	for _, key := range adoptionSortedKeys(merged) {
-		diffOutputPaths([]string{key}, convertMapTypes(respelled[key]), convertMapTypes(merged[key]), &changed)
-	}
+	diffOutputPaths(nil, convertMapTypes(respelled), convertMapTypes(merged), &changed)
 
 	if o.Enabled && (local != nil || !o.Detached) {
 		for _, path := range changed {

@@ -8,6 +8,7 @@ import (
 
 // WithoutOtherNames leaves out other names before managed values are written.
 // Otherwise, a parser reading two names of one parameter could let the local value win over, or add to, the managed one.
+// A managed null gives no value, so it removes no other name and turns nothing on or off.
 func WithoutOtherNames(params []ParamSpec, local, managed map[string]any) map[string]any {
 	result := make(map[string]any, len(local))
 	for key, value := range local {
@@ -16,6 +17,9 @@ func WithoutOtherNames(params []ParamSpec, local, managed map[string]any) map[st
 
 	var turnOn, turnOff []ParamSpec
 	for key, managedValue := range managed {
+		if managedValue == nil {
+			continue
+		}
 		p, ok := ParamNamed(params, key)
 		if !ok {
 			continue
