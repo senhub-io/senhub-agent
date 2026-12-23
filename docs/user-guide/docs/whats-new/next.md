@@ -26,6 +26,7 @@
 ## Updates
 
 - **An update keeps the edition that is installed.** The automatic update, rollback and `update` command use the file of the edition that is running. Before installation, the agent checks the downloaded file and refuses another edition, leaving the installed agent unchanged. To change editions, install the file of the other edition by hand.
+- **From this version on, the MSI of the version an automatic update installed can be run again by hand.** The update gives Windows Installer the file under its published name. After an update carried out by an older version, running the same MSI by hand still ends with error 1603, and the service keeps running.
 
 ## Azure Monitor
 

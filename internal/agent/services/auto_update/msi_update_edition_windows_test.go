@@ -3,9 +3,11 @@
 package auto_update
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -32,6 +34,7 @@ func serveSignedMsi(t *testing.T) (*httptest.Server, func() []string) {
 			requested = append(requested, r.URL.Path)
 			mu.Unlock()
 			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", `attachment; filename="server-name.msi"`)
 			_, _ = w.Write(body)
 		case strings.HasSuffix(r.URL.Path, ".minisig"):
 			w.Header().Set("Content-Type", "application/octet-stream")
@@ -97,6 +100,77 @@ func TestMsiRollbackKeepsTheEdition(t *testing.T) {
 			paths := requestedPaths()
 			if len(paths) != 1 || paths[0] != want {
 				t.Fatalf("MSI request paths = %v, want [%s]", paths, want)
+			}
+		})
+	}
+}
+
+// TestMsiIsStagedUnderItsPublishedName checks that updates and rollbacks use the published MSI name.
+func TestMsiIsStagedUnderItsPublishedName(t *testing.T) {
+	for _, base := range []string{archiveOSS, archiveFull} {
+		for _, rollback := range []bool{false, true} {
+			name := base + "/update"
+			if rollback {
+				name = base + "/rollback"
+			}
+			t.Run(name, func(t *testing.T) {
+				cleanUpdateState(t)
+				t.Setenv("ProgramData", t.TempDir())
+				srv, _ := serveSignedMsi(t)
+				withArchiveBaseReader(t, func(string) (string, error) { return base, nil })
+				u := newEditionMsiUpdater(t, srv, base)
+
+				var recordedPath string
+				u.launchInstaller = func(msiPath, logPath string) error {
+					recordedPath = msiPath
+					return nil
+				}
+				u.launchRollback = func(msiPath, logPath string) error {
+					recordedPath = msiPath
+					return nil
+				}
+
+				var err error
+				if rollback {
+					err = u.launchMsiRollback("0.7.1")
+				} else {
+					err = u.applyMsiUpdate(srv.URL+"/dl/other-name.msi", "0.7.1")
+				}
+				if err != nil {
+					t.Fatalf("MSI launch failed: %v", err)
+				}
+				want := base + "-0.7.1-" + runtime.GOARCH + ".msi"
+				if got := filepath.Base(recordedPath); got != want {
+					t.Errorf("launched MSI name = %q, want %q", got, want)
+				}
+			})
+		}
+	}
+}
+
+// TestMsiVersionMustBeAVersion verifies that non-semantic versions are rejected before staging or launch.
+func TestMsiVersionMustBeAVersion(t *testing.T) {
+	for _, version := range []string{`..\..\x`, `0.7.1" & calc & "`, ""} {
+		t.Run(fmt.Sprintf("%q", version), func(t *testing.T) {
+			cleanUpdateState(t)
+			t.Setenv("ProgramData", t.TempDir())
+			srv, requested := serveSignedMsi(t)
+			u := newEditionMsiUpdater(t, srv, archiveFull)
+			rollbackLaunched := false
+			u.launchRollback = func(_, _ string) error {
+				rollbackLaunched = true
+				return nil
+			}
+
+			err := u.launchMsiRollback(version)
+			if err == nil || !strings.Contains(err.Error(), "is not a semantic version") {
+				t.Fatalf("launchMsiRollback(%q) error = %v, want an error containing %q", version, err, "is not a semantic version")
+			}
+			if got := requested(); len(got) != 0 {
+				t.Fatalf("requested() = %v, want no requests", got)
+			}
+			if rollbackLaunched {
+				t.Fatal("launchRollback was called")
 			}
 		})
 	}

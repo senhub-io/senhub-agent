@@ -519,6 +519,17 @@ func (a *autoUpdate) Update(expectedVersionStr string, registryUrl ...string) (b
 // request to, or "" before any call.
 func (a *autoUpdate) ResolvedVersion() string { return a.resolved }
 
+// msiFileName is the name the MSI of a version is published under for
+// this edition and architecture.
+//
+// Derive the arch from the running binary, matching the ZIP path
+// (getBinaryNameForOptions). Today the ship matrix is windows/amd64 only,
+// but a future windows/arm64 build carrying the MSI marker must not silently
+// fetch an amd64 MSI (m9).
+func (a *autoUpdate) msiFileName(version string) string {
+	return fmt.Sprintf("%s-%s-%s.msi", a.archiveBase, version, runtime.GOARCH)
+}
+
 // GetMsiUrl builds the download URL of the per-version MSI installer, alongside
 // the ZIP path. The filename matches what the windows-msi workflow publishes
 // (<archive base>-<version>-amd64.msi); a detached minisign signature is expected
@@ -528,12 +539,7 @@ func (a *autoUpdate) GetMsiUrl(registryUrl, version string) (string, error) {
 		return "", errEditionUnknown
 	}
 	registryUrl = a.GetRegistryUrl(registryUrl)
-	// Derive the arch from the running binary, matching the ZIP path
-	// (getBinaryNameForOptions). Today the ship matrix is windows/amd64 only,
-	// but a future windows/arm64 build carrying the MSI marker must not silently
-	// fetch an amd64 MSI (m9).
-	filename := fmt.Sprintf("%s-%s-%s.msi", a.archiveBase, version, runtime.GOARCH)
-	downloadPath := fmt.Sprintf(VERSION_BINARY_PATH, FormatVersionForUrl(version), filename)
+	downloadPath := fmt.Sprintf(VERSION_BINARY_PATH, FormatVersionForUrl(version), a.msiFileName(version))
 	return url.JoinPath(registryUrl, downloadPath)
 }
 

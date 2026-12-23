@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -413,6 +414,26 @@ func TestTheMsiKeepsTheAgentFileId(t *testing.T) {
 	}
 	if !strings.Contains(string(data), `Id="SenHubAgentExe"`) {
 		t.Fatal(`senhub-agent.wxs does not contain Id="SenHubAgentExe"`)
+	}
+}
+
+// TestMsiFileNameIsThePublishedName checks that the MSI file name is the published name.
+func TestMsiFileNameIsThePublishedName(t *testing.T) {
+	for _, base := range []string{archiveOSS, archiveFull} {
+		u := &autoUpdate{archiveBase: base}
+		got := u.msiFileName("0.7.5-beta.1")
+		msiURL, err := u.GetMsiUrl("https://reg.example.io", "0.7.5-beta.1")
+		if err != nil {
+			t.Fatalf("GetMsiUrl() error = %v", err)
+		}
+		publishedName := path.Base(msiURL)
+		if got != publishedName {
+			t.Errorf("msiFileName() = %q, want published name %q", got, publishedName)
+		}
+		want := base + "-0.7.5-beta.1-" + runtime.GOARCH + ".msi"
+		if got != want {
+			t.Errorf("msiFileName() = %q, want %q", got, want)
+		}
 	}
 }
 
