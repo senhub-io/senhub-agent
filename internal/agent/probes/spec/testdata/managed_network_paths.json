@@ -1,0 +1,981 @@
+{
+  "description": "Each case is one parameter of a probe or output that a revision defines, and whether the agent accepts the revision. local is the same element in the agent's own file, for an adoption; in_force is the same element in the revision already applied. A value identical at the same place in either one is not a change. On accepted cases, starts says whether the agent then runs the element as the revision defines it. Only the local file counts for that, so a value held only by the revision in force is accepted but not run.",
+  "code": "param_invalid",
+  "cases": [
+    {
+      "name": "refuse_unc_filetail_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "A UNC path identifies a network location."
+    },
+    {
+      "name": "refuse_forward_slash_unc_filetail_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "//server/share/a.log"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "Forward slashes do not disguise a network path."
+    },
+    {
+      "name": "refuse_mixed_slash_network_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\/server\\share"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "Mixed slashes still form a network path."
+    },
+    {
+      "name": "refuse_unc_after_leading_blanks",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "  \\\\server\\share\\a.log"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "Leading blanks do not hide a UNC path."
+    },
+    {
+      "name": "refuse_unc_after_bom",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\ufeff\\\\server\\share\\a.log"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "A leading byte-order mark does not hide a UNC path."
+    },
+    {
+      "name": "refuse_device_unc_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\?\\UNC\\server\\share"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "The device UNC form still identifies a network location."
+    },
+    {
+      "name": "refuse_dot_device_unc_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\.\\UNC\\server\\share"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "The dot-device UNC form still identifies a network location."
+    },
+    {
+      "name": "refuse_question_device_unc_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\??\\UNC\\server\\share"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "The question-device UNC form still identifies a network location."
+    },
+    {
+      "name": "refuse_globalroot_mup_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\?\\GLOBALROOT\\Device\\Mup\\server\\share"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "The GLOBALROOT Mup form identifies a network location."
+    },
+    {
+      "name": "refuse_traversal_to_unc_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\.\\C:\\..\\UNC\\server\\share"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "Traversal through a device path cannot conceal UNC."
+    },
+    {
+      "name": "refuse_localhost_administrative_share",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\localhost\\c$\\a.log"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "Localhost administrative shares remain managed network paths."
+    },
+    {
+      "name": "refuse_file_uri_with_host",
+      "kind": "probe",
+      "type": "postgresql",
+      "parameter": "tls.ca_file",
+      "params": {
+        "tls": {
+          "ca_file": "file://server/share/ca.pem"
+        }
+      },
+      "expect": "refused",
+      "code": "param_invalid:tls.ca_file",
+      "reason": "A file URI with a remote host identifies a network location."
+    },
+    {
+      "name": "refuse_file_uri_with_empty_host_and_unc",
+      "kind": "probe",
+      "type": "postgresql",
+      "parameter": "tls.ca_file",
+      "params": {
+        "tls": {
+          "ca_file": "file:////server/share"
+        }
+      },
+      "expect": "refused",
+      "code": "param_invalid:tls.ca_file",
+      "reason": "Extra file URI slashes can encode a network path."
+    },
+    {
+      "name": "refuse_percent_encoded_unc_file_uri",
+      "kind": "probe",
+      "type": "postgresql",
+      "parameter": "tls.ca_file",
+      "params": {
+        "tls": {
+          "ca_file": "file:///%5C%5Cserver/share"
+        }
+      },
+      "expect": "refused",
+      "code": "param_invalid:tls.ca_file",
+      "reason": "Percent encoding does not conceal an encoded UNC path."
+    },
+    {
+      "name": "refuse_smb_scheme",
+      "kind": "probe",
+      "type": "docker",
+      "parameter": "socket_path",
+      "params": {
+        "socket_path": "smb://server/share"
+      },
+      "expect": "refused",
+      "code": "param_invalid:socket_path",
+      "reason": "The SMB scheme explicitly identifies a network location."
+    },
+    {
+      "name": "refuse_cifs_scheme",
+      "kind": "probe",
+      "type": "docker",
+      "parameter": "socket_path",
+      "params": {
+        "socket_path": "cifs://server/share"
+      },
+      "expect": "refused",
+      "code": "param_invalid:socket_path",
+      "reason": "The CIFS scheme explicitly identifies a network location."
+    },
+    {
+      "name": "refuse_nfs_scheme",
+      "kind": "probe",
+      "type": "docker",
+      "parameter": "socket_path",
+      "params": {
+        "socket_path": "nfs:server:/export"
+      },
+      "expect": "refused",
+      "code": "param_invalid:socket_path",
+      "reason": "The NFS scheme explicitly identifies a network location."
+    },
+    {
+      "name": "refuse_afp_scheme",
+      "kind": "probe",
+      "type": "docker",
+      "parameter": "socket_path",
+      "params": {
+        "socket_path": "afp://server/share"
+      },
+      "expect": "refused",
+      "code": "param_invalid:socket_path",
+      "reason": "The AFP scheme explicitly identifies a network location."
+    },
+    {
+      "name": "refuse_dav_scheme",
+      "kind": "probe",
+      "type": "docker",
+      "parameter": "socket_path",
+      "params": {
+        "socket_path": "dav://server/share"
+      },
+      "expect": "refused",
+      "code": "param_invalid:socket_path",
+      "reason": "The DAV scheme explicitly identifies a network location."
+    },
+    {
+      "name": "refuse_davs_scheme",
+      "kind": "probe",
+      "type": "docker",
+      "parameter": "socket_path",
+      "params": {
+        "socket_path": "davs://server/share"
+      },
+      "expect": "refused",
+      "code": "param_invalid:socket_path",
+      "reason": "The secure DAV scheme still identifies a network location."
+    },
+    {
+      "name": "refuse_bad_second_list_item",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "/var/log/a.log",
+          "\\\\server\\share\\b.log"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "Every list item is checked, including items after a valid one."
+    },
+    {
+      "name": "refuse_block_inside_list",
+      "kind": "probe",
+      "type": "snmp_poll",
+      "parameter": "custom_mappings.metric",
+      "params": {
+        "custom_mappings": [
+          {
+            "metric": "\\\\server\\share\\metric"
+          }
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:custom_mappings.metric",
+      "reason": "Nested blocks in lists receive the same network-path checks."
+    },
+    {
+      "name": "refuse_three_levels_deep_in_otlp_output",
+      "kind": "output",
+      "type": "otlp",
+      "parameter": "signals.metrics.tls.ca_file",
+      "params": {
+        "signals": {
+          "metrics": {
+            "tls": {
+              "ca_file": "\\\\server\\share\\ca.pem"
+            }
+          }
+        }
+      },
+      "expect": "refused",
+      "code": "param_invalid:signals.metrics.tls.ca_file",
+      "reason": "Network-path validation reaches deeply nested output fields."
+    },
+    {
+      "name": "refuse_network_path_in_zabbix_comma_list",
+      "kind": "output",
+      "type": "zabbix",
+      "parameter": "server",
+      "params": {
+        "server": "zabbix.example.com:10051, \\\\server\\share"
+      },
+      "expect": "refused",
+      "code": "param_invalid:server",
+      "reason": "Each comma-separated Zabbix server value is checked."
+    },
+    {
+      "name": "refuse_adoption_changes_local_bookmark_to_network_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "bookmark_path",
+      "params": {
+        "bookmark_path": "\\\\server\\share\\a"
+      },
+      "local": {
+        "bookmark_path": "/var/lib/a"
+      },
+      "expect": "refused",
+      "code": "param_invalid:bookmark_path",
+      "reason": "Adoption cannot replace a local bookmark with a network path."
+    },
+    {
+      "name": "refuse_adoption_adds_second_network_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\server\\share\\local.log",
+          "\\\\server\\share\\new.log"
+        ]
+      },
+      "local": {
+        "paths": [
+          "\\\\server\\share\\local.log"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "Adoption cannot introduce an additional network path."
+    },
+    {
+      "name": "refuse_logicaldisk_device_unc_filter",
+      "kind": "probe",
+      "type": "logicaldisk",
+      "parameter": "filters.include",
+      "params": {
+        "filters": {
+          "include": [
+            "\\\\?\\UNC\\server\\share"
+          ]
+        }
+      },
+      "expect": "refused",
+      "code": "param_invalid:filters.include",
+      "reason": "Device UNC syntax is refused inside logical-disk filters."
+    },
+    {
+      "name": "accept_windows_absolute_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "C:\\logs\\a.log"
+        ]
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "A local Windows absolute path is allowed."
+    },
+    {
+      "name": "accept_linux_absolute_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "/var/log/a.log"
+        ]
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "A local Linux absolute path is allowed."
+    },
+    {
+      "name": "accept_windows_relative_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "logs\\a.log"
+        ]
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "A local relative path is allowed."
+    },
+    {
+      "name": "accept_device_windows_absolute_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\?\\C:\\logs\\a.log"
+        ]
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "The device prefix is allowed for a local drive path."
+    },
+    {
+      "name": "accept_dot_device_windows_absolute_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\.\\C:\\logs\\a.log"
+        ]
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "The dot-device prefix is allowed for a local drive path."
+    },
+    {
+      "name": "accept_local_docker_pipe",
+      "kind": "probe",
+      "type": "docker",
+      "parameter": "socket_path",
+      "params": {
+        "socket_path": "\\\\.\\pipe\\docker_engine"
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "A local Windows named pipe is allowed."
+    },
+    {
+      "name": "accept_npipe_docker_pipe",
+      "kind": "probe",
+      "type": "docker",
+      "parameter": "socket_path",
+      "params": {
+        "socket_path": "npipe://./pipe/docker_engine"
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "The npipe URI for a local pipe is allowed."
+    },
+    {
+      "name": "accept_physical_drive",
+      "kind": "probe",
+      "type": "smart",
+      "parameter": "devices",
+      "params": {
+        "devices": [
+          "\\\\.\\PhysicalDrive0"
+        ]
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "A local physical-drive device path is allowed."
+    },
+    {
+      "name": "accept_volume_guid",
+      "kind": "probe",
+      "type": "smart",
+      "parameter": "devices",
+      "params": {
+        "devices": [
+          "\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}"
+        ]
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "A local volume GUID device path is allowed."
+    },
+    {
+      "name": "accept_volume_guid_with_suffix",
+      "kind": "probe",
+      "type": "smart",
+      "parameter": "devices",
+      "params": {
+        "devices": [
+          "\\\\?\\Volume{12345678-1234-1234-1234-123456789abc}\\data"
+        ]
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "A local path below a volume GUID is allowed."
+    },
+    {
+      "name": "accept_local_file_uri",
+      "kind": "probe",
+      "type": "postgresql",
+      "parameter": "tls.ca_file",
+      "params": {
+        "tls": {
+          "ca_file": "file:///etc/ssl/ca.pem"
+        }
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "A file URI without a remote host is local."
+    },
+    {
+      "name": "accept_localhost_file_uri",
+      "kind": "probe",
+      "type": "postgresql",
+      "parameter": "tls.ca_file",
+      "params": {
+        "tls": {
+          "ca_file": "file://localhost/etc/ssl/ca.pem"
+        }
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "The localhost file URI denotes a local file."
+    },
+    {
+      "name": "accept_filetail_parser_regex",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "parser.pattern",
+      "params": {
+        "parser": {
+          "type": "regex",
+          "pattern": "\\\\\\\\server\\\\share"
+        }
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "Regular-expression text is not a path the agent opens."
+    },
+    {
+      "name": "accept_filetail_multiline_regex",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "multiline.pattern",
+      "params": {
+        "multiline": {
+          "pattern": "^//|//"
+        }
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "Multiline regular-expression text is deliberately free text."
+    },
+    {
+      "name": "accept_http_content_match_regex",
+      "kind": "probe",
+      "type": "http_check",
+      "parameter": "content_match",
+      "params": {
+        "content_match": "\\\\\\\\"
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "Content-match regular-expression text is deliberately free text."
+    },
+    {
+      "name": "accept_azure_query_with_slash_comment",
+      "kind": "probe",
+      "type": "azure_log_query",
+      "parameter": "query",
+      "params": {
+        "query": "// comment\nAppEvents"
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "A KQL query is free text rather than a file path."
+    },
+    {
+      "name": "accept_secret_password_with_backslashes",
+      "kind": "probe",
+      "type": "postgresql",
+      "parameter": "password",
+      "params": {
+        "password": "\\\\secret"
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "Secret probe values are not opened as file paths."
+    },
+    {
+      "name": "accept_secret_password_with_forward_slashes",
+      "kind": "probe",
+      "type": "postgresql",
+      "parameter": "password",
+      "params": {
+        "password": "//secret"
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "Secret probe values are not opened as file paths."
+    },
+    {
+      "name": "accept_unsplit_bookmark_string",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "bookmark_path",
+      "params": {
+        "bookmark_path": "/var/log/a.log, \\\\server\\share\\b.log"
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "The bookmark path is one string and the agent does not split it."
+    },
+    {
+      "name": "accept_adoption_repeating_local_network_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "bookmark_path",
+      "params": {
+        "bookmark_path": "\\\\server\\share\\a"
+      },
+      "local": {
+        "bookmark_path": "\\\\server\\share\\a"
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "Adoption may repeat the unchanged local network path."
+    },
+    {
+      "name": "accept_adoption_repeating_network_path_beside_new_local_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\server\\share\\local.log",
+          "/var/log/new.log"
+        ]
+      },
+      "local": {
+        "paths": [
+          "\\\\server\\share\\local.log"
+        ]
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "Adoption may retain the local network path and add a local path."
+    },
+    {
+      "name": "accept_otlp_tls_local_file_uri",
+      "kind": "output",
+      "type": "otlp",
+      "parameter": "tls.ca_file",
+      "params": {
+        "tls": {
+          "ca_file": "file:///etc/ssl/ca.pem"
+        }
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "The output TLS CA file is local."
+    },
+    {
+      "name": "accept_otlp_persistence_local_path",
+      "kind": "output",
+      "type": "otlp",
+      "parameter": "persistence.path",
+      "params": {
+        "persistence": {
+          "path": "/var/lib/otlp"
+        }
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "The output persistence directory is local."
+    },
+    {
+      "name": "accept_otlp_nested_metrics_tls_local_file",
+      "kind": "output",
+      "type": "otlp",
+      "parameter": "signals.metrics.tls.ca_file",
+      "params": {
+        "signals": {
+          "metrics": {
+            "tls": {
+              "ca_file": "file://localhost/etc/ssl/ca.pem"
+            }
+          }
+        }
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "The deeply nested metrics TLS CA file is local."
+    },
+    {
+      "name": "accept_snmp_mib_path_list",
+      "kind": "probe",
+      "type": "snmp_poll",
+      "parameter": "mib_paths",
+      "params": {
+        "mib_paths": [
+          "/usr/share/snmp/mibs",
+          "C:\\mibs"
+        ]
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "All MIB paths in the list are local."
+    },
+    {
+      "name": "accept_snmp_custom_mapping_local_metric",
+      "kind": "probe",
+      "type": "snmp_poll",
+      "parameter": "custom_mappings.metric",
+      "params": {
+        "custom_mappings": [
+          {
+            "metric": "/var/lib/snmp/metric"
+          }
+        ]
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "The custom mapping metric value is local."
+    },
+    {
+      "name": "accept_logicaldisk_local_filters",
+      "kind": "probe",
+      "type": "logicaldisk",
+      "parameter": "filters.include",
+      "params": {
+        "filters": {
+          "include": [
+            "C:\\",
+            "/"
+          ]
+        }
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "The logical-disk include filters contain only local roots."
+    },
+    {
+      "name": "accept_zabbix_comma_separated_servers",
+      "kind": "output",
+      "type": "zabbix",
+      "parameter": "server",
+      "params": {
+        "server": "zabbix-one.example.com:10051,zabbix-two.example.com:10051"
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "Both comma-separated Zabbix server values are valid."
+    },
+    {
+      "name": "unchanged paths",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "in_force": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "expect": "accepted",
+      "starts": false,
+      "reason": "The value is unchanged, so the element stays stopped."
+    },
+    {
+      "name": "added path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\server\\share\\a.log",
+          "/var/log/b.log"
+        ]
+      },
+      "in_force": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "expect": "accepted",
+      "starts": false,
+      "reason": "The existing path is retained while another path is added."
+    },
+    {
+      "name": "changed path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\\\\server\\share\\other.log"
+        ]
+      },
+      "in_force": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "Replacing an existing path is refused."
+    },
+    {
+      "name": "bookmark path moved",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "bookmark_path",
+      "params": {
+        "bookmark_path": "\\\\server\\share\\a.log"
+      },
+      "in_force": {
+        "paths": [
+          "\\\\server\\share\\a.log"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:bookmark_path",
+      "reason": "Moving the value to another parameter is refused."
+    },
+    {
+      "name": "bookmark path case change",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "bookmark_path",
+      "params": {
+        "bookmark_path": "\\\\server\\share\\A"
+      },
+      "in_force": {
+        "bookmark_path": "\\\\server\\share\\a"
+      },
+      "expect": "refused",
+      "code": "param_invalid:bookmark_path",
+      "reason": "The comparison is exact, so the case change is refused."
+    },
+    {
+      "name": "apache-endpoint-double-slashes",
+      "kind": "probe",
+      "type": "apache",
+      "parameter": "endpoint",
+      "params": {
+        "endpoint": "http://web.example.com//status//a"
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "Double slashes inside an HTTP URL are not a network path."
+    },
+    {
+      "name": "filetail-local-unc-bookmark",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "bookmark_path",
+      "params": {
+        "bookmark_path": "\\\\server\\share\\a"
+      },
+      "local": {
+        "bookmark_path": "\\\\server\\share\\a"
+      },
+      "in_force": {
+        "bookmark_path": "\\\\server\\share\\a"
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "The local file holds the value, so starting is the operator's choice."
+    },
+    {
+      "name": "filetail-corrected-local-bookmark",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "bookmark_path",
+      "params": {
+        "bookmark_path": "\\\\server\\share\\a"
+      },
+      "local": {
+        "bookmark_path": "/var/lib/a"
+      },
+      "in_force": {
+        "bookmark_path": "\\\\server\\share\\a"
+      },
+      "expect": "accepted",
+      "starts": false,
+      "reason": "The local file was corrected, so the value is now only the server's."
+    },
+    {
+      "name": "filetail-removed-local-bookmark",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "bookmark_path",
+      "params": {
+        "bookmark_path": "\\\\server\\share\\a"
+      },
+      "local": {
+        "paths": [
+          "/var/log/a.log"
+        ]
+      },
+      "in_force": {
+        "bookmark_path": "\\\\server\\share\\a"
+      },
+      "expect": "accepted",
+      "starts": false,
+      "reason": "The parameter was removed from the local file."
+    },
+    {
+      "name": "filetail-removed-local-element",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "bookmark_path",
+      "params": {
+        "bookmark_path": "\\\\server\\share\\a"
+      },
+      "in_force": {
+        "bookmark_path": "\\\\server\\share\\a"
+      },
+      "expect": "accepted",
+      "starts": false,
+      "reason": "The element was removed from the local file."
+    },
+    {
+      "name": "list_item_with_comma",
+      "kind": "probe",
+      "type": "azure_monitor",
+      "parameter": "subscription_ids",
+      "params": {
+        "subscription_ids": [
+          "11111111-1111-1111-1111-111111111111, \\\\server\\share"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:subscription_ids",
+      "reason": "Each list item is split on commas, so the share path is checked separately."
+    },
+    {
+      "name": "two_ids_in_one_list_item",
+      "kind": "probe",
+      "type": "azure_monitor",
+      "parameter": "subscription_ids",
+      "params": {
+        "subscription_ids": [
+          "11111111-1111-1111-1111-111111111111,22222222-2222-2222-2222-222222222222"
+        ]
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "The comma-separated item yields two valid subscription IDs."
+    }
+  ]
+}

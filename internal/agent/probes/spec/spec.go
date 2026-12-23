@@ -113,6 +113,13 @@ type ParamSpec struct {
 	// compared with allowed_destinations. Destination still controls
 	// whether a changed value requires a stored credential again.
 	LocalName bool `json:"local_name,omitempty"`
+	// FreeText is a pattern or a query, never a path.
+	// It is not checked for a network path when a fleet server sends it.
+	FreeText bool `json:"free_text,omitempty"`
+	// CommaList makes the parser split a string value on commas,
+	// so each item is checked on its own. For a string list, each item is split too.
+	// The published catalogue carries this setting so servers apply the same rule.
+	CommaList bool `json:"comma_list,omitempty"`
 	// TestOverridable marks a parameter a probe test may change over a local
 	// or adopted probe: a filter, an include or exclude list, a timeout, a
 	// metric selection. Anything else keeps its local value; refuse by default.

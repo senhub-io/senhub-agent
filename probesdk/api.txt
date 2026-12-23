@@ -589,6 +589,7 @@ const KindInt senhub-agent.go/internal/agent/probes/spec.ParamKind = "int"
 const KindMap senhub-agent.go/internal/agent/probes/spec.ParamKind = "map"
 const KindString senhub-agent.go/internal/agent/probes/spec.ParamKind = "string"
 const KindStringList senhub-agent.go/internal/agent/probes/spec.ParamKind = "string_list"
+func NetworkPath(params []senhub-agent.go/probesdk/spec.ParamSpec, managed map[string]any, known ...map[string]any) string
 alias ParamKind = senhub-agent.go/internal/agent/probes/spec.ParamKind
   underlying string
 func ParamNamed(params []senhub-agent.go/probesdk/spec.ParamSpec, key string) (senhub-agent.go/probesdk/spec.ParamSpec, bool)
@@ -596,6 +597,7 @@ alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field AdoptOverridable bool `json:"adopt_overridable,omitempty"`
   field Advanced bool `json:"advanced,omitempty"`
   field AlsoAccepts []string `json:"also_accepts,omitempty"`
+  field CommaList bool `json:"comma_list,omitempty"`
   field Default interface{} `json:"default,omitempty"`
   field Description string `json:"description,omitempty"`
   field Destination bool `json:"destination,omitempty"`
@@ -606,6 +608,7 @@ alias ParamSpec = senhub-agent.go/internal/agent/probes/spec.ParamSpec
   field Executable bool `json:"executable,omitempty"`
   field Fields []senhub-agent.go/internal/agent/probes/spec.ParamSpec `json:"fields,omitempty"`
   field FileOnly bool `json:"file_only,omitempty"`
+  field FreeText bool `json:"free_text,omitempty"`
   field Group string `json:"group,omitempty"`
   field HostFile bool `json:"-"`
   field Inbound bool `json:"inbound,omitempty"`
@@ -655,6 +658,7 @@ func ProbeEntryV2(p senhub-agent.go/probesdk/spec.Probe, licensed bool) senhub-a
 func Register(p senhub-agent.go/probesdk/spec.Probe)
 func Registered() []senhub-agent.go/probesdk/spec.Probe
 const SchemaVersion untyped int = 1
+func SealedNetworkPath(params []senhub-agent.go/probesdk/spec.ParamSpec, path string, value string) bool
 alias SecretRef = senhub-agent.go/internal/agent/probes/spec.SecretRef
   field Name string
   field Path string
@@ -736,6 +740,7 @@ type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
   field AdoptOverridable bool `json:"adopt_overridable,omitempty"`
   field Advanced bool `json:"advanced,omitempty"`
   field AlsoAccepts []string `json:"also_accepts,omitempty"`
+  field CommaList bool `json:"comma_list,omitempty"`
   field Default interface{} `json:"default,omitempty"`
   field Description string `json:"description,omitempty"`
   field Destination bool `json:"destination,omitempty"`
@@ -746,6 +751,7 @@ type senhub-agent.go/internal/agent/probes/spec.ParamSpec struct
   field Executable bool `json:"executable,omitempty"`
   field Fields []senhub-agent.go/internal/agent/probes/spec.ParamSpec `json:"fields,omitempty"`
   field FileOnly bool `json:"file_only,omitempty"`
+  field FreeText bool `json:"free_text,omitempty"`
   field Group string `json:"group,omitempty"`
   field HostFile bool `json:"-"`
   field Inbound bool `json:"inbound,omitempty"`
