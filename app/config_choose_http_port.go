@@ -12,15 +12,13 @@ import (
 )
 
 type chooseHTTPPortEnv struct {
-	checkDefaultPort func(string, int) error
-	checkPort        func(string, int) error
-	agentAnswers     func(configPath string) bool
+	checkPort    func(string, int) error
+	agentAnswers func(configPath string) bool
 }
 
 func defaultChooseHTTPPortEnv() chooseHTTPPortEnv {
 	return chooseHTTPPortEnv{
-		checkDefaultPort: checkDefaultHTTPPortFree,
-		checkPort:        checkHTTPPortFree,
+		checkPort: checkHTTPPortFree,
 		agentAnswers: func(configPath string) bool {
 			return daemonAnswered(collectDoctorStatus(configPath))
 		},
@@ -106,14 +104,14 @@ func runConfigChooseHTTPPort(argv []string, out io.Writer, env chooseHTTPPortEnv
 	}
 
 	if checkOnly {
-		if err := env.checkDefaultPort(bind, port); err != nil {
+		if err := env.checkPort(bind, port); err != nil {
 			return fail(fmt.Errorf("port %d is taken on %s, and the agent does not start until it is free; free it, or change it with 'senhub-agent config set http.port PORT', then restart the service", port, bind))
 		}
 		fmt.Fprintf(out, "Port %d is free on %s: nothing to change.\n", port, bind)
 		return cliexit.Unchanged
 	}
 
-	chosenPort, err := chooseDefaultHTTPPort(bind, env.checkDefaultPort)
+	chosenPort, err := chooseDefaultHTTPPort(bind, env.checkPort)
 	if err != nil {
 		return fail(fmt.Errorf("no free port from %d to %d on %s; free one of them, or set another with 'senhub-agent config set http.port PORT', then restart the service", defaultHTTPPort, lastDefaultHTTPPort, bind))
 	}

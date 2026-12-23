@@ -96,8 +96,7 @@ func fakeChooseHTTPPortEnv(taken map[int]bool, answers bool) chooseHTTPPortEnv {
 		return nil
 	}
 	return chooseHTTPPortEnv{
-		checkPort:        check,
-		checkDefaultPort: check,
+		checkPort: check,
 		agentAnswers: func(string) bool {
 			return answers
 		},

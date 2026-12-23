@@ -249,9 +249,8 @@ func TestConfigInitReplacesOnlyTheDefaultPort(t *testing.T) {
 			return nil
 		}
 		env := initEnv{
-			generate:         defaultInitEnv().generate,
-			checkPort:        check,
-			checkDefaultPort: check,
+			generate:  defaultInitEnv().generate,
+			checkPort: check,
 		}
 		code := runConfigInit(append([]string{"--config-path", filepath.Join(dir, "agent.yaml")}, argv...), &out, env)
 		return code, out.String()

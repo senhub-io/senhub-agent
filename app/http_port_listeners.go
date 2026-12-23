@@ -11,15 +11,24 @@ import (
 	gnet "github.com/shirou/gopsutil/v3/net"
 )
 
-func checkDefaultHTTPPortFree(bindAddress string, port int) error {
-	if runtime.GOOS != "windows" {
-		return checkHTTPPortFree(bindAddress, port)
+// checkHTTPPortFree keeps the installer pre-flight check: a taken port would
+// otherwise produce an install that exits 0, a service that runs, and an
+// interface that never answers, with the only trace being one line in the log.
+func checkHTTPPortFree(bindAddress string, port int) error {
+	return portCheckFor(runtime.GOOS, openHTTPPort, listTCPConnections, os.Stderr)(bindAddress, port)
+}
+
+func portCheckFor(goos string, bind func(string, int) error, list func() ([]gnet.ConnectionStat, error), notes io.Writer) func(string, int) error {
+	if goos != "windows" {
+		return bind
 	}
 
 	// Windows lets a program bind 127.0.0.1 on a port another program of the
 	// same user already holds on 0.0.0.0, even with SO_EXCLUSIVEADDRUSE, so
 	// the bind alone does not see it.
-	return checkPortWithListeners(bindAddress, port, checkHTTPPortFree, listTCPConnections, os.Stderr)
+	return func(bindAddress string, port int) error {
+		return checkPortWithListeners(bindAddress, port, bind, list, notes)
+	}
 }
 
 func listTCPConnections() ([]gnet.ConnectionStat, error) {
