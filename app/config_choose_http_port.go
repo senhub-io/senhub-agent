@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 
 	"senhub-agent.go/internal/agent/cliArgs"
 	"senhub-agent.go/internal/agent/services/configuration"
@@ -11,15 +12,15 @@ import (
 )
 
 type chooseHTTPPortEnv struct {
-	search       bool
-	checkPort    func(string, int) error
-	agentAnswers func(configPath string) bool
+	checkDefaultPort func(string, int) error
+	checkPort        func(string, int) error
+	agentAnswers     func(configPath string) bool
 }
 
 func defaultChooseHTTPPortEnv() chooseHTTPPortEnv {
 	return chooseHTTPPortEnv{
-		search:    searchesDefaultHTTPPort(),
-		checkPort: checkHTTPPortFree,
+		checkDefaultPort: checkDefaultHTTPPortFree,
+		checkPort:        checkHTTPPortFree,
 		agentAnswers: func(configPath string) bool {
 			return daemonAnswered(collectDoctorStatus(configPath))
 		},
@@ -47,9 +48,6 @@ func runConfigChooseHTTPPort(argv []string, out io.Writer, env chooseHTTPPortEnv
 	configPath, err := parseConfigPathArgs(args)
 	if err != nil {
 		return fail(err)
-	}
-	if !env.search {
-		return fail(errors.New("not available on this system"))
 	}
 
 	configPath, err = cliArgs.GetAbsoluteConfigPath(configPath)
@@ -108,14 +106,14 @@ func runConfigChooseHTTPPort(argv []string, out io.Writer, env chooseHTTPPortEnv
 	}
 
 	if checkOnly {
-		if err := env.checkPort(bind, port); err != nil {
+		if err := env.checkDefaultPort(bind, port); err != nil {
 			return fail(fmt.Errorf("port %d is taken on %s, and the agent does not start until it is free; free it, or change it with 'senhub-agent config set http.port PORT', then restart the service", port, bind))
 		}
 		fmt.Fprintf(out, "Port %d is free on %s: nothing to change.\n", port, bind)
 		return cliexit.Unchanged
 	}
 
-	chosenPort, err := chooseDefaultHTTPPort(bind, env.checkPort)
+	chosenPort, err := chooseDefaultHTTPPort(bind, env.checkDefaultPort)
 	if err != nil {
 		return fail(fmt.Errorf("no free port from %d to %d on %s; free one of them, or set another with 'senhub-agent config set http.port PORT', then restart the service", defaultHTTPPort, lastDefaultHTTPPort, bind))
 	}
@@ -130,6 +128,13 @@ func runConfigChooseHTTPPort(argv []string, out io.Writer, env chooseHTTPPortEnv
 	}
 	fmt.Fprintf(out, "Port %d was not available on %s: the agent uses port %d instead.\n", defaultHTTPPort, bind, chosenPort)
 	fmt.Fprintf(out, "It is set in %s; change it there or with 'senhub-agent config set http.port PORT'.\n", replacedPath)
-	fmt.Fprintln(out, "Restart the service to apply it: sudo systemctl restart senhub-agent")
+	fmt.Fprintf(out, "Restart the service to apply it: %s\n", restartServiceCommand(runtime.GOOS))
 	return cliexit.OK
+}
+
+func restartServiceCommand(goos string) string {
+	if goos == "windows" {
+		return "Restart-Service senhub-agent"
+	}
+	return "sudo systemctl restart senhub-agent"
 }

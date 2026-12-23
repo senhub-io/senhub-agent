@@ -54,8 +54,9 @@ func seedConfigTree(args *cliArgs.ParsedArgs) error {
 
 func testInitEnv() initEnv {
 	return initEnv{
-		generate:  seedConfigTree,
-		checkPort: func(string, int) error { return nil },
+		generate:         seedConfigTree,
+		checkPort:        func(string, int) error { return nil },
+		checkDefaultPort: func(string, int) error { return nil },
 	}
 }
 
@@ -187,6 +188,7 @@ func TestConfigInitFailures(t *testing.T) {
 	out.Reset()
 	busy := testInitEnv()
 	busy.checkPort = func(string, int) error { return errors.New("port in use") }
+	busy.checkDefaultPort = busy.checkPort
 	cfg := filepath.Join(t.TempDir(), "agent.yaml")
 	if code := runConfigInit([]string{"--config-path", cfg, "--json"}, &out, busy); code != cliexit.Failure {
 		t.Fatalf("busy port exit code = %d, want %d", code, cliexit.Failure)
