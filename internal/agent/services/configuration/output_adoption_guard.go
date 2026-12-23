@@ -26,6 +26,8 @@ type paramClass struct {
 	overridable bool
 }
 
+func (c paramClass) localOnly() bool { return c.fileOnly || c.inbound }
+
 func outputParamNamed(params []spec.ParamSpec, key string) (spec.ParamSpec, bool) {
 	for _, param := range params {
 		if param.Key == key {
@@ -188,7 +190,7 @@ func OutputAdoptionRefusal(local *StorageConfig, o extension.ManagedOutput, conf
 	if o.Enabled && (local != nil || !o.Detached) {
 		for _, path := range changed {
 			class := classifyOutputPath(out.Params, path)
-			if class.fileOnly || class.inbound {
+			if class.localOnly() {
 				return AdoptRefusedFileOnly
 			}
 		}
@@ -197,7 +199,7 @@ func OutputAdoptionRefusal(local *StorageConfig, o extension.ManagedOutput, conf
 		retainedPaths := changed[:0]
 		for _, path := range changed {
 			class := classifyOutputPath(out.Params, path)
-			if !class.fileOnly && !class.inbound {
+			if !class.localOnly() {
 				retainedPaths = append(retainedPaths, path)
 			}
 		}

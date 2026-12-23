@@ -284,7 +284,13 @@ func (h *host) ProbeCatalog() []extension.CatalogProbe {
 	return out
 }
 
-func (h *host) FullCatalog() extension.FullCatalog { return extension.RegisteredCatalog() }
+func (h *host) FullCatalog() extension.FullCatalog {
+	catalog := extension.RegisteredCatalog()
+	for i := range catalog.Outputs {
+		catalog.Outputs[i].Params = configuration.PublishedOutputParams(catalog.Outputs[i].Params)
+	}
+	return catalog
+}
 
 // releaseChannel names the update channel the local configuration asks
 // for: "beta" when include_beta is set, "stable" otherwise.
