@@ -98,7 +98,7 @@ func (lc *LocalConfiguration) loadConfiguration() error {
 		keyHeldBack = true
 	}
 
-	applyOverlays(&config, lc.configPath)
+	lc.refusals.replace(applyOverlays(&config, lc.configPath, lc.refusals.last()))
 
 	// Validate configuration
 	if err := ValidateConfiguration(&config); err != nil {
