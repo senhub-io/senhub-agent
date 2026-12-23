@@ -185,13 +185,16 @@ case_missing_list() {
     expect_refusal "$repo" "Review list missing: docs/images-reviewed.tsv"
 }
 
-case_svg_ignored() {
-    local repo=$tmp/svg-ignored
+case_plain_svg() {
+    local repo=$tmp/plain-svg
     new_repo "$repo" || return 1
     : > "$repo/docs/images-reviewed.tsv"
     printf '<svg xmlns="http://www.w3.org/2000/svg"></svg>\n' > "$repo/docs/vector.svg"
     track_all "$repo" || return 1
-    expect_success "$repo" "0 reviewed images, all unchanged."
+    expect_refusal "$repo" "Covered file absent from review list: docs/vector.svg" || return 1
+    add_review "$repo" docs/vector.svg "Checked" || return 1
+    track_all "$repo" || return 1
+    expect_success "$repo" "1 reviewed images, all unchanged."
 }
 
 case_svg_with_picture() {
@@ -231,11 +234,14 @@ case_unknown_binary() {
     new_repo "$repo" || return 1
     : > "$repo/docs/images-reviewed.tsv"
     printf 'binary\0data\n' > "$repo/docs/picture.bin"
+    printf 'binary\0data\n' > "$repo/docs/picture"
     printf 'plain text\n' > "$repo/docs/notes.txt"
     : > "$repo/docs/.gitkeep"
     track_all "$repo" || return 1
     expect_refusal "$repo" "Covered file absent from review list: docs/picture.bin" || return 1
-    rm -f "$repo/docs/picture.bin" || return 1
+    rm -f "$repo/docs/picture.bin" && track_all "$repo" || return 1
+    expect_refusal "$repo" "Covered file absent from review list: docs/picture" || return 1
+    rm -f "$repo/docs/picture" || return 1
     track_all "$repo" || return 1
     expect_success "$repo" "0 reviewed images, all unchanged."
 }
@@ -321,11 +327,11 @@ run_case "duplicate review entry" case_duplicate
 run_case "malformed sha" case_malformed_sha
 run_case "TODO note" case_todo_note
 run_case "missing list" case_missing_list
-run_case "svg ignored" case_svg_ignored
+run_case "plain svg" case_plain_svg
 run_case "svg holding a picture" case_svg_with_picture
 run_case "svg holding upper-case data" case_svg_upper_case_data
 run_case "svgz" case_svgz
-run_case "binary of unknown type under docs" case_unknown_binary
+run_case "binary of unknown type or without extension under docs" case_unknown_binary
 run_case "--line output accepted after replacing TODO" case_line_output_accepted
 run_case "--line unknown file exits 2" case_line_unknown
 run_case "image outside docs is covered" case_outside_docs

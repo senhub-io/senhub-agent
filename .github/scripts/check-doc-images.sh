@@ -20,15 +20,10 @@ EOF
 
 is_covered() {
     local ext
-    case "$1" in
-        *.*) ;;
-        *) return 1 ;;
-    esac
     ext=${1##*.}
     ext=$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')
     case "$ext" in
-        webp|png|apng|jpg|jpeg|jfif|heic|heif|gif|bmp|tif|tiff|avif|ico|pdf|mp4|webm|svgz) return 0 ;;
-        svg) git grep --cached -qiE 'data:|<image' -- ":(literal)$1" ;;
+        webp|png|apng|jpg|jpeg|jfif|heic|heif|gif|bmp|tif|tiff|avif|ico|pdf|mp4|webm|svg|svgz) return 0 ;;
         *) [[ "$1" == docs/* && -n "$(git ls-files --eol -- ":(literal)$1" | grep '^i/-text')" ]] ;;
     esac
 }
