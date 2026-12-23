@@ -49,7 +49,7 @@ func reloadLog(t *testing.T, yamlText string) string {
 		eventNotifier: NewEventNotifier(base),
 	}
 	lc.storeData(LocalConfigurationData{})
-	if err := lc.reloadConfiguration(); err != nil {
+	if err := lc.Reload(); err != nil {
 		t.Fatalf("reloadConfiguration: %v", err)
 	}
 	return buf.String()
