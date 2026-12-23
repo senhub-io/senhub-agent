@@ -41,7 +41,7 @@ func TestOutputsCatalogOmitsFileOnlyAndConfigWritesFileParam(t *testing.T) {
 		t.Fatalf("POST otlp output: status %d, response %#v", code, response)
 	}
 
-	contents, err := os.ReadFile(filepath.Join(dir, "strategies.d", "50-otlp.yaml"))
+	contents, err := os.ReadFile(filepath.Join(dir, "strategies.d", "50-otlp.yaml")) // #nosec G304 - file under t.TempDir()
 	if err != nil {
 		t.Fatalf("read generated otlp strategy: %v", err)
 	}
