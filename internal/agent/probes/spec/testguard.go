@@ -17,20 +17,15 @@ func (s Probe) UsesAmbientCredentials() bool {
 	return s.AmbientCredentials == nil || *s.AmbientCredentials
 }
 
-// Param returns the top-level parameter spec with that key.
+// Param returns the top-level parameter spec with that key or other name.
 func (s Probe) Param(key string) (ParamSpec, bool) {
-	for _, param := range s.Params {
-		if param.Key == key {
-			return param, true
-		}
-	}
-	return ParamSpec{}, false
+	return ParamNamed(s.Params, key)
 }
 
 // IsTarget reports whether the top-level key says where the probe connects:
 // declared Destination, or recognised by IsTargetParam.
 func (s Probe) IsTarget(key string) bool {
-	if param, ok := s.Param(key); ok && param.Destination {
+	if param, ok := s.Param(key); ok && (param.Destination || IsTargetParam(param.Key)) {
 		return true
 	}
 	return IsTargetParam(key)
