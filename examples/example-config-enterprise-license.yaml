@@ -31,7 +31,7 @@ storage:
     params:
       port: 8080
       bind_address: "0.0.0.0"  # Listen on all interfaces
-      endpoints: ["prtg", "web", "nagios", "senhub"]
+      endpoints: ["prtg", "web", "nagios"]
 
 # Probes configuration - ALL PROBES AUTHORIZED
 probes:
