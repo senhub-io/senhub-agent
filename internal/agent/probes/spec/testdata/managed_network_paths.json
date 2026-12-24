@@ -1,5 +1,5 @@
 {
-  "description": "Each case is one parameter of a probe or output that a revision defines, and whether the agent accepts the revision. local is the same element in the agent's own file, for an adoption; in_force is the same element in the revision already applied. A value identical at the same place in either one is not a change. On accepted cases, starts says whether the agent then runs the element as the revision defines it. Only the local file counts for that, so a value held only by the revision in force is accepted but not run. detach means the revision asks to detach the local element. in_force_detach means the same element was already detached in the revision in force. When detach is true and in_force_detach is absent, a value held by local or in_force does not count.",
+  "description": "Each case is one parameter of a probe or output that a revision defines, and whether the agent accepts the revision. local is the same element in the agent's own file, for an adoption; in_force is the same element in the revision already applied. A value identical at the same place in either one is not a change. On accepted cases, starts says whether the agent then runs the element as the revision defines it. Only the local file counts for that, so a value held only by the revision in force is accepted but not run. detach means the revision asks to detach the local element. in_force_detach means the same element was already detached in the revision in force. When detach is true and in_force_detach is absent, a value held by local or in_force does not count. The verdict covers the network path check alone. An output parameter naming a host file is accepted here and is still refused by the agent with param_file_only unless the local file holds the same value.",
   "code": "param_invalid",
   "cases": [
     {
@@ -1118,6 +1118,120 @@
       "expect": "refused",
       "code": "param_invalid:persistence.path",
       "reason": "Turning on detach invalidates the unchanged output network path."
+    },
+    {
+      "name": "alias_unchanged_in_force",
+      "kind": "probe",
+      "type": "mysql",
+      "parameter": "tls.ca_cert",
+      "params": {
+        "tls": {
+          "ca_cert": "\\\\server\\share\\ca.pem"
+        }
+      },
+      "in_force": {
+        "tls": {
+          "ca_cert": "\\\\server\\share\\ca.pem"
+        }
+      },
+      "expect": "accepted",
+      "starts": false,
+      "reason": "The value and parameter name are unchanged in force."
+    },
+    {
+      "name": "alias_replaces_name_in_force",
+      "kind": "probe",
+      "type": "mysql",
+      "parameter": "tls.ca_cert",
+      "params": {
+        "tls": {
+          "ca_cert": "\\\\server\\share\\ca.pem"
+        }
+      },
+      "in_force": {
+        "tls": {
+          "ca_file": "\\\\server\\share\\ca.pem"
+        }
+      },
+      "expect": "refused",
+      "code": "param_invalid:tls.ca_cert",
+      "reason": "The value is held in force under a different parameter name."
+    },
+    {
+      "name": "name_replaces_alias_in_force",
+      "kind": "probe",
+      "type": "mysql",
+      "parameter": "tls.ca_file",
+      "params": {
+        "tls": {
+          "ca_file": "\\\\server\\share\\ca.pem"
+        }
+      },
+      "in_force": {
+        "tls": {
+          "ca_cert": "\\\\server\\share\\ca.pem"
+        }
+      },
+      "expect": "refused",
+      "code": "param_invalid:tls.ca_file",
+      "reason": "The value is held in force under a different parameter name."
+    },
+    {
+      "name": "alias_unchanged_in_local_file",
+      "kind": "probe",
+      "type": "mysql",
+      "parameter": "tls.ca_cert",
+      "params": {
+        "tls": {
+          "ca_cert": "\\\\server\\share\\ca.pem"
+        }
+      },
+      "local": {
+        "tls": {
+          "ca_cert": "\\\\server\\share\\ca.pem"
+        }
+      },
+      "expect": "accepted",
+      "starts": true,
+      "reason": "The local file holds the same value under the same name."
+    },
+    {
+      "name": "alias_replaces_name_in_local_file",
+      "kind": "probe",
+      "type": "mysql",
+      "parameter": "tls.ca_cert",
+      "params": {
+        "tls": {
+          "ca_cert": "\\\\server\\share\\ca.pem"
+        }
+      },
+      "local": {
+        "tls": {
+          "ca_file": "\\\\server\\share\\ca.pem"
+        }
+      },
+      "expect": "refused",
+      "code": "param_invalid:tls.ca_cert",
+      "reason": "The local file holds the value under a different parameter name."
+    },
+    {
+      "name": "name_replaces_alias_in_local_file",
+      "kind": "probe",
+      "type": "mysql",
+      "parameter": "tls.ca_file",
+      "params": {
+        "tls": {
+          "ca_file": "\\\\server\\share\\ca.pem"
+        }
+      },
+      "local": {
+        "tls": {
+          "ca_cert": "\\\\server\\share\\ca.pem"
+        }
+      },
+      "expect": "refused",
+      "code": "param_invalid:tls.ca_file",
+      "reason": "The local file holds the value under a different parameter name."
     }
   ]
 }

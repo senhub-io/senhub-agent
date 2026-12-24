@@ -152,7 +152,7 @@ The endpoint, the CLI flag and the dashboard card behave identically on Windows,
 | OS | Recommended checkpoint path |
 |---|---|
 | Linux | `/var/lib/senhub-agent/otlp-checkpoint` |
-| Windows | `C:\SenHub\state\otlp-checkpoint` |
+| Windows | `C:\ProgramData\SenHub\otlp-checkpoint` |
 | macOS | `/usr/local/senhub/state/otlp-checkpoint` |
 
 The directory must be writable by the user the agent runs as. Under the shipped systemd unit that is the `senhub` system user — make sure `/var/lib/senhub-agent/` is owned by it.
