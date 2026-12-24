@@ -203,6 +203,9 @@ type LocalConfiguration struct {
 	// agentKeyHeld tracks whether a changed file key is held back until restart.
 	agentKeyHeld atomic.Bool
 
+	// refusals suppresses refusal warnings repeated by unchanged reloads.
+	refusals refusalLog
+
 	// lastCacheRetention is the retention GetCacheConfig last announced, so a
 	// value that has not changed is not re-announced on every call.
 	lastCacheRetention atomic.Int32

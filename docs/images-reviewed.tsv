@@ -1,0 +1,106 @@
+# Images and PDF files of this repository, each checked before it was added.
+# sha256, path, review date, what was checked. See .github/scripts/check-doc-images.sh.
+d69998f34c0d72cfc1db325c9366653269de76dfa749ac05c513a9e8e45c16da	docs/user-guide/docs/images/cli/config-check.webp	2026-12-23	terminal output, full size: no key, host or customer name
+56a1fe64a0a946e9678fecab6e6aefa10ebe30f21d9d72638cf9a7539c555b25	docs/user-guide/docs/images/cli/update-list.webp	2026-12-23	terminal output, full size: no key, host or customer name
+eb56f9319862a518c3c002152cb34d22addd668e3995a81786000a2214fe2ebe	docs/user-guide/docs/images/installation/windows-service-running.webp	2026-12-23	services window, full size: only Windows services and the agent
+fb9ae57d27ac7faf585683b7e0971cadabdef99cfacc0db2a52f4854de68acb7	docs/user-guide/docs/images/web-interface/output-editor.webp	2026-12-23	console, full size: example host and identifiers only
+66206e580522038f85099b60afab474c33ff3a1797709214bb0c90f971f5e611	docs/user-guide/docs/images/web-interface/outputs.webp	2026-12-23	console, full size: example host and identifiers only
+361cab0067659e060afdfc246b5f98958ca08dc1f2bd0c5067252c8be9ebd34a	docs/user-guide/docs/images/web-interface/overview.webp	2026-12-23	console, full size: example host and identifiers only
+0bbf46b5dde84f7d574af20a70fe13e15ff4c5e16ca963662748affc82d0cef6	docs/user-guide/docs/images/web-interface/probe-editor.webp	2026-12-23	console, full size: example host and identifiers only
+acf4dc4562c37a0b5a00a7c535c011f100e3da27a3504c5b62bfec3d33700fd0	docs/user-guide/docs/images/web-interface/probe-types.webp	2026-12-23	console, full size: example host and identifiers only
+bd70b986da7bd7d93cbf71a66333f3f0e8ea409cf8ff4bdbd85334bcdf87c642	docs/user-guide/docs/images/web-interface/probes.webp	2026-12-23	console, full size: example host and identifiers only
+dcd71c9b1098555287188ea4011f019e8efb685fa8f6d9c67c9571aa0f799c9b	docs/user-guide/docs/images/web-interface/sensor-urls.webp	2026-12-23	console, full size: example host and identifiers only
+d3321522d1d151b41c1377f8f60b5e59ef15b395a41370057f87b932b29b38e1	docs/user-guide/docs/images/web-interface/settings.webp	2026-12-23	console, full size: example host and identifiers only
+07282938935c809ea952d6f7d98332a6f78fbe5d3868e146b520c4307b612405	docs/user-guide/docs/images/web-interface/prtg-sensor-setup.webp	2026-12-23	PRTG form, full size: local address and example key only
+97696ec81fa3dadb94ad4c50ff683e5fc98d4bbac8aa529ab3202e40c08e27ee	docs/user-guide/docs/license/contrat-de-licence-senhub-agent.pdf	2026-12-23	text searched: publisher details only, no customer
+83cb3e8a0b5c195b0ab21f7ff38ab68f10f5b28c7af4dcfb8ca49ca230c772a7	docs/user-guide/docs/license/senhub-agent-license-agreement.pdf	2026-12-23	text searched: publisher details only, no customer
+5e6acc81091885cfdd5ce6a3162ae1e28aef1c341afc2745a6d8191a2f0e6ea5	internal/agent/services/data_store/strategies/http/web/logo-senhubagent.png	2026-12-23	logo
+85f1135ceb83359807bf50cd81fedc8b01fe96b8741a1a3f667fbfcae097ceab	packaging/windows/banner.bmp	2026-12-23	installer artwork
+2c13c990914fe1c457df0bda8cf081e9016bb180269e6f132a3a65b71e712469	packaging/windows/dialog.bmp	2026-12-23	installer artwork
+980db8501a47e3d24adf039528f071c35732b3024feaa7ee422a50c834628e7c	packaging/windows/senhub.ico	2026-12-23	installer artwork
+105cb1eac5b816ce62ba4a5d7a0a17536f444f90b3e6c8ecdebc668640e39c49	docs/user-guide/docs/assets/probe-logos/modbus.svg	2026-12-23	product logo, picture inside opened, nothing else
+79480f7bffb56f81c056ceec4884764ed089c3cafafd514df7f8b34cf7eaf224	docs/user-guide/docs/assets/probe-logos/redfish.svg	2026-12-23	product logo, picture inside opened, nothing else
+cb0104366894f5ff32cce44381fe01215fb9f7afefdc0f2abbd07e716025274e	docs/user-guide/docs/assets/probe-logos/wildfly.svg	2026-12-23	product logo, picture inside opened, nothing else
+fa39c22cb74faceec6540222938cead7c73fb4ac30d6b2d520d98c421c17d4cb	docs/user-guide/docs/assets/favicon.svg	2026-12-23	product logo or icon, displayed, nothing else
+0ce0e9ad11f1856c16b2579f0947d93c6c2cf9ae4140c59bb4e697640076631e	docs/user-guide/docs/assets/logo.svg	2026-12-23	product logo or icon, displayed, nothing else
+998efe43ff8f6f2bcaba91a77692904de946d466a22818cb55d81fb9d6953c5a	docs/user-guide/docs/assets/probe-logos/activemq.svg	2026-12-23	product logo or icon, displayed, nothing else
+c23a168ba21583a323be71afdb90fd9f51a67f9737cc327828f863741b14d2e5	docs/user-guide/docs/assets/probe-logos/ad_hybrid.svg	2026-12-23	product logo or icon, displayed, nothing else
+302642204dac7b8342b359d3fe2341c0d09ef40af49fd9c196c3e305bd614477	docs/user-guide/docs/assets/probe-logos/apache.svg	2026-12-23	product logo or icon, displayed, nothing else
+c7cee5f543f0ef860ec458e80a47c6fa23daa7a100b316b3b4ad34952275741c	docs/user-guide/docs/assets/probe-logos/azure_container_apps.svg	2026-12-23	product logo or icon, displayed, nothing else
+7a244a8d7260e84be5c904185db7b04994fe6ed345e2b224163bc5f7e3d97ce0	docs/user-guide/docs/assets/probe-logos/azure_log_query.svg	2026-12-23	product logo or icon, displayed, nothing else
+1396f59a7d8fd7505a423842b987c9b343a092263d1ab5c7b0d94d58d8b17448	docs/user-guide/docs/assets/probe-logos/azure_monitor.svg	2026-12-23	product logo or icon, displayed, nothing else
+a38ac4b899da5553d6a40cd962109e5fd71c9bcff53db8977e62276a527f648c	docs/user-guide/docs/assets/probe-logos/cassandra.svg	2026-12-23	product logo or icon, displayed, nothing else
+512c9abcd4d1bba85d3e14c88e38522c7277d18287a2e4ad6efa6f8694278139	docs/user-guide/docs/assets/probe-logos/ceph.svg	2026-12-23	product logo or icon, displayed, nothing else
+59b0bdeb1a11febb6d11fdc89b99b5163927f5b282065650c69ad265e71ce718	docs/user-guide/docs/assets/probe-logos/chrony.svg	2026-12-23	product logo or icon, displayed, nothing else
+26caf1a89dadaa83dcf51281507f878077d04bf5f2286f6cad16232357866588	docs/user-guide/docs/assets/probe-logos/citrix.svg	2026-12-23	product logo or icon, displayed, nothing else
+56b721320616172170bb817a949dd88f71a52254b07caeec6589d0ff9d363cb5	docs/user-guide/docs/assets/probe-logos/clickhouse.svg	2026-12-23	product logo or icon, displayed, nothing else
+3c008800f6c98fd81c6f0e6494f5033cf5a4ca8e6e36b7fcab7382dc1ae0fffd	docs/user-guide/docs/assets/probe-logos/consul.svg	2026-12-23	product logo or icon, displayed, nothing else
+1863b700a4dc0e494b0d928b8e93c6f026991df2896de8f4ab15ddca2010fe9d	docs/user-guide/docs/assets/probe-logos/couchdb.svg	2026-12-23	product logo or icon, displayed, nothing else
+9fb462261b4a2a981a3ae69da1bb68d564b5aca972a360c2c73aeafd0c6ab7e9	docs/user-guide/docs/assets/probe-logos/cpu.svg	2026-12-23	product logo or icon, displayed, nothing else
+e880fdca5cbb66a4f207cb959e46638faca361bd02ae680b0bb9e1f3de4e4b82	docs/user-guide/docs/assets/probe-logos/dns-latency.svg	2026-12-23	product logo or icon, displayed, nothing else
+ba1fb157870b2ec02e054aed42154ac7418e25af91ec321fd328d17cad4023cd	docs/user-guide/docs/assets/probe-logos/docker.svg	2026-12-23	product logo or icon, displayed, nothing else
+698802b0b724880c41eb3fa8715f29891debf93a85d8fb71e39f230a6a37f727	docs/user-guide/docs/assets/probe-logos/elasticsearch.svg	2026-12-23	product logo or icon, displayed, nothing else
+df8b8caf4cf8763be5932dc58d7272c03e50fc4dcfdf7eaee4a28a34d6ac5b7d	docs/user-guide/docs/assets/probe-logos/envoy.svg	2026-12-23	product logo or icon, displayed, nothing else
+c67ac166891581be5ea2894012a1671d8dd10d6ff8135d15c5c20e851c68cd90	docs/user-guide/docs/assets/probe-logos/event.svg	2026-12-23	product logo or icon, displayed, nothing else
+80a04745948a80bc534ca45e785c7e7c8644b5d555a4b8335576bd5e03021caf	docs/user-guide/docs/assets/probe-logos/exchange_online.svg	2026-12-23	product logo or icon, displayed, nothing else
+5b20139e03b49a23744c867276cc55dc84c8215a414cbe9da2e7da95e75b7686	docs/user-guide/docs/assets/probe-logos/exec.svg	2026-12-23	product logo or icon, displayed, nothing else
+289eeaf28f76d84fd364947b0e5237f0793773b02e79fba91b5b0b4a802bd8a9	docs/user-guide/docs/assets/probe-logos/filetail.svg	2026-12-23	product logo or icon, displayed, nothing else
+dc1255734621bcd683e004922fe04b8e33da4dd90fba603f2bd7af84de9cd4d1	docs/user-guide/docs/assets/probe-logos/haproxy.svg	2026-12-23	product logo or icon, displayed, nothing else
+23ac9fa0ec926b3dd5c1bec7f2d1b5c3e2ee07ed9139f630667d86d081dea919	docs/user-guide/docs/assets/probe-logos/http-check.svg	2026-12-23	product logo or icon, displayed, nothing else
+f6d9dd272e5bf299ade9043b380774d771a2dc51c1895223e008422afc61033c	docs/user-guide/docs/assets/probe-logos/hyperv.svg	2026-12-23	product logo or icon, displayed, nothing else
+f6d9dd272e5bf299ade9043b380774d771a2dc51c1895223e008422afc61033c	docs/user-guide/docs/assets/probe-logos/hyperv_ha.svg	2026-12-23	product logo or icon, displayed, nothing else
+5093c1de3f737c175b6c524e9cb6c62ebd2eb3672bb6d10e6bef904c3a891764	docs/user-guide/docs/assets/probe-logos/ibmi.svg	2026-12-23	product logo or icon, displayed, nothing else
+0448cd0bd40a7d1a92f5dc4413caa11cc5b74516e55fd7c41f15d5c1bcd2fb1a	docs/user-guide/docs/assets/probe-logos/icmp-check.svg	2026-12-23	product logo or icon, displayed, nothing else
+1b58e02a49baf272eb7effbfa29d7641ba7166ad049564ba13eb919302b7409a	docs/user-guide/docs/assets/probe-logos/influxdb.svg	2026-12-23	product logo or icon, displayed, nothing else
+287e50b35f4016dd816bbef6aa2ee5247b0b939dd6709d9a7fccba3994a41f81	docs/user-guide/docs/assets/probe-logos/ipmi.svg	2026-12-23	product logo or icon, displayed, nothing else
+c382bb16bde373c903fd9f2b535b0f10395e4131073ed7b0c786990622b8e8be	docs/user-guide/docs/assets/probe-logos/jenkins.svg	2026-12-23	product logo or icon, displayed, nothing else
+e64804c91c53daee5ab4c83f466b90b3daca2e219d91deab06e68ccae06d7d3d	docs/user-guide/docs/assets/probe-logos/kafka.svg	2026-12-23	product logo or icon, displayed, nothing else
+76037c7167ffdf86e7e014871ba0f42faa38e016c4e5a40aa3b3b011ce789587	docs/user-guide/docs/assets/probe-logos/kubernetes.svg	2026-12-23	product logo or icon, displayed, nothing else
+5c3b1603cef1303295aa3f96b738cc5df018ce76642e3f0183b519aed9a18d39	docs/user-guide/docs/assets/probe-logos/linux-logs.svg	2026-12-23	product logo or icon, displayed, nothing else
+682e9cb6a7cae887abd5196fd439192b562882d7ca4d40d3f2043c5a0e50c7cb	docs/user-guide/docs/assets/probe-logos/load-webapp.svg	2026-12-23	product logo or icon, displayed, nothing else
+0230b2c8a55c468f697daf6b9b7b5373500144484991d7cf7398a4d126f030d3	docs/user-guide/docs/assets/probe-logos/logicaldisk.svg	2026-12-23	product logo or icon, displayed, nothing else
+bf5fba17b8136030b27fa09d9053e5cf03d6be406cb7d73515a508914a826c20	docs/user-guide/docs/assets/probe-logos/memcached.svg	2026-12-23	product logo or icon, displayed, nothing else
+aefe822aadc21b7df39449fb8310119f2cbc129da2d0aa96794406d97bbe8684	docs/user-guide/docs/assets/probe-logos/memory.svg	2026-12-23	product logo or icon, displayed, nothing else
+cf259f556e99f2df9056e60f34ef0eed3eeb4d096dec34f251b0f7a3a5c76fdd	docs/user-guide/docs/assets/probe-logos/mongodb.svg	2026-12-23	product logo or icon, displayed, nothing else
+c65dcef8dbddedf50aeebcfff79f9ff941e858614e683b5b5e040ca555732028	docs/user-guide/docs/assets/probe-logos/mssql.svg	2026-12-23	product logo or icon, displayed, nothing else
+c65dcef8dbddedf50aeebcfff79f9ff941e858614e683b5b5e040ca555732028	docs/user-guide/docs/assets/probe-logos/mssql_ha.svg	2026-12-23	product logo or icon, displayed, nothing else
+df58ab1e11500e6862bb2c53fbbe688e21b40758cd09090f2283649268f27872	docs/user-guide/docs/assets/probe-logos/mysql.svg	2026-12-23	product logo or icon, displayed, nothing else
+fb3f6bab51107b99d41fba12c0dd4ad1526550e1a9ed6292d4bdc9779b7275c7	docs/user-guide/docs/assets/probe-logos/nats.svg	2026-12-23	product logo or icon, displayed, nothing else
+f835aedefe7a090f30b9d7fe42eafea3e92242be532ac4c0dd0e39399c194f9f	docs/user-guide/docs/assets/probe-logos/netscaler.svg	2026-12-23	product logo or icon, displayed, nothing else
+899fd7abda9ee2e98c541db58ba35b44bfbb2d2bf909f1f756183e404e7ecd68	docs/user-guide/docs/assets/probe-logos/network.svg	2026-12-23	product logo or icon, displayed, nothing else
+14e77ea88f50ee3ebcf43919b91e545292673ec35b21bee32ad1f230ee5004bd	docs/user-guide/docs/assets/probe-logos/nginx.svg	2026-12-23	product logo or icon, displayed, nothing else
+d320851642892f312d52016a8a673f8b39266018b47ac90c34442c528faf8e62	docs/user-guide/docs/assets/probe-logos/ntp.svg	2026-12-23	product logo or icon, displayed, nothing else
+db04aa87719392f22aa280fa0c9086d70d9e805024749747676fea820f7b00b4	docs/user-guide/docs/assets/probe-logos/nvidia.svg	2026-12-23	product logo or icon, displayed, nothing else
+01601179a41447124e39c41ce46cec0ce18c7cdef77293b8eb070e0d93f1bee7	docs/user-guide/docs/assets/probe-logos/opensearch.svg	2026-12-23	product logo or icon, displayed, nothing else
+99f233cd463795464827f96eef22ba5344df189ef726cd76ffc05aa263008a9e	docs/user-guide/docs/assets/probe-logos/oracle.svg	2026-12-23	product logo or icon, displayed, nothing else
+99f233cd463795464827f96eef22ba5344df189ef726cd76ffc05aa263008a9e	docs/user-guide/docs/assets/probe-logos/oracle_enterprise.svg	2026-12-23	product logo or icon, displayed, nothing else
+7bcc8fc0c6ae1aee69341de48c89ae09d419ccc083ee00717e6d5436ad0d92b0	docs/user-guide/docs/assets/probe-logos/os-updates.svg	2026-12-23	product logo or icon, displayed, nothing else
+e58e9c5b51e396e95a8370ddecb307f5423dea88d5f4b781a269425f25669b1c	docs/user-guide/docs/assets/probe-logos/otlp-receiver.svg	2026-12-23	product logo or icon, displayed, nothing else
+73160274ce28c2cf01020519a08c959ae1922df0548da0a895ab4baff314f0dc	docs/user-guide/docs/assets/probe-logos/php-fpm.svg	2026-12-23	product logo or icon, displayed, nothing else
+cf2843731961ca304926411bf7e6bb4a07ec8b033ef36069297a6c93d3e71f08	docs/user-guide/docs/assets/probe-logos/ping-gateway.svg	2026-12-23	product logo or icon, displayed, nothing else
+366bdddd9a947587b0ef59dead705efec0036e76eea07240836f90c91de431bb	docs/user-guide/docs/assets/probe-logos/ping-webapp.svg	2026-12-23	product logo or icon, displayed, nothing else
+bc45b1c56d0b1501dea387dbec4fda450d2ebc35244a620791815509d8c41dba	docs/user-guide/docs/assets/probe-logos/postgresql.svg	2026-12-23	product logo or icon, displayed, nothing else
+ae54d23986bac617dbfbae0c78dfc88e1630a2ba3b2ca36c904b95c5b10eaa0b	docs/user-guide/docs/assets/probe-logos/powerstore.svg	2026-12-23	product logo or icon, displayed, nothing else
+61aed66d41b5a1fb56a92022016b6f68935cb7974aaf34226b3b809d2f67b978	docs/user-guide/docs/assets/probe-logos/process.svg	2026-12-23	product logo or icon, displayed, nothing else
+aae7efa90a77c233d051d1d5a8b1ed9e78f39d357364be8c2f1d9383a476d027	docs/user-guide/docs/assets/probe-logos/prometheus-scrape.svg	2026-12-23	product logo or icon, displayed, nothing else
+6cac1715d1b2509dfd1506a9e63254d67792f0c1fd944cb0914396c64b9846c7	docs/user-guide/docs/assets/probe-logos/proxmox.svg	2026-12-23	product logo or icon, displayed, nothing else
+70c912a56a0ea6b2086c9ff594afe572a574044dae9548cc9174de760c298b85	docs/user-guide/docs/assets/probe-logos/pulsar.svg	2026-12-23	product logo or icon, displayed, nothing else
+449b269ad68813ee98dc472d8aa5c15a0c42111030fdb0cddcdb6ec42308cedf	docs/user-guide/docs/assets/probe-logos/rabbitmq.svg	2026-12-23	product logo or icon, displayed, nothing else
+4245419834dd111d83a8ed645a2e305c67faa0af5c5b864eb5f0991de156034c	docs/user-guide/docs/assets/probe-logos/redis.svg	2026-12-23	product logo or icon, displayed, nothing else
+12a408cc9dbc3ce910d8fe36c71361c84f09d6d35d96cb3887a86694d396b6a9	docs/user-guide/docs/assets/probe-logos/smart.svg	2026-12-23	product logo or icon, displayed, nothing else
+17f5ad7f82d27b57411bd6d1f01b40a81b92905d25945e847eb70e25a534e23b	docs/user-guide/docs/assets/probe-logos/snmp-poll.svg	2026-12-23	product logo or icon, displayed, nothing else
+c50947934d103ddcea705c4524096cdcdca539c9b74e76c0c7355fc4ee4d612d	docs/user-guide/docs/assets/probe-logos/snmp-trap.svg	2026-12-23	product logo or icon, displayed, nothing else
+a82c58f224742455db9da2862220372dde651962418c595ebb6daff97bc51508	docs/user-guide/docs/assets/probe-logos/solr.svg	2026-12-23	product logo or icon, displayed, nothing else
+ba1fb157870b2ec02e054aed42154ac7418e25af91ec321fd328d17cad4023cd	docs/user-guide/docs/assets/probe-logos/swarm.svg	2026-12-23	product logo or icon, displayed, nothing else
+b18aa38285b1cefa24d35503717145de053f6194b60dcc469b75056b56c7ff65	docs/user-guide/docs/assets/probe-logos/syslog.svg	2026-12-23	product logo or icon, displayed, nothing else
+4e72a6767e1fd0dd4ecfc42fd4667293b66ef458a32b9520a5a09875e29971e8	docs/user-guide/docs/assets/probe-logos/systemd.svg	2026-12-23	product logo or icon, displayed, nothing else
+cb26b8e2fe6b9d2515b7342fed5dec25e8b56b008ea53d88bf5bec9cba125a7f	docs/user-guide/docs/assets/probe-logos/tcp-dial.svg	2026-12-23	product logo or icon, displayed, nothing else
+5c672b73d22420c9107714a9447aef81939618cefb202ee0e7c86fa90ba67c4f	docs/user-guide/docs/assets/probe-logos/tomcat.svg	2026-12-23	product logo or icon, displayed, nothing else
+62007bce6173f780f374d2b06b3bbc6b61783dcb0c2a67518efbb86db40d3cde	docs/user-guide/docs/assets/probe-logos/unifi.svg	2026-12-23	product logo or icon, displayed, nothing else
+b43fc72f45ba0a0c69f8242ca2e7ba73bf8fb0be8ae34ec03821257425f4e011	docs/user-guide/docs/assets/probe-logos/varnish.svg	2026-12-23	product logo or icon, displayed, nothing else
+3a309490ec53bbeafa00b93939ca328e850ee18c457ec4a4e4b81d50050ecdbd	docs/user-guide/docs/assets/probe-logos/veeam.svg	2026-12-23	product logo or icon, displayed, nothing else
+c0cb65590c7c36739c6adfbc0316070881e6173172831b502930014e55ae6fcb	docs/user-guide/docs/assets/probe-logos/vsphere_ha.svg	2026-12-23	product logo or icon, displayed, nothing else
+1832d16c319ace97b6d9dfc59ab515e9f25a3d0bb77d13ada42158a9decc0fe2	docs/user-guide/docs/assets/probe-logos/wifi-signal-strength.svg	2026-12-23	product logo or icon, displayed, nothing else
+f6d9dd272e5bf299ade9043b380774d771a2dc51c1895223e008422afc61033c	docs/user-guide/docs/assets/probe-logos/windows-eventlog.svg	2026-12-23	product logo or icon, displayed, nothing else
+f6d9dd272e5bf299ade9043b380774d771a2dc51c1895223e008422afc61033c	docs/user-guide/docs/assets/probe-logos/windows-services.svg	2026-12-23	product logo or icon, displayed, nothing else
+2cffa18970af70845decbd8a56642175484842a8d1ca492caff2395a9d87e781	docs/user-guide/docs/assets/probe-logos/zookeeper.svg	2026-12-23	product logo or icon, displayed, nothing else

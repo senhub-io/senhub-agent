@@ -28,13 +28,9 @@ type paramClass struct {
 
 func (c paramClass) localOnly() bool { return c.fileOnly || c.inbound }
 
+// A protected setting stays protected under every name its specification accepts.
 func outputParamNamed(params []spec.ParamSpec, key string) (spec.ParamSpec, bool) {
-	for _, param := range params {
-		if param.Key == key {
-			return param, true
-		}
-	}
-	return spec.ParamSpec{}, false
+	return spec.ParamNamed(params, key)
 }
 
 func classifyOutputPath(params []spec.ParamSpec, path []string) paramClass {
@@ -181,11 +177,9 @@ func OutputAdoptionRefusal(local *StorageConfig, o extension.ManagedOutput, conf
 		return AdoptRefusedUnknownOutput + ":" + invalid
 	}
 
-	respelled := respellHeaders(out.Params, localParams, merged)
+	respelled := respellLocal(out.Params, localParams, merged)
 	var changed [][]string
-	for _, key := range adoptionSortedKeys(merged) {
-		diffOutputPaths([]string{key}, convertMapTypes(respelled[key]), convertMapTypes(merged[key]), &changed)
-	}
+	diffOutputPaths(nil, convertMapTypes(respelled), convertMapTypes(merged), &changed)
 
 	if o.Enabled && (local != nil || !o.Detached) {
 		for _, path := range changed {

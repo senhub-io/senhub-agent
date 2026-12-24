@@ -57,6 +57,11 @@ type ParamSpec struct {
 	// same meaning (tls.ca_cert for ca_file), so the guard test does not
 	// flag them and the configurator writes the canonical one.
 	AlsoAccepts []string `json:"also_accepts,omitempty"`
+	// AliasTurnsOn maps an AlsoAccepts name to a sibling boolean key.
+	// A whole-number value above zero also turns that key on, supporting
+	// old settings a parser split in two. Removing a merged name must not
+	// turn the sibling off. Agent-internal; omitted from the published catalogue.
+	AliasTurnsOn map[string]string `json:"-"`
 	// Essential marks a parameter the probe does nothing useful without,
 	// even though the parser accepts its absence (a database user, an
 	// SNMP community). The console asks for it before anything optional;

@@ -25,7 +25,7 @@ func init() {
 			{Key: "max_replication_lag_seconds", Kind: probes.KindDuration, Default: "300s", Group: "replication", TestOverridable: true, Description: "Lag past which a replica counts as unhealthy; 0 turns the lag term off"},
 			{Key: "per_database", Kind: probes.KindBool, Default: false, AlsoAccepts: []string{"expose_per_database"}, Group: "detail", TestOverridable: true, Description: "Emit per-database metrics"},
 			{Key: "per_table", Kind: probes.KindBool, Default: false, Group: "detail", TestOverridable: true, Description: "Emit per-table metrics for the largest tables; needs per_database"},
-			{Key: "top_n_tables", Kind: probes.KindInt, Default: 20, AlsoAccepts: []string{"expose_top_tables"}, Group: "detail", TestOverridable: true, Description: "How many tables per_table covers"},
+			{Key: "top_n_tables", Kind: probes.KindInt, Default: 20, AlsoAccepts: []string{"expose_top_tables"}, AliasTurnsOn: map[string]string{"expose_top_tables": "per_table"}, Group: "detail", TestOverridable: true, Description: "How many tables per_table covers"},
 			{Key: "instance_name", Kind: probes.KindString, Group: "identity", Description: "Stable identity override for this server"},
 		},
 	})

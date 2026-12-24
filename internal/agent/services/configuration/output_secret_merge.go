@@ -31,11 +31,26 @@ func copiedOutputMap(values map[string]any) map[string]any {
 // mergeOutputMap retains omitted local settings while applying managed precedence.
 func mergeOutputMap(p spec.ParamSpec, local, managed map[string]any, prefix string, invalid *string) map[string]any {
 	result := copiedOutputMap(local)
+	written := make(map[string]any)
 	for _, key := range adoptionSortedKeys(managed) {
-		field, _ := spec.ParamNamed(p.Fields, key)
+		field, declared := spec.ParamNamed(p.Fields, key)
 		localValue, exists := result[key]
-		if p.SecretValues {
-			_, localValue, exists = foldedOutputValue(result, key)
+		if !exists {
+			if p.SecretValues {
+				_, localValue, exists = foldedOutputValue(result, key)
+			} else if declared {
+				for _, name := range append([]string{field.Key}, field.AlsoAccepts...) {
+					if name == key {
+						continue
+					}
+					if other, sent := managed[name]; sent && !sameParamValue(other, map[string]any{}) {
+						continue
+					}
+					if localValue, exists = result[name]; exists {
+						break
+					}
+				}
+			}
 		}
 		path := joinOutputPath(prefix, key)
 		managedValue := managed[key]
@@ -45,7 +60,10 @@ func mergeOutputMap(p spec.ParamSpec, local, managed map[string]any, prefix stri
 			continue
 		}
 		if object, ok := managedValue.(map[string]any); ok {
-			mergeManagedObject(result, key, path, field, localValue, exists, object, p.SecretValues, invalid)
+			merged, write := mergeManagedObject(path, field, localValue, exists, object, invalid)
+			if write {
+				written[key] = merged
+			}
 			continue
 		}
 		if exists {
@@ -57,25 +75,28 @@ func mergeOutputMap(p spec.ParamSpec, local, managed map[string]any, prefix stri
 		if _, ok := managedValue.([]any); ok {
 			scanListNulls(managedValue, path, invalid)
 		}
-		setManagedOutputValue(result, key, managedValue, p.SecretValues)
+		written[key] = managedValue
+	}
+	result = spec.WithoutOtherNames(p.Fields, result, written)
+	for _, key := range adoptionSortedKeys(written) {
+		setManagedOutputValue(result, key, written[key], p.SecretValues)
 	}
 	return result
 }
 
 func mergeManagedObject(
-	result map[string]any, key, path string, field spec.ParamSpec,
-	localValue any, exists bool, managed map[string]any, fold bool, invalid *string,
-) {
+	path string, field spec.ParamSpec, localValue any, exists bool,
+	managed map[string]any, invalid *string,
+) (map[string]any, bool) {
 	if len(managed) == 0 {
-		return
+		return nil, false
 	}
-	if localObject, ok := localValue.(map[string]any); exists && ok {
-		merged := mergeOutputMap(field, localObject, managed, path, invalid)
-		setManagedOutputValue(result, key, merged, fold)
-		return
+	var localObject map[string]any
+	if exists {
+		localObject, _ = localValue.(map[string]any)
 	}
-	merged := mergeOutputMap(field, nil, managed, path, invalid)
-	setManagedOutputValue(result, key, merged, fold)
+	merged := mergeOutputMap(field, localObject, managed, path, invalid)
+	return merged, !exists || len(merged) > 0
 }
 
 // setManagedOutputValue gives case-insensitive secret names a single managed spelling.
@@ -212,7 +233,7 @@ func retainedSecrets(params []spec.ParamSpec, source, local, merged map[string]a
 
 	for _, path := range leaves {
 		localValue, localOK := outputValueAtPath(localCopy, path)
-		mergedValue, mergedOK := outputValueAtPath(mergedCopy, path)
+		mergedValue, mergedOK := mergedOutputValueAtPath(params, mergedCopy, path)
 		if localOK != mergedOK {
 			continue
 		}
@@ -240,8 +261,42 @@ func outputValueAtPath(values map[string]any, path []string) (any, bool) {
 	return current, true
 }
 
-// respellHeaders prevents case-only secret-name renames from appearing as output changes.
-func respellHeaders(params []spec.ParamSpec, local, merged map[string]any) map[string]any {
+// mergedOutputValueAtPath follows renamed parameters so their local secrets remain visible.
+func mergedOutputValueAtPath(params []spec.ParamSpec, values map[string]any, path []string) (any, bool) {
+	fields := params
+	var current any = values
+	for _, key := range path {
+		object, ok := current.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		value, exists := object[key]
+		field, declared := spec.ParamNamed(fields, key)
+		if !exists && declared {
+			for _, name := range append([]string{field.Key}, field.AlsoAccepts...) {
+				if name == key {
+					continue
+				}
+				if value, exists = object[name]; exists {
+					break
+				}
+			}
+		}
+		if !exists {
+			return nil, false
+		}
+		current = value
+		if declared {
+			fields = field.Fields
+		} else {
+			fields = nil
+		}
+	}
+	return current, true
+}
+
+// respellLocal prevents a value that only changes name from appearing as a change.
+func respellLocal(params []spec.ParamSpec, local, merged map[string]any) map[string]any {
 	root := spec.ParamSpec{Fields: params}
 	return respellOutputMap(root, copiedOutputMap(local), copiedOutputMap(merged))
 }
@@ -249,19 +304,45 @@ func respellHeaders(params []spec.ParamSpec, local, merged map[string]any) map[s
 // respellOutputMap keeps nested declared secret maps consistent with managed output.
 func respellOutputMap(p spec.ParamSpec, local, merged map[string]any) map[string]any {
 	result := make(map[string]any, len(local))
+localKeys:
 	for _, key := range adoptionSortedKeys(local) {
+		value := local[key]
+		field, declared := spec.ParamNamed(p.Fields, key)
 		outputKey := key
 		mergedValue, mergedOK := merged[key]
 		if p.SecretValues {
-			spelling, value, ok := foldedOutputValue(merged, key)
-			mergedValue, mergedOK = value, ok
+			spelling, foldedValue, ok := foldedOutputValue(merged, key)
+			mergedValue, mergedOK = foldedValue, ok
 			if ok {
 				outputKey = spelling
 			}
 		}
+		if !mergedOK && declared {
+			for _, name := range append([]string{field.Key}, field.AlsoAccepts...) {
+				if name == key {
+					continue
+				}
+				aliasValue, ok := merged[name]
+				if !ok {
+					continue
+				}
+				mergedValue, mergedOK = aliasValue, true
+				otherLocalValue, localHasOther := local[name]
+				resultValue, resultHasOther := result[name]
+				if localHasOther || resultHasOther {
+					if localHasOther && sameParamValue(value, otherLocalValue) {
+						continue localKeys
+					}
+					if resultHasOther && sameParamValue(value, resultValue) {
+						continue localKeys
+					}
+					break
+				}
+				outputKey = name
+				break
+			}
+		}
 
-		value := local[key]
-		field, declared := spec.ParamNamed(p.Fields, key)
 		localObject, isObject := value.(map[string]any)
 		if declared && isObject {
 			if !mergedOK {
