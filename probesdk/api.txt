@@ -201,6 +201,8 @@ const CheckWarn untyped string = "warn"
 alias ConfigFile = senhub-agent.go/internal/agent/services/extension.ConfigFile
   field Body []byte
   field Name string
+alias ConfigRestorer = senhub-agent.go/internal/agent/services/extension.ConfigRestorer
+  imethod RestoreConfig() error
 alias DebugWindowHost = senhub-agent.go/internal/agent/services/extension.DebugWindowHost
   imethod CloseDebugWindow()
   imethod DebugWindowExcludedModules() []string
@@ -238,6 +240,7 @@ alias EntitySwitches = senhub-agent.go/internal/agent/services/extension.EntityS
   field Enabled bool
   field Neighbors bool
 var ErrFleetSecretNotFound error
+var ErrNoOutput error
 var ErrUnavailable error
 alias Extension = senhub-agent.go/internal/agent/services/extension.Extension
   field Check func(block map[string]any, present bool) []senhub-agent.go/internal/agent/services/extension.CheckLine
@@ -246,6 +249,8 @@ alias Extension = senhub-agent.go/internal/agent/services/extension.Extension
   field Name string
   field New func(senhub-agent.go/internal/agent/services/extension.Host) (senhub-agent.go/internal/agent/services/extension.Service, error)
   field Overlay func(senhub-agent.go/internal/agent/services/extension.OverlayTarget)
+  field OverlayLoaded func(accepted bool)
+  field RunsWithoutOutput func(block map[string]any, present bool) bool
   field StopBudget time.Duration
 const FleetSecretPrefix untyped string = "fleet."
 alias FleetSecretStore = senhub-agent.go/internal/agent/services/extension.FleetSecretStore
@@ -258,6 +263,7 @@ alias FullCatalog = senhub-agent.go/internal/agent/services/extension.FullCatalo
   field Probes []senhub-agent.go/internal/agent/probes/spec.Probe
 alias Health = senhub-agent.go/internal/agent/services/extension.Health
   field Healthy bool
+  field NoOutput bool
   field Outputs []senhub-agent.go/internal/agent/services/extension.OutputHealth
   field Probes []senhub-agent.go/internal/agent/services/extension.ProbeHealth
   field StartTime time.Time

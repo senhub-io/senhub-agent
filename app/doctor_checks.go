@@ -531,6 +531,9 @@ func checkOutputs(d doctorDeps, cfg doctorConfig, st statusResult) []doctorCheck
 	}
 	var out []doctorCheck
 	if len(cfg.data.Storage) == 0 {
+		if configuration.KeptReachableBy(cfg.data) != "" {
+			return []doctorCheck{warnCheck(sectionOutputs, "outputs.test", "no output is configured: the agent collects nothing", "add an output under strategies.d, or let the management server send one")}
+		}
 		return []doctorCheck{skipCheck(sectionOutputs, "outputs.test", "no output is configured")}
 	}
 	for _, s := range cfg.data.Storage {

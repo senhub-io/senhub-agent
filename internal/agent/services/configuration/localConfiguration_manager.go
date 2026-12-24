@@ -17,6 +17,7 @@ import (
 
 	"senhub-agent.go/internal/agent/cliArgs"
 	"senhub-agent.go/internal/agent/services/datadir"
+	"senhub-agent.go/internal/agent/services/extension"
 )
 
 // Configuration Management - Loading, creation, validation, and TLS generation
@@ -48,6 +49,10 @@ func (lc *LocalConfiguration) loadOrCreateConfiguration() error {
 // preserved by content-based detection inside LoadFromDisk — no
 // operator action needed to keep an older config working.
 func (lc *LocalConfiguration) loadConfiguration() error {
+	return lc.loadConfigurationFor(false)
+}
+
+func (lc *LocalConfiguration) loadConfigurationFor(restoring bool) error {
 	// Ensure install-default fragments exist before this load reads probes.d.
 	// The call is a no-op for a legacy monolithic configuration.
 	EnsureDefaultProbeFragments(lc.configPath, lc.logger, DefaultFragmentOptions{})
@@ -102,10 +107,17 @@ func (lc *LocalConfiguration) loadConfiguration() error {
 
 	// Validate configuration
 	if err := ValidateConfiguration(&config); err != nil {
+		notifyOverlaysLoaded(false)
+		return fmt.Errorf("invalid configuration: %w", err)
+	}
+	if err := lc.checkOutputKept(&config, restoring); err != nil {
+		notifyOverlaysLoaded(false)
 		return fmt.Errorf("invalid configuration: %w", err)
 	}
 
 	lc.storeData(config)
+	notifyOverlaysLoaded(true)
+	lc.announceOutputs()
 
 	if lc.agentKeyHeld.Swap(keyHeldBack) != keyHeldBack {
 		if keyHeldBack {
@@ -491,8 +503,8 @@ func ValidateConfiguration(config *LocalConfigurationData) error {
 	}
 
 	// Validate storage config
-	if len(config.Storage) == 0 {
-		return fmt.Errorf("at least one storage strategy is required")
+	if len(config.Storage) == 0 && KeptReachableBy(*config) == "" {
+		return extension.ErrNoOutput
 	}
 
 	for _, storage := range config.Storage {

@@ -38,6 +38,7 @@ type ConfigSource interface {
 	GetConfigPath() string
 	GetConfiguration() configuration.ConfigurationData
 	Reload() error
+	Restore() error
 }
 
 // Deps is what the agent hands the extensions.
@@ -202,6 +203,13 @@ func (h *host) ReloadConfig() error {
 	return h.deps.Config.Reload()
 }
 
+func (h *host) RestoreConfig() error {
+	if h.deps.Config == nil {
+		return nil
+	}
+	return h.deps.Config.Restore()
+}
+
 func (h *host) StateDir() string {
 	dir := instanceid.OwnStateDir()
 	if dir == "" {
@@ -320,7 +328,7 @@ func releaseRing(rawURL string) string {
 // CollectHealth reads the probe run state, the start failures, the output
 // failures and the export activity: what status and doctor read.
 func CollectHealth(cfg configuration.ConfigurationData, start time.Time) extension.Health {
-	health := extension.Health{Healthy: true, StartTime: start}
+	health := extension.Health{Healthy: !cfg.NoOutput, NoOutput: cfg.NoOutput, StartTime: start}
 
 	for _, p := range cfg.Probes {
 		rs := agentstate.GetProbeRunState(p.ID())

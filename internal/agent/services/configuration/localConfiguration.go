@@ -203,6 +203,10 @@ type LocalConfiguration struct {
 	// agentKeyHeld tracks whether a changed file key is held back until restart.
 	agentKeyHeld atomic.Bool
 
+	// started records that the first load of Start succeeded.
+	started       atomic.Bool
+	withoutOutput atomic.Bool
+
 	// refusals suppresses refusal warnings repeated by unchanged reloads.
 	refusals refusalLog
 
@@ -390,6 +394,7 @@ func (lc *LocalConfiguration) GetGovernance() map[string]interface{} {
 func (lc *LocalConfiguration) GetConfiguration() ConfigurationData {
 	// Get auto-update configuration
 	autoUpdate := lc.GetAutoUpdateConfig()
+	snapshot := lc.snapshot()
 
 	// The active updater compares against this target; an empty string makes it
 	// conclude "no update required" forever (#567), so an enabled agent with no
@@ -401,18 +406,19 @@ func (lc *LocalConfiguration) GetConfiguration() ConfigurationData {
 
 	// Convert local config format to remote config format
 	return ConfigurationData{
-		StorageConfig:   lc.snapshot().Storage,
-		DisabledStorage: lc.snapshot().DisabledOutputs,
-		Probes:          lc.snapshot().Probes,
+		NoOutput:        snapshot.Agent.Key != "" && len(snapshot.Storage) == 0,
+		StorageConfig:   snapshot.Storage,
+		DisabledStorage: snapshot.DisabledOutputs,
+		Probes:          snapshot.Probes,
 		Agent: AgentConfig{
 			RegistryUrl:        autoUpdate.URL,
 			Version:            updateVersion,
 			UpdateEnabled:      autoUpdate.Enabled,
 			IncludeBeta:        autoUpdate.IncludeBeta,
-			License:            lc.snapshot().Agent.License,
-			LicenseRevocations: lc.snapshot().Agent.LicenseRevocations,
-			AuthenticationKey:  lc.snapshot().Agent.Key,
-			GlobalTags:         lc.snapshot().Agent.GlobalTags,
+			License:            snapshot.Agent.License,
+			LicenseRevocations: snapshot.Agent.LicenseRevocations,
+			AuthenticationKey:  snapshot.Agent.Key,
+			GlobalTags:         snapshot.Agent.GlobalTags,
 		},
 	}
 }
@@ -496,6 +502,8 @@ func (lc *LocalConfiguration) Start(ctx context.Context) error {
 	if err := lc.loadOrCreateConfiguration(); err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
 	}
+	lc.started.Store(true)
+	lc.announceOutputs()
 	lc.logChosenHTTPPort()
 
 	// Initialize file watcher. We watch:

@@ -51,6 +51,15 @@ type Extension struct {
 	// changes nothing. A panicking overlay is recovered and its changes
 	// are discarded.
 	Overlay func(OverlayTarget)
+	// OverlayLoaded is called after each load that ran the overlays, with
+	// whether the result was put in force; on false the configuration in
+	// force is unchanged. Nil is allowed.
+	OverlayLoaded func(accepted bool)
+	// RunsWithoutOutput reports from the configuration block whether the
+	// extension keeps the agent reachable when the configuration has no
+	// output, so the agent starts anyway; it runs before the service is
+	// built. Nil means no.
+	RunsWithoutOutput func(block map[string]any, present bool) bool
 }
 
 // Host is the agent as an extension sees it.
@@ -175,6 +184,14 @@ type DebugWindowHost interface {
 	// raises, because their debug lines can carry what log masking cannot
 	// recognise.
 	DebugWindowExcludedModules() []string
+}
+
+// ConfigRestorer is the optional Host side for an extension putting back
+// the changes in force before. Like Host.ReloadConfig, it reloads the
+// configuration, but also accepts one without an output when an extension
+// keeps the agent reachable.
+type ConfigRestorer interface {
+	RestoreConfig() error
 }
 
 // DetachedOutputHost is implemented by a Host that can compare a managed
@@ -321,11 +338,18 @@ type Identity struct {
 	ReleaseRing string
 }
 
+// ErrNoOutput is returned by Host.ReloadConfig, wrapped, when the reload
+// would leave the agent without an output.
+var ErrNoOutput = errors.New("at least one storage strategy is required")
+
 // Health is the agent's current health, from the state status and doctor
 // read.
 type Health struct {
-	// Healthy is false when an enabled probe or an output has failed.
-	Healthy   bool
+	// Healthy is false when an enabled probe or an output has failed, and
+	// also when there is no output.
+	Healthy bool
+	// NoOutput reports that the configuration in force has no output: no probe runs.
+	NoOutput  bool
 	StartTime time.Time
 	Probes    []ProbeHealth
 	Outputs   []OutputHealth

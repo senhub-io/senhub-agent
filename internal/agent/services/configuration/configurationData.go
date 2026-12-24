@@ -138,6 +138,8 @@ type AgentConfig struct {
 // the agent's data store and sensor pool. Its only producer is
 // LocalConfiguration.
 type ConfigurationData struct {
+	// NoOutput reports that a configuration is loaded and has no output.
+	NoOutput      bool            `json:"-"`
 	StorageConfig []StorageConfig `json:"storage"`
 	Probes        []ProbeConfig   `json:"probes"`
 	// DisabledStorage are the outputs an overlay keeps out of the running

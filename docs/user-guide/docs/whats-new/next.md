@@ -32,6 +32,7 @@
 - **An agent installed from the archive no longer crashes at start when systemd is older than 239.** `install`, `refresh-unit` and `update` now leave out the `SystemCallFilter=` line such a systemd does not understand, and report that this protection is absent; from systemd 239 onward, nothing changes. The `.deb` and `.rpm` package units are unchanged and still contain the line, so the packages do not run on such hosts. If the systemd version cannot be read, the unit keeps the filter and a warning is printed.
 - **A failed start after `update` now restores the previous systemd unit and binary.** Drop-ins and package units are not touched.
 - **A server can set the `hostname` of a managed Zabbix output.** Until now it was compared with `allowed_destinations` and refused with `destination_not_allowed`, although it is the name the host registers under. `server` is still checked.
+- **An agent with OpAMP enabled can start without an output.** It then waits for one, from the server or a local file. A revision that would turn off the last output reports `last_output`. See [An agent without an output](../opamp.md#an-agent-without-an-output).
 - **The agent logs a refused managed element once.** The warning was repeated at start and at every reload. It now comes back only when its reason changes, or when the refusal ends and returns.
 
 ## Updates

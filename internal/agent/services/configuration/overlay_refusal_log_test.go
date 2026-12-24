@@ -29,7 +29,7 @@ const refusalLogMessage = "Managed element not applied: a parameter names a netw
 type refusalLogConfiguration interface {
 	Start(context.Context) error
 	Shutdown(context.Context) error
-	reloadConfiguration() (bool, error)
+	reloadConfiguration(bool) (bool, error)
 }
 
 type refusalLogHarness struct {
@@ -110,7 +110,7 @@ func (h *refusalLogHarness) refusalLogStart() {
 
 func (h *refusalLogHarness) refusalLogReload() {
 	h.t.Helper()
-	if _, err := h.config.reloadConfiguration(); err != nil {
+	if _, err := h.config.reloadConfiguration(false); err != nil {
 		h.t.Fatalf("reloadConfiguration: %v", err)
 	}
 }

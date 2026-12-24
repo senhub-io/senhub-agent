@@ -51,6 +51,9 @@ func (f *fakeConfig) Reload() error {
 	f.reloads++
 	return f.reloadErr
 }
+func (f *fakeConfig) Restore() error {
+	return f.Reload()
+}
 
 type recordingService struct {
 	started, stopped bool
