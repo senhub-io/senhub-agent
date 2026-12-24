@@ -64,7 +64,7 @@ func TestConfigInitWritesTheAutoUpdateAsked(t *testing.T) {
 	run := func(want int, argv ...string) string {
 		t.Helper()
 		var out bytes.Buffer
-		env := initEnv{generate: defaultInitEnv().generate, checkPort: func(string, int) error { return nil }, checkDefaultPort: func(string, int) error { return nil }}
+		env := initEnv{generate: defaultInitEnv().generate, checkPort: func(string, int) error { return nil }}
 		if code := runConfigInit(argv, &out, env); code != want {
 			t.Fatalf("config init %v: exit %d, want %d\n%s", argv, code, want, out.String())
 		}

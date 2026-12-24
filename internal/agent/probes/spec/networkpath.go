@@ -17,8 +17,8 @@ var (
 	networkPathVolumeRE        = regexp.MustCompile(`(?s)^volume\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}(/.*)?$`)
 )
 
-// NetworkPath finds network paths because opening one on Windows sends the service account's
-// credentials to the server it names, so callers must not treat such a path as local.
+// NetworkPath returns the path of the first parameter of managed that names a network path absent from known, or "".
+// A managed element may not name a network path.
 func NetworkPath(params []ParamSpec, managed map[string]any, known ...map[string]any) string {
 	candidates := make([]any, len(known))
 	for i := range known {
@@ -135,8 +135,7 @@ func walkNetworkPath(param ParamSpec, path string, value any, candidates []any) 
 	return ""
 }
 
-// SealedNetworkPath checks opened secrets for the same reason: opening a network path on
-// Windows sends the service account's credentials to the server it names.
+// SealedNetworkPath applies the same rule to opened secrets: a managed element may not name a network path.
 func SealedNetworkPath(params []ParamSpec, path, value string) bool {
 	if path == "" {
 		return false

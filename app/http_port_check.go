@@ -6,6 +6,8 @@ import (
 	"net"
 	"path/filepath"
 	"strconv"
+
+	"senhub-agent.go/internal/agent/cliArgs"
 )
 
 // Defaults of the generated HTTP strategy fragment, mirrored from the
@@ -16,23 +18,30 @@ const (
 	defaultHTTPBindAddress = "127.0.0.1"
 )
 
-// checkHTTPPortFree binds the address the generated HTTP strategy will
-// listen on and releases it. It answers the one question an installer
-// can answer before the service starts: will the agent be reachable?
-// A taken port otherwise produces an install that exits 0, a service
-// that runs, and an interface that never answers, with the only trace
-// being one line in the log.
-//
-// The probe uses the same listen call as the strategy, so it predicts
-// the strategy's own outcome, including the Windows case where another
-// process holds the port without exclusive use.
-func checkHTTPPortFree(bindAddress string, port int) error {
+// openHTTPPort opens the address the HTTP output listens on, with the same
+// call, and releases it. The bind is not enough on Windows; see
+// checkHTTPPortFree.
+func openHTTPPort(bindAddress string, port int) error {
 	addr := net.JoinHostPort(bindAddress, strconv.Itoa(port))
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return fmt.Errorf("port %d is not available on %s (%w); choose another with --http-port", port, bindAddress, err)
 	}
 	return ln.Close()
+}
+
+func installPortWarning(args *cliArgs.ParsedArgs, configPath string, check func(string, int) error) string {
+	bindAddress, port := defaultHTTPBindAddress, args.HttpPort
+	if port == 0 {
+		port = defaultHTTPPort
+	}
+	if args.EnableHttps {
+		bindAddress, port = "0.0.0.0", args.HttpsPort
+	}
+	if portErr := check(bindAddress, port); portErr != nil {
+		return takenPortWarning(portErr, bindAddress, port, configPath)
+	}
+	return ""
 }
 
 // takenPortWarning describes how to recover from an occupied HTTP port.
