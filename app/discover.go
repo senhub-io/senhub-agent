@@ -179,7 +179,9 @@ func renderDiscover(rep discover.Report, opts discoverRenderOptions, out io.Writ
 		}
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", v.Port, v.Transport, scope, v.Status, program, probe, v.Reason)
 	}
-	tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return reportFailure("discover", false, out, fmt.Errorf("discover: writing output: %w", err))
+	}
 	fmt.Fprintln(out)
 
 	if !opts.showAll && skipped > 0 {
