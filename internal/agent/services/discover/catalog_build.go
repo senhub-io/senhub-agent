@@ -39,20 +39,26 @@ func defaultPorts(params []probes.ParamSpec) []uint32 {
 	return nil
 }
 
-// toUint32 accepts the numeric representations a default may plausibly carry
-// after decoding or reflection, since nothing constrains the declared type.
+// maxPort is the highest valid TCP port. Every value this helper converts is a
+// port, so bounding to this range is both correct and a guard against an
+// int -> uint32 overflow.
+const maxPort = 65535
+
+// toUint32 accepts the numeric representations a port default may plausibly
+// carry after decoding or reflection, since nothing constrains the declared
+// type, and keeps only values within the valid port range.
 func toUint32(v interface{}) (uint32, bool) {
 	switch n := v.(type) {
 	case int:
-		if n > 0 {
+		if n > 0 && n <= maxPort {
 			return uint32(n), true
 		}
 	case int64:
-		if n > 0 {
+		if n > 0 && n <= maxPort {
 			return uint32(n), true
 		}
 	case float64:
-		if n > 0 && n == float64(uint32(n)) {
+		if n > 0 && n <= maxPort && n == float64(uint32(n)) {
 			return uint32(n), true
 		}
 	}
