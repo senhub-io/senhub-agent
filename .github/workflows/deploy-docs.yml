@@ -39,7 +39,7 @@ jobs:
       # until its release is public runs on the checked-out branch.
       - name: Checkout the validation script (master)
         if: inputs.latest_from != ''
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: master
           path: ci
@@ -54,7 +54,7 @@ jobs:
         run: bash .github/scripts/docs-latest-from.sh
 
       - name: Checkout docs source (senhub-agent)
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Empty without latest_from: the ref the run started from.
           ref: ${{ steps.from.outputs.ref }}
@@ -159,7 +159,7 @@ jobs:
       # have Contents:write on senhub-io/agent.senhub.io.
       - name: Checkout deploy target (agent.senhub.io)
         if: steps.gate.outputs.publish == 'true'
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: senhub-io/agent.senhub.io
           token: ${{ secrets.DOCS_DEPLOY_TOKEN }}
@@ -168,7 +168,7 @@ jobs:
 
       - name: Setup Python
         if: steps.gate.outputs.publish == 'true'
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
 
