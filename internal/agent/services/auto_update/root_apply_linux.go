@@ -227,7 +227,12 @@ func rootApply(opts RootApplyOptions, st *applyState) error {
 		return &RootApplyError{Step: "downgrade", Err: err}
 	}
 
-	registry := a.GetRegistryUrl(opts.Registry)
+	reg := opts.Registry
+	if reg == "" {
+		reg = rootConfiguredRegistry(log)
+	}
+	registry := a.GetRegistryUrl(reg)
+	log.Info().Str("registry", registry).Str("step", "list").Msg("Root update querying the registry")
 	list, err := a.admissibleVersions(registry, version)
 	if err != nil {
 		wrapped := fmt.Errorf("list could not be verified: %w", err)
