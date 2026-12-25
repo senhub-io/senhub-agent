@@ -23,7 +23,9 @@ var _ extension.ProbeTester = (*host)(nil)
 // NetworkPathRefused reports whether a set of on-demand probe-test parameters
 // names a network path, under the same rule and traversal a revision applies
 // to a managed definition (spec.NetworkPath). A probe test carries no applied
-// baseline, so it is judged fresh, with no known values to exempt.
+// baseline, so it is judged fresh, with no known values to exempt: it therefore
+// refuses a network path that a revision would accept only because it matches
+// the value already in the local file. That is the conservative choice.
 func NetworkPathRefused(params []spec.ParamSpec, values map[string]any) bool {
 	return spec.NetworkPath(params, values) != ""
 }

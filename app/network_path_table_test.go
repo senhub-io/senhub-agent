@@ -128,8 +128,9 @@ func TestManagedNetworkPathTable(t *testing.T) {
 	}
 }
 
-// TestProbeTestNetworkPathParity vérifie que le test de sonde à la demande juge
-// les chemins réseau avec la même règle à froid que la réception de révision.
+// TestProbeTestNetworkPathParity asserts that the on-demand probe test judges
+// network paths with the same rule and traversal as a revision does, over the
+// shared table, evaluating fresh (with no known values to exempt).
 func TestProbeTestNetworkPathParity(t *testing.T) {
 	data, err := os.ReadFile("../internal/agent/probes/spec/testdata/managed_network_paths.json")
 	if err != nil {
@@ -152,23 +153,23 @@ func TestProbeTestNetworkPathParity(t *testing.T) {
 	for _, c := range table.Cases {
 		t.Run(c.Name, func(t *testing.T) {
 			if strings.HasPrefix(c.Type, "azure_") {
-				t.Skipf("type %q absent du dépôt", c.Type)
+				t.Skipf("type %q is not in this repository", c.Type)
 			}
 			params, ok := parameters[c.Kind+"\x00"+c.Type]
 			if !ok {
-				t.Fatalf("spec introuvable pour %s %q", c.Kind, c.Type)
+				t.Fatalf("unknown %s type %q", c.Kind, c.Type)
 			}
 
 			revFresh := spec.NetworkPath(params, c.Params) != ""
 			got := extensionhost.NetworkPathRefused(params, c.Params)
 			if got != revFresh {
-				t.Fatalf("extensionhost.NetworkPathRefused = %v, want %v (règle de révision à froid) ; %s", got, revFresh, c.Reason)
+				t.Fatalf("NetworkPathRefused = %v, want %v (the revision rule, judged fresh); %s", got, revFresh, c.Reason)
 			}
 
 			if c.Local == nil && c.InForce == nil {
 				wantRefused := c.Expect == "refused"
 				if revFresh != wantRefused {
-					t.Fatalf("cas non hérité %q : règle à froid = %v, table expect=%q ; %s", c.Name, revFresh, c.Expect, c.Reason)
+					t.Fatalf("case %q with no baseline: fresh rule = %v, table expect %q; %s", c.Name, revFresh, c.Expect, c.Reason)
 				}
 			}
 		})
