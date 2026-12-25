@@ -1,0 +1,165 @@
+package discover
+
+import (
+	"reflect"
+	"testing"
+)
+
+func testCatalog() Catalog {
+	return NewCatalog([]CatalogEntry{
+		{Type: "mysql", DefaultPorts: []uint32{3306}, NeedsCredentials: true},
+		{Type: "redis", DefaultPorts: []uint32{6379}},
+		{Type: "custom", DefaultPorts: []uint32{50000}},
+	})
+}
+
+func TestClassify(t *testing.T) {
+	cat := testCatalog()
+	tests := []struct {
+		name          string
+		listeners     []Listener
+		applied       []ProbeTarget
+		wantStatus    Status
+		wantReason    string
+		wantProbeType string
+		wantCount     int
+	}{
+		{
+			name: "unknown when process hidden even if probe targets port",
+			listeners: []Listener{
+				{Port: 3306, Transport: "tcp", ProcessVisible: false},
+			},
+			applied:    []ProbeTarget{{Type: "mysql", Ports: []uint32{3306}}},
+			wantStatus: StatusUnknown,
+			wantReason: "process not visible, insufficient privilege to read it",
+			wantCount:  0,
+		},
+		{
+			name: "not in catalog not counted as uncovered",
+			listeners: []Listener{
+				{Program: "foo", Port: 12345, Transport: "tcp", ProcessVisible: true},
+			},
+			wantStatus: StatusNotInCatalog,
+			wantReason: "no probe exists in the catalog for this service",
+			wantCount:  0,
+		},
+		{
+			name: "covered when applied probe targets port",
+			listeners: []Listener{
+				{Program: "mysqld", Port: 3306, Transport: "tcp", ProcessVisible: true},
+			},
+			applied:       []ProbeTarget{{Type: "mysql", Ports: []uint32{3306}}},
+			wantStatus:    StatusCovered,
+			wantReason:    "a probe targets this service",
+			wantProbeType: "mysql",
+			wantCount:     0,
+		},
+		{
+			name: "uncovered needs credentials",
+			listeners: []Listener{
+				{Program: "mysqld", Port: 3306, Transport: "tcp", ProcessVisible: true},
+			},
+			wantStatus:    StatusUncovered,
+			wantReason:    "not monitored, needs an account and password",
+			wantProbeType: "mysql",
+			wantCount:     1,
+		},
+		{
+			name: "uncovered no probe configured",
+			listeners: []Listener{
+				{Program: "redis-server", Port: 6379, Transport: "tcp", ProcessVisible: true},
+			},
+			wantStatus:    StatusUncovered,
+			wantReason:    "not monitored, no probe is configured",
+			wantProbeType: "redis",
+			wantCount:     1,
+		},
+		{
+			name: "right type but wrong port does not cover",
+			listeners: []Listener{
+				{Program: "mysqld", Port: 3306, Transport: "tcp", ProcessVisible: true},
+			},
+			applied:       []ProbeTarget{{Type: "mysql", Ports: []uint32{3307}}},
+			wantStatus:    StatusUncovered,
+			wantReason:    "not monitored, needs an account and password",
+			wantProbeType: "mysql",
+			wantCount:     1,
+		},
+		{
+			name: "ephemeral uncovered listed but excluded from count",
+			listeners: []Listener{
+				{Program: "customd", Port: 50000, Transport: "tcp", ProcessVisible: true},
+			},
+			wantStatus:    StatusUncovered,
+			wantReason:    "not monitored, no probe is configured",
+			wantProbeType: "custom",
+			wantCount:     0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rep := Classify(tt.listeners, tt.applied, cat)
+			if len(rep.Verdicts) != 1 {
+				t.Fatalf("got %d verdicts, want 1", len(rep.Verdicts))
+			}
+			v := rep.Verdicts[0]
+			if v.Status != tt.wantStatus {
+				t.Errorf("Status = %q, want %q", v.Status, tt.wantStatus)
+			}
+			if v.Reason != tt.wantReason {
+				t.Errorf("Reason = %q, want %q", v.Reason, tt.wantReason)
+			}
+			if v.ProbeType != tt.wantProbeType {
+				t.Errorf("ProbeType = %q, want %q", v.ProbeType, tt.wantProbeType)
+			}
+			if rep.UncoveredCount != tt.wantCount {
+				t.Errorf("UncoveredCount = %d, want %d", rep.UncoveredCount, tt.wantCount)
+			}
+		})
+	}
+}
+
+func TestClassifyOrdering(t *testing.T) {
+	cat := testCatalog()
+	listeners := []Listener{
+		{Program: "zzd", Port: 6379, Transport: "tcp", ProcessVisible: true},
+		{Program: "aad", Port: 6379, Transport: "tcp", ProcessVisible: true},
+		{Program: "mid", Port: 6379, Transport: "udp", ProcessVisible: true},
+		{Program: "low", Port: 3306, Transport: "tcp", ProcessVisible: true},
+	}
+	rep := Classify(listeners, nil, cat)
+	got := make([]Verdict, len(rep.Verdicts))
+	copy(got, rep.Verdicts)
+	want := []Verdict{
+		{Program: "low", Port: 3306, Transport: "tcp", Status: StatusUncovered, Reason: "not monitored, needs an account and password", ProbeType: "mysql"},
+		{Program: "aad", Port: 6379, Transport: "tcp", Status: StatusUncovered, Reason: "not monitored, no probe is configured", ProbeType: "redis"},
+		{Program: "zzd", Port: 6379, Transport: "tcp", Status: StatusUncovered, Reason: "not monitored, no probe is configured", ProbeType: "redis"},
+		{Program: "mid", Port: 6379, Transport: "udp", Status: StatusUncovered, Reason: "not monitored, no probe is configured", ProbeType: "redis"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ordering mismatch:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestTypesForPort(t *testing.T) {
+	cat := NewCatalog([]CatalogEntry{
+		{Type: "b", DefaultPorts: []uint32{80}},
+		{Type: "a", DefaultPorts: []uint32{80, 443}},
+	})
+	if got := cat.TypesForPort(80); !reflect.DeepEqual(got, []string{"a", "b"}) {
+		t.Errorf("TypesForPort(80) = %v, want [a b]", got)
+	}
+	if got := cat.TypesForPort(9999); len(got) != 0 {
+		t.Errorf("TypesForPort(9999) = %v, want empty", got)
+	}
+}
+
+func TestIsEphemeralPort(t *testing.T) {
+	if isEphemeralPort(49151) {
+		t.Error("49151 should not be ephemeral")
+	}
+	if !isEphemeralPort(49152) {
+		t.Error("49152 should be ephemeral")
+	}
+}
