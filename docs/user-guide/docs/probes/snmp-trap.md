@@ -32,7 +32,7 @@ traps (coldStart, linkDown, linkUp, ...) resolve out of the box.
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
-<!-- sha256:ccd8deacea92f44457966195a4a7ea6dbdb374e8b421afaee82f4bbe189f5912 -->
+<!-- sha256:552491a57887261f92e8272ecc2a0f23c8d27f6738bdab6cfa7a03233ef8ae92 -->
 
 | Parameter | Must set | Default | Description |
 |---|---|---|---|
@@ -41,7 +41,7 @@ traps (coldStart, linkDown, linkUp, ...) resolve out of the box.
 | `community` | No | - | v2c community check; empty accepts any. A secret: reference it with `${secret:…}`, `${env:…}` or `${file:…}` rather than writing it in the file |
 | `mib_paths` | No | - | Local MIB files or folders for OID names |
 | `v3` | No | - | SNMPv3 users |
-| `v3.users` | Yes | - | A list of blocks |
+| `v3.users` | Yes | - | USM users whose traps are accepted; required when version is v3 |
 | `v3.users[].username` | Yes | - | USM user name |
 | `v3.users[].auth_protocol` | No | - | Authentication protocol of this user; empty means no authentication. One of `MD5`, `SHA`, `SHA224`, `SHA256`, `SHA384`, `SHA512` |
 | `v3.users[].auth_password` | No | - | Authentication passphrase of this user. A secret: reference it with `${secret:…}`, `${env:…}` or `${file:…}` rather than writing it in the file |

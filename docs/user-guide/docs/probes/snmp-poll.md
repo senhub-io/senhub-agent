@@ -84,7 +84,7 @@ one series per interface (`if_index` tag).
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
-<!-- sha256:7b1c00e87d44d02a5f7a81d108dbaab416d68739b4ae589b629b6b29d9eae904 -->
+<!-- sha256:c52dfb1bf64f0ba10964e9326b75c0103a364edfefd2ee46f4b865f8cc4b5d4e -->
 
 | Parameter | Must set | Default | Description |
 |---|---|---|---|
@@ -135,7 +135,7 @@ one series per interface (`if_index` tag).
 | `discovery.governance_rules[].match.cidr` | No | - | Address range the polled address must fall in |
 | `discovery.governance_rules[].match.vendor` | No | - | Vendor name from sysObjectID, compared case-insensitively |
 | `discovery.governance_rules[].match.sysname` | No | - | Regular expression the device sysName must match |
-| `discovery.governance_rules[].governance` | No | - | A block of settings |
+| `discovery.governance_rules[].governance` | No | - | Ownership, criticality and location applied to devices this rule matches |
 | `discovery.governance_rules[].governance.owner` | No | - | Who owns what this instance observes |
 | `discovery.governance_rules[].governance.owner.team` | No | - | Owning team |
 | `discovery.governance_rules[].governance.owner.contact` | No | - | Contact for the team |

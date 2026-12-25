@@ -14,7 +14,7 @@ func init() {
 			{Key: "community", Kind: probes.KindString, Secret: true, Group: "auth", Description: "v2c community check; empty accepts any"},
 			{Key: "mib_paths", Kind: probes.KindStringList, HostFile: true, Group: "metrics", Description: "Local MIB files or folders for OID names"},
 			{Key: "v3", Kind: probes.KindBlock, Group: "auth", Description: "SNMPv3 users", Fields: []probes.ParamSpec{
-				{Key: "users", Kind: probes.KindBlockList, Required: true, Fields: []probes.ParamSpec{
+				{Key: "users", Kind: probes.KindBlockList, Required: true, Description: "USM users whose traps are accepted; required when version is v3", Fields: []probes.ParamSpec{
 					{Key: "username", Kind: probes.KindString, Required: true, Description: "USM user name"},
 					{Key: "auth_protocol", Kind: probes.KindString, Enum: []string{"MD5", "SHA", "SHA224", "SHA256", "SHA384", "SHA512"}, Description: "Authentication protocol of this user; empty means no authentication"},
 					{Key: "auth_password", Kind: probes.KindString, Secret: true, Description: "Authentication passphrase of this user"},
