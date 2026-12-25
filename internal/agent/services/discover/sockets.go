@@ -1,0 +1,81 @@
+package discover
+
+import (
+	"fmt"
+
+	gnet "github.com/shirou/gopsutil/v3/net"
+	"github.com/shirou/gopsutil/v3/process"
+)
+
+// rawConn is one socket as read from the OS, reduced to what we map from.
+type rawConn struct {
+	Status string
+	IP     string
+	Port   uint32
+	Pid    int32
+}
+
+// listenersFromRaw maps raw sockets to Listeners: it keeps only LISTEN sockets,
+// de-duplicates by port, and resolves the process name through nameFn (which
+// reports ok=false when the process is not visible). Pure: no I/O.
+func listenersFromRaw(conns []rawConn, nameFn func(pid int32) (name string, ok bool)) []Listener {
+	var out []Listener
+	seen := make(map[uint32]bool)
+	for _, c := range conns {
+		if c.Status != "LISTEN" {
+			continue
+		}
+		if seen[c.Port] {
+			continue
+		}
+		seen[c.Port] = true
+
+		l := Listener{
+			ListenAddress: c.IP,
+			Port:          c.Port,
+			Transport:     "tcp",
+		}
+		// An unprivileged agent cannot see the owner of a foreign process;
+		// that must surface as "unknown" downstream, never be hidden.
+		if name, ok := nameFn(c.Pid); ok && name != "" {
+			l.Program = name
+			l.ProcessVisible = true
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// ReadListeners reads the host's listening TCP sockets.
+// UDP is out of scope for now; only TCP listeners are returned.
+func ReadListeners() ([]Listener, error) {
+	stats, err := gnet.Connections("tcp")
+	if err != nil {
+		return nil, fmt.Errorf("reading tcp connections: %w", err)
+	}
+	raw := make([]rawConn, 0, len(stats))
+	for _, s := range stats {
+		raw = append(raw, rawConn{
+			Status: s.Status,
+			IP:     s.Laddr.IP,
+			Port:   s.Laddr.Port,
+			Pid:    s.Pid,
+		})
+	}
+	return listenersFromRaw(raw, processName), nil
+}
+
+func processName(pid int32) (string, bool) {
+	if pid <= 0 {
+		return "", false
+	}
+	p, err := process.NewProcess(pid)
+	if err != nil {
+		return "", false
+	}
+	name, err := p.Name()
+	if err != nil || name == "" {
+		return "", false
+	}
+	return name, true
+}

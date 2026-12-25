@@ -1,0 +1,95 @@
+package discover
+
+import (
+	"reflect"
+	"testing"
+
+	"senhub-agent.go/internal/agent/services/configuration"
+)
+
+func boolPtr(b bool) *bool { return &b }
+
+func targetsCatalog() Catalog {
+	return NewCatalog([]CatalogEntry{
+		{Type: "mysql", DefaultPorts: []uint32{3306}},
+		{Type: "http", DefaultPorts: []uint32{80, 443}},
+	})
+}
+
+func TestTargetsFromConfig(t *testing.T) {
+	cat := targetsCatalog()
+
+	tests := []struct {
+		name   string
+		probes []configuration.ProbeConfig
+		want   []ProbeTarget
+	}{
+		{
+			name:   "catalog default port when no explicit port",
+			probes: []configuration.ProbeConfig{{Type: "mysql"}},
+			want:   []ProbeTarget{{Type: "mysql", Ports: []uint32{3306}}},
+		},
+		{
+			name: "explicit integer port overrides default",
+			probes: []configuration.ProbeConfig{{
+				Type:   "mysql",
+				Params: configuration.ProbeConfigParams{"port": 3307},
+			}},
+			want: []ProbeTarget{{Type: "mysql", Ports: []uint32{3307}}},
+		},
+		{
+			name: "explicit port as numeric string",
+			probes: []configuration.ProbeConfig{{
+				Type:   "mysql",
+				Params: configuration.ProbeConfigParams{"port": "3307"},
+			}},
+			want: []ProbeTarget{{Type: "mysql", Ports: []uint32{3307}}},
+		},
+		{
+			name: "ports list sorted ascending",
+			probes: []configuration.ProbeConfig{{
+				Type:   "http",
+				Params: configuration.ProbeConfigParams{"ports": []interface{}{9090, 8080}},
+			}},
+			want: []ProbeTarget{{Type: "http", Ports: []uint32{8080, 9090}}},
+		},
+		{
+			name: "disabled probe skipped",
+			probes: []configuration.ProbeConfig{
+				{Type: "mysql", Enabled: boolPtr(false)},
+				{Type: "http"},
+			},
+			want: []ProbeTarget{{Type: "http", Ports: []uint32{80, 443}}},
+		},
+		{
+			name:   "empty type skipped",
+			probes: []configuration.ProbeConfig{{Type: ""}, {Type: "mysql"}},
+			want:   []ProbeTarget{{Type: "mysql", Ports: []uint32{3306}}},
+		},
+		{
+			name:   "unknown type with no explicit port yields nil ports",
+			probes: []configuration.ProbeConfig{{Type: "unknown"}},
+			want:   []ProbeTarget{{Type: "unknown", Ports: nil}},
+		},
+		{
+			name: "input order preserved",
+			probes: []configuration.ProbeConfig{
+				{Type: "http"},
+				{Type: "mysql"},
+			},
+			want: []ProbeTarget{
+				{Type: "http", Ports: []uint32{80, 443}},
+				{Type: "mysql", Ports: []uint32{3306}},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := TargetsFromConfig(tt.probes, cat)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
