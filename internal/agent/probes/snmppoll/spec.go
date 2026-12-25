@@ -61,7 +61,7 @@ func init() {
 						{Key: "vendor", Kind: probes.KindString, Description: "Vendor name from sysObjectID, compared case-insensitively"},
 						{Key: "sysname", Kind: probes.KindString, Description: "Regular expression the device sysName must match", FreeText: true},
 					}},
-					{Key: "governance", Kind: probes.KindBlock, Fields: probes.GovernanceFields()},
+					{Key: "governance", Kind: probes.KindBlock, Description: "Ownership, criticality and location applied to devices this rule matches", Fields: probes.GovernanceFields()},
 				}},
 			}},
 			{Key: "governance", Kind: probes.KindBlock, Group: "governance", Description: "Ownership, criticality and location of the device", Fields: probes.GovernanceFields()},

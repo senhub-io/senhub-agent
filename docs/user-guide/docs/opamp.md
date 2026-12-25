@@ -139,7 +139,7 @@ Each update check follows the setting it starts with: the server's setting, or t
 | `senhub.update.target` | The version aimed at; empty when none. |
 | `senhub.update.reason` | A code from the table above, or `download`, `signature`, `install` when an attempt failed. |
 | `senhub.install.kind` | `msi`, `zip`, `deb`, `rpm`, `tarball` or `unknown`. |
-| `senhub.update.self_replace` | `true` when the agent can install a new version by itself (an MSI, a ZIP or tarball install, or a `.deb`/`.rpm` whose root update unit is enabled), `false` otherwise. A server reads it to refuse a target with `not_replaceable` before sending it. |
+| `senhub.update.self_replace` | `true` when the agent can install a new version by itself (an MSI, a Windows ZIP install, or a `.deb`/`.rpm` whose root update unit is enabled), `false` otherwise — including a Linux tarball or bare-binary install, and a `.deb`/`.rpm` whose root update unit is disabled. A server reads it to refuse a target with `not_replaceable` before sending it. |
 | `senhub.update.local_enabled` | `true` when `auto_update.enabled` is on in the local file, whatever the server setting in force. The agent reports it again when the file changes. A server reads it to find agents that would update by themselves once its setting ends. |
 
 `service.version` stays the running version; after a successful installation the agent restarts and the new version is reported. The install kind comes from what the installers leave behind: the MSI registry marker, any other Windows install as `zip`, and on Linux a binary owned by a package (known to `dpkg` or `rpm`, as `/usr/bin/senhub-agent` is) as `deb` or `rpm`, otherwise `tarball`.
