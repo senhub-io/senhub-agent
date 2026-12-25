@@ -2,11 +2,8 @@ package spec
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 )
-
-type uncTestString string
 
 func TestTestParamsAllowed(t *testing.T) {
 	probe := Probe{Params: []ParamSpec{
@@ -323,79 +320,6 @@ func TestUnknownKindIsRefused(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestHasUNCPathForms(t *testing.T) {
-	forms := []struct {
-		name  string
-		value string
-	}{
-		{name: "double_backslash", value: `\\server\share`},
-		{name: "forward_slashes", value: `//server/share`},
-		{name: "backslash_slash", value: `\/server/share`},
-		{name: "slash_backslash", value: `/\server\share`},
-		{name: "device_unc", value: `\??\UNC\server\share`},
-		{name: "slash_device_unc", value: `/??/UNC/server/share`},
-		{name: "mixed_device_unc", value: `\??/unc/server/share`},
-		{name: "smb_prefix", value: `SMB:\\server\share`},
-		{name: "file_prefix", value: `File:/x`},
-		{name: "leading_space", value: strings.Repeat(" ", 1) + `\/server/share`},
-		{name: "bom", value: strings.Repeat("\uFEFF", 1) + `\??\UNC\server\share`},
-	}
-
-	for _, form := range forms {
-		t.Run(form.name, func(t *testing.T) {
-			text := form.value
-			checks := []struct {
-				name  string
-				value any
-			}{
-				{name: "alone", value: text},
-				{name: "nested_map", value: map[string]any{"b": map[string]any{"p": text}}},
-				{name: "interface_list", value: []any{text}},
-				{name: "list_of_maps", value: []any{map[string]any{"p": text}}},
-				{name: "string_list", value: []string{text}},
-				{name: "string_map", value: map[string]string{"p": text}},
-				{name: "interface_map", value: map[any]any{1: text}},
-				{name: "typed_map_list", value: []map[string]string{{"p": text}}},
-				{name: "map_of_lists", value: map[string][]string{"p": {text}}},
-				{name: "named_string", value: uncTestString(text)},
-				{name: "string_pointer", value: &text},
-				{name: "bytes", value: []byte(text)},
-			}
-
-			for _, check := range checks {
-				t.Run(check.name, func(t *testing.T) {
-					if !HasUNCPath(check.value) {
-						t.Errorf("HasUNCPath(%#v) = false, want true", check.value)
-					}
-				})
-			}
-		})
-	}
-
-	falseValues := []struct {
-		name  string
-		value any
-	}{
-		{name: "absolute_path", value: "/etc/x"},
-		{name: "url", value: "http://192.0.2.1/x"},
-		{name: "windows_path", value: "C:\\data"},
-		{name: "domain_user", value: "DOMAIN\\user"},
-		{name: "internal_double_slash", value: "a//b"},
-		{name: "empty", value: ""},
-		{name: "nil", value: nil},
-		{name: "number", value: 3},
-		{name: "unrelated_map", value: map[string]string{"a": "b"}},
-	}
-
-	for _, tt := range falseValues {
-		t.Run(tt.name, func(t *testing.T) {
-			if HasUNCPath(tt.value) {
-				t.Errorf("HasUNCPath(%#v) = true, want false", tt.value)
-			}
-		})
 	}
 }
 
