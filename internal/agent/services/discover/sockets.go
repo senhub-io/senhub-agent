@@ -19,35 +19,62 @@ type rawConn struct {
 }
 
 // listenersFromRaw maps raw sockets to Listeners: it keeps only LISTEN sockets,
-// de-duplicates by port, and resolves the process name through nameFn (which
-// reports ok=false when the process is not visible). Pure: no I/O.
+// collapses the several sockets a service may open on one port into one entry,
+// and resolves the process name through nameFn (which reports ok=false when the
+// process is not visible). Pure: no I/O.
+//
+// A port is reported local-only only when EVERY socket on it is a loopback
+// bind: a service that also listens on a routable address is exposed, whatever
+// order the sockets are enumerated in, and the entry must then describe the
+// exposed socket — never hide the exposure behind a loopback one seen first.
 func listenersFromRaw(conns []rawConn, nameFn func(pid int32) (name string, ok bool)) []Listener {
-	var out []Listener
-	seen := make(map[uint32]bool)
+	byPort := make(map[uint32]*Listener)
+	var order []uint32
 	for _, c := range conns {
 		if c.Status != "LISTEN" {
 			continue
 		}
-		if seen[c.Port] {
+		loop := isLoopback(c.IP)
+		cur, ok := byPort[c.Port]
+		if !ok {
+			l := buildListener(c, nameFn)
+			byPort[c.Port] = &l
+			order = append(order, c.Port)
 			continue
 		}
-		seen[c.Port] = true
-
-		l := Listener{
-			ListenAddress: sanitizeField(c.IP),
-			Port:          c.Port,
-			Transport:     "tcp",
-			LocalOnly:     isLoopback(c.IP),
+		// Another socket on a port already seen. The port stays local-only only
+		// if this bind is also loopback; and the first exposed bind we meet takes
+		// over the displayed facts from a loopback bind seen earlier.
+		wasLocal := cur.LocalOnly
+		cur.LocalOnly = cur.LocalOnly && loop
+		if wasLocal && !loop {
+			exposed := buildListener(c, nameFn)
+			exposed.LocalOnly = cur.LocalOnly
+			*cur = exposed
 		}
-		// An unprivileged agent cannot see the owner of a foreign process;
-		// that must surface as "unknown" downstream, never be hidden.
-		if name, ok := nameFn(c.Pid); ok && name != "" {
-			l.Program = sanitizeField(name)
-			l.ProcessVisible = true
-		}
-		out = append(out, l)
+	}
+	out := make([]Listener, 0, len(order))
+	for _, p := range order {
+		out = append(out, *byPort[p])
 	}
 	return out
+}
+
+// buildListener builds one Listener from a raw socket, resolving and sanitizing
+// the owning process. An unprivileged agent cannot see the owner of a foreign
+// process; that must surface as "unknown" downstream, never be hidden.
+func buildListener(c rawConn, nameFn func(pid int32) (name string, ok bool)) Listener {
+	l := Listener{
+		ListenAddress: sanitizeField(c.IP),
+		Port:          c.Port,
+		Transport:     "tcp",
+		LocalOnly:     isLoopback(c.IP),
+	}
+	if name, ok := nameFn(c.Pid); ok && name != "" {
+		l.Program = sanitizeField(name)
+		l.ProcessVisible = true
+	}
+	return l
 }
 
 // ReadListeners reads the host's listening TCP sockets.

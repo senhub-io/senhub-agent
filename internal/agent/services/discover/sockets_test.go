@@ -79,6 +79,39 @@ func TestListenersFromRawLocalOnly(t *testing.T) {
 	}
 }
 
+func TestListenersFromRawExposedPortNotReportedLocal(t *testing.T) {
+	// A service listening on both loopback and a routable address is exposed,
+	// regardless of enumeration order; the entry must say so and show the
+	// exposed address, never hide behind the loopback socket.
+	cases := []struct {
+		name  string
+		conns []rawConn
+	}{
+		{"loopback first", []rawConn{
+			{Status: "LISTEN", IP: "127.0.0.1", Port: 443, Pid: 1},
+			{Status: "LISTEN", IP: "0.0.0.0", Port: 443, Pid: 1},
+		}},
+		{"exposed first", []rawConn{
+			{Status: "LISTEN", IP: "0.0.0.0", Port: 443, Pid: 1},
+			{Status: "LISTEN", IP: "127.0.0.1", Port: 443, Pid: 1},
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := listenersFromRaw(tc.conns, socketsNameVisible)
+			if len(got) != 1 {
+				t.Fatalf("got %d listeners, want 1", len(got))
+			}
+			if got[0].LocalOnly {
+				t.Errorf("port 443 reported LocalOnly, but it is exposed")
+			}
+			if got[0].ListenAddress != "0.0.0.0" {
+				t.Errorf("ListenAddress = %q, want the exposed 0.0.0.0", got[0].ListenAddress)
+			}
+		})
+	}
+}
+
 func TestListenersFromRawCarriesFieldsAndOrder(t *testing.T) {
 	in := []rawConn{
 		{Status: "LISTEN", IP: "10.0.0.1", Port: 8080, Pid: 6},
