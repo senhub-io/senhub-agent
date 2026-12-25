@@ -32,7 +32,14 @@ func shortDir(t *testing.T) string {
 func startTestService(t *testing.T, dir string) *Service {
 	t.Helper()
 	svc := New(logger.NewLogger(&cliArgs.ParsedArgs{}), filepath.Join(dir, "agent.yaml"), "9.9.9", "abcdef123456")
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS == "windows" {
+		// Each test needs its own pipe: the production name is a fixed
+		// constant, so without this every test in the package would listen
+		// on and dial the one name, and a bounded shutdown that returns
+		// before go-winio releases the pipe lets the next test reach the
+		// previous listener. The unix branch already isolates by socket path.
+		svc.paths = []string{`\\.\pipe\senhub-agent-status-test-` + filepath.Base(dir)}
+	} else {
 		svc.paths = []string{socketIn(dir)}
 	}
 	if err := svc.Start(context.Background()); err != nil {
