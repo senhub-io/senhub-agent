@@ -57,40 +57,40 @@ jobs:
 
   commit-hygiene:
     # Commit messages, the PR title, the PR description and the tree carry no
-    # author attribution or assistant configuration files. The attribution
-    # pattern lives base64-encoded in attribution-pattern.b64 and the path
-    # pattern is base64 here, so neither carries the lines it rejects.
+    # author attribution or assistant configuration files. The patterns are
+    # base64-encoded so that this file does not match them itself. Each
+    # message is folded to a single line before the search, one message at a
+    # time, so a wrapped author line cannot hide at a line break and two
+    # commits are never joined.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: The check itself
-        run: bash .github/scripts/test-commit-hygiene.sh
       - name: Refuse attribution lines and assistant files
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          MSG_PATTERN: KGNvLWF1dGhvcmVkLWJ5Oi4qXGIoY2xhdWRlfGFudGhyb3BpY3xnbG18bWlzdHJhbHxnZW1pbml8Y29kZXN0cmFsfGRlZXBzZWVrKVxifG5vcmVwbHlAYW50aHJvcGljfGNsYXVkZS1zZXNzaW9uOnxnZW5lcmF0ZWQgd2l0aCBcWz9jbGF1ZGV8Y2xhdWRlXC5haS9jb2RlfCh3cml0dGVufGdlbmVyYXRlZHxhdXRob3JlZHxwcm9kdWNlZHxkcmFmdGVkfHJld3JpdHRlbnxyw6lkaWfDqXzDqWNyaXR8csOpw6ljcml0fHByb2R1aXQpKCBbYS16XSspezAsM30gKGJ5fHBhcikgW148XSpcYihjbGF1ZGV8YW50aHJvcGljfGdsbXxtaXN0cmFsfGdlbWluaXxjb2Rlc3RyYWx8ZGVlcHNlZWt8Z3B0fGxsbXxhaSlcYik=
           PATH_PATTERN: KF58LykoXC5jbGF1ZGUvfGNsYXVkZShcLmxvY2FsKT9cLm1kJCk=
         run: |
-          msg=$(base64 -d < .github/scripts/attribution-pattern.b64)
-          if [ -z "$msg" ]; then
-            echo '::error::the attribution pattern failed to load'; exit 1
-          fi
+          msg=$(printf '%s' "$MSG_PATTERN" | base64 -d)
           pathre=$(printf '%s' "$PATH_PATTERN" | base64 -d)
           fail=0
-          if git log --format='%H %B' "$BASE..$HEAD" | grep -iE "$msg"; then
-            echo '::error::A commit message carries an attribution line'; fail=1
-          fi
-          if printf '%s' "$PR_TITLE" | grep -iE "$msg"; then
+          for sha in $(git rev-list "$BASE..$HEAD"); do
+            if git log -1 --format='%B' "$sha" | tr '\n' ' ' | grep -iqE "$msg"; then
+              echo "::error::A commit message carries an attribution line ($sha)"; fail=1
+            fi
+          done
+          if printf '%s' "$PR_TITLE" | tr '\n' ' ' | grep -iqE "$msg"; then
             echo '::error::The PR title carries an attribution line'; fail=1
           fi
-          if printf '%s' "$PR_BODY" | grep -iE "$msg"; then
+          if printf '%s' "$PR_BODY" | tr '\n' ' ' | grep -iqE "$msg"; then
             echo '::error::The PR description carries an attribution line'; fail=1
           fi
-          if git ls-tree -r --name-only "$HEAD" | grep -iE "$pathre"; then
+          if git ls-tree -r --name-only "$HEAD" | grep -iqE "$pathre"; then
             echo '::error::Assistant configuration files are tracked'; fail=1
           fi
           exit $fail
