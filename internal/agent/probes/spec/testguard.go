@@ -1,10 +1,8 @@
 package spec
 
 import (
-	"reflect"
 	"regexp"
 	"strings"
-	"unicode"
 )
 
 // Ambient returns a pointer to v, for Probe.AmbientCredentials.
@@ -48,53 +46,5 @@ func IsFilePathParam(key string) bool {
 		strings.Contains(key, "cert")
 }
 
-// HasUNCPath reports whether v, or a value nested in any list or map inside it,
-// names a network path or a file URL; both separators count as one, leading
-// whitespace and byte order marks are ignored and schemes compare without case.
-func HasUNCPath(v any) bool {
-	return hasNetworkPath(reflect.ValueOf(v))
-}
-
-func hasNetworkPath(v reflect.Value) bool {
-	if !v.IsValid() {
-		return false
-	}
-	switch v.Kind() {
-	case reflect.String:
-		return isNetworkPath(v.String())
-	case reflect.Interface, reflect.Pointer:
-		if v.IsNil() {
-			return false
-		}
-		return hasNetworkPath(v.Elem())
-	case reflect.Slice, reflect.Array:
-		if v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8 {
-			return isNetworkPath(string(v.Bytes()))
-		}
-		for i := 0; i < v.Len(); i++ {
-			if hasNetworkPath(v.Index(i)) {
-				return true
-			}
-		}
-	case reflect.Map:
-		iter := v.MapRange()
-		for iter.Next() {
-			if hasNetworkPath(iter.Value()) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func isNetworkPath(s string) bool {
-	s = strings.TrimLeftFunc(s, func(r rune) bool {
-		return r == '\uFEFF' || unicode.IsSpace(r)
-	})
-	s = strings.ToLower(s)
-	s = strings.ReplaceAll(s, `\`, "/")
-	return strings.HasPrefix(s, "//") ||
-		strings.HasPrefix(s, "/??/") ||
-		strings.HasPrefix(s, "smb:") ||
-		strings.HasPrefix(s, "file:")
-}
+// The on-demand probe test judges a network path with the same rule and
+// traversal as a revision; see NetworkPath and extensionhost.NetworkPathRefused.

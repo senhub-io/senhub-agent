@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"senhub-agent.go/internal/agent/extensionhost"
 	"senhub-agent.go/internal/agent/probes/spec"
 	"senhub-agent.go/internal/agent/services/extension"
 )
@@ -122,6 +123,53 @@ func TestManagedNetworkPathTable(t *testing.T) {
 				}
 			default:
 				t.Fatalf("unknown expectation %q", c.Expect)
+			}
+		})
+	}
+}
+
+// TestProbeTestNetworkPathParity vérifie que le test de sonde à la demande juge
+// les chemins réseau avec la même règle à froid que la réception de révision.
+func TestProbeTestNetworkPathParity(t *testing.T) {
+	data, err := os.ReadFile("../internal/agent/probes/spec/testdata/managed_network_paths.json")
+	if err != nil {
+		t.Fatalf("read table: %v", err)
+	}
+	var table managedNetworkPathTable
+	if err := json.Unmarshal(data, &table); err != nil {
+		t.Fatalf("decode table: %v", err)
+	}
+
+	catalog := extension.RegisteredCatalog()
+	parameters := make(map[string][]spec.ParamSpec, len(catalog.Probes)+len(catalog.Outputs))
+	for _, probe := range catalog.Probes {
+		parameters["probe\x00"+probe.Type] = probe.Params
+	}
+	for _, output := range catalog.Outputs {
+		parameters["output\x00"+output.Type] = output.Params
+	}
+
+	for _, c := range table.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			if strings.HasPrefix(c.Type, "azure_") {
+				t.Skipf("type %q absent du dépôt", c.Type)
+			}
+			params, ok := parameters[c.Kind+"\x00"+c.Type]
+			if !ok {
+				t.Fatalf("spec introuvable pour %s %q", c.Kind, c.Type)
+			}
+
+			revFresh := spec.NetworkPath(params, c.Params) != ""
+			got := extensionhost.NetworkPathRefused(params, c.Params)
+			if got != revFresh {
+				t.Fatalf("extensionhost.NetworkPathRefused = %v, want %v (règle de révision à froid) ; %s", got, revFresh, c.Reason)
+			}
+
+			if c.Local == nil && c.InForce == nil {
+				wantRefused := c.Expect == "refused"
+				if revFresh != wantRefused {
+					t.Fatalf("cas non hérité %q : règle à froid = %v, table expect=%q ; %s", c.Name, revFresh, c.Expect, c.Reason)
+				}
 			}
 		})
 	}

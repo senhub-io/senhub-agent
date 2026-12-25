@@ -1232,6 +1232,20 @@
       "expect": "refused",
       "code": "param_invalid:tls.ca_file",
       "reason": "The local file holds the value under a different parameter name."
+    },
+    {
+      "name": "refuse_control_char_prefixed_unc_path",
+      "kind": "probe",
+      "type": "filetail",
+      "parameter": "paths",
+      "params": {
+        "paths": [
+          "\u0001\\\\server\\share\\a.log"
+        ]
+      },
+      "expect": "refused",
+      "code": "param_invalid:paths",
+      "reason": "A leading control character does not hide a network path."
     }
   ]
 }
