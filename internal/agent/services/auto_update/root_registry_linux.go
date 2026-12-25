@@ -14,7 +14,7 @@ import (
 	"senhub-agent.go/internal/agent/services/logger"
 )
 
-const rootRegistryFile = "/etc/senhub-agent/update-registry"
+const rootRegistryFile = "/etc/senhub-agent-update/registry"
 const rootRegistryMaxSize = 4096
 
 type rootRegistryContent struct {
@@ -26,17 +26,14 @@ type rootRegistryContent struct {
 	exists        bool
 }
 
-// O_NOFOLLOW refuse un lien symbolique, O_NONBLOCK évite de bloquer sur un FIFO,
-// et le fstat porte sur le descripteur ouvert : contrôle et lecture visent le
-// même fichier. Un nœud périphérique posé là exigerait déjà les droits root ;
-// O_NONBLOCK évite qu'il bloque. On vérifie aussi que le répertoire parent
-// appartient à root et n'est pas modifiable par d'autres, pour fermer un
-// remplacement par lien physique via un parent mal configuré.
+// Le fichier vit dans un dossier que seul root peut écrire (hors de /etc/senhub-agent, que l'agent possède).
+// O_NOFOLLOW refuse un lien symbolique, O_NONBLOCK évite de bloquer sur un FIFO ; on fstat le descripteur
+// ouvert et on NE LIT le contenu QUE si toutes les gardes passent (fichier régulier, root, non modifiable
+// par d'autres, dossier parent de confiance) : on ne lit jamais un fichier non vérifié dans un process root.
 var readRootRegistryVerified = func(path string) (rootRegistryContent, error) {
 	parent := filepath.Dir(path)
-	pinfo, perr := os.Stat(parent)
 	parentTrusted := false
-	if perr == nil {
+	if pinfo, perr := os.Stat(parent); perr == nil {
 		if pst, ok := pinfo.Sys().(*syscall.Stat_t); ok && pst.Uid == 0 && pinfo.Mode().Perm()&0o022 == 0 {
 			parentTrusted = true
 		}
@@ -60,75 +57,81 @@ var readRootRegistryVerified = func(path string) (rootRegistryContent, error) {
 		return rootRegistryContent{}, fmt.Errorf("unexpected file info type")
 	}
 
-	// Lire un octet de plus que la limite pour détecter un dépassement.
-	data, err := io.ReadAll(io.LimitReader(f, rootRegistryMaxSize+1))
-	if err != nil {
-		return rootRegistryContent{}, err
-	}
-
-	return rootRegistryContent{
+	c := rootRegistryContent{
 		uid:           st.Uid,
 		mode:          info.Mode().Perm(),
 		regular:       info.Mode().IsRegular(),
 		parentTrusted: parentTrusted,
-		data:          data,
 		exists:        true,
-	}, nil
+	}
+
+	// rejet AVANT lecture : ne lire que si toutes les gardes passent
+	if c.regular && c.uid == 0 && c.mode&0o022 == 0 && c.parentTrusted {
+		data, err := io.ReadAll(io.LimitReader(f, rootRegistryMaxSize+1))
+		if err != nil {
+			return rootRegistryContent{}, err
+		}
+		c.data = data
+	}
+
+	return c, nil
 }
 
-func rootConfiguredRegistry(log *logger.ModuleLogger) string {
+// rootConfiguredRegistry renvoie (adresse, refuse). refuse=true → l'updater doit refuser la mise à jour.
+// Fichier ABSENT → ("", false) : l'adresse par défaut s'applique. Fichier PRÉSENT mais inutilisable → ("", true).
+func rootConfiguredRegistry(log *logger.ModuleLogger) (string, bool) {
 	c, err := readRootRegistryVerified(rootRegistryFile)
 	if err != nil {
 		if log != nil {
-			log.Warn().Err(err).Str("path", rootRegistryFile).Msg("update registry file could not be read; using the default registry")
+			log.Warn().Err(err).Str("path", rootRegistryFile).Msg("update registry file is present but could not be read; refusing the update")
 		}
-		return ""
+		return "", true
 	}
 	if !c.exists {
-		return ""
+		return "", false
 	}
 	if !c.parentTrusted {
 		if log != nil {
-			log.Warn().Str("path", rootRegistryFile).Msg("update registry directory is not a trusted root-owned directory; ignored, using the default registry")
+			log.Warn().Str("path", rootRegistryFile).Msg("update registry directory is not a root-owned, non-writable directory; refusing the update")
 		}
-		return ""
+		return "", true
 	}
 	if !c.regular {
 		if log != nil {
-			log.Warn().Str("path", rootRegistryFile).Msg("update registry file is not a regular file; ignored, using the default registry")
+			log.Warn().Str("path", rootRegistryFile).Msg("update registry file is not a regular file; refusing the update")
 		}
-		return ""
+		return "", true
 	}
 	if c.uid != 0 {
 		if log != nil {
-			log.Warn().Str("path", rootRegistryFile).Uint32("owner_uid", c.uid).Msg("update registry file is not owned by root; ignored, using the default registry")
+			log.Warn().Str("path", rootRegistryFile).Uint32("owner_uid", c.uid).Msg("update registry file is not owned by root; refusing the update")
 		}
-		return ""
+		return "", true
 	}
 	if c.mode&0o022 != 0 {
 		if log != nil {
-			log.Warn().Str("path", rootRegistryFile).Str("mode", c.mode.String()).Msg("update registry file is writable by group or others; ignored, using the default registry")
+			log.Warn().Str("path", rootRegistryFile).Str("mode", c.mode.String()).Msg("update registry file is writable by group or others; refusing the update")
 		}
-		return ""
+		return "", true
 	}
 	if len(c.data) > rootRegistryMaxSize {
 		if log != nil {
-			log.Warn().Str("path", rootRegistryFile).Msg("update registry file is too large; ignored, using the default registry")
+			log.Warn().Str("path", rootRegistryFile).Msg("update registry file is too large; refusing the update")
 		}
-		return ""
+		return "", true
 	}
 
 	value := strings.TrimSpace(string(c.data))
 	u, err := url.Parse(value)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
 		if log != nil {
-			log.Warn().Str("path", rootRegistryFile).Msg("update registry address is not a plain https URL; ignored, using the default registry")
+			log.Warn().Str("path", rootRegistryFile).Msg("update registry address is not a plain https URL; refusing the update")
 		}
-		return ""
+		return "", true
 	}
 
 	if log != nil {
 		log.Info().Str("path", rootRegistryFile).Str("registry", u.Redacted()).Msg("update registry taken from the root-owned registry file")
 	}
-	return value
+	return value, false
 }

@@ -229,7 +229,13 @@ func rootApply(opts RootApplyOptions, st *applyState) error {
 
 	reg := opts.Registry
 	if reg == "" {
-		reg = rootConfiguredRegistry(log)
+		configured, refuse := rootConfiguredRegistry(log)
+		if refuse {
+			err := errors.New("the update registry file is present but unusable; refusing the update")
+			log.Error().Err(err).Str("step", "registry").Msg("Root update refused")
+			return &RootApplyError{Step: "registry", Err: err}
+		}
+		reg = configured
 	}
 	registry := a.GetRegistryUrl(reg)
 	log.Info().Str("registry", registry).Str("step", "list").Msg("Root update querying the registry")
