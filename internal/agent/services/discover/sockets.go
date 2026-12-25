@@ -2,6 +2,8 @@ package discover
 
 import (
 	"fmt"
+	"strings"
+	"unicode"
 
 	gnet "github.com/shirou/gopsutil/v3/net"
 	"github.com/shirou/gopsutil/v3/process"
@@ -31,14 +33,14 @@ func listenersFromRaw(conns []rawConn, nameFn func(pid int32) (name string, ok b
 		seen[c.Port] = true
 
 		l := Listener{
-			ListenAddress: c.IP,
+			ListenAddress: sanitizeField(c.IP),
 			Port:          c.Port,
 			Transport:     "tcp",
 		}
 		// An unprivileged agent cannot see the owner of a foreign process;
 		// that must surface as "unknown" downstream, never be hidden.
 		if name, ok := nameFn(c.Pid); ok && name != "" {
-			l.Program = name
+			l.Program = sanitizeField(name)
 			l.ProcessVisible = true
 		}
 		out = append(out, l)
@@ -63,6 +65,29 @@ func ReadListeners() ([]Listener, error) {
 		})
 	}
 	return listenersFromRaw(raw, processName), nil
+}
+
+// sanitizeField makes an OS-sourced string safe to show in a terminal. A
+// process can name itself with control or escape sequences (CWE-150); rendered
+// raw in the table they could erase lines or spoof output. Non-printable runes
+// become '?', and the value is capped so one socket cannot flood the display.
+func sanitizeField(s string) string {
+	const max = 64
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		if n >= max {
+			b.WriteString("…")
+			break
+		}
+		if unicode.IsPrint(r) {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune('?')
+		}
+		n++
+	}
+	return b.String()
 }
 
 func processName(pid int32) (string, bool) {

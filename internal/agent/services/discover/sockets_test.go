@@ -2,6 +2,7 @@ package discover
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -44,6 +45,21 @@ func TestListenersFromRawDedupesByPort(t *testing.T) {
 	got := listenersFromRaw(in, socketsNameVisible)
 	if len(got) != 1 || got[0].ListenAddress != "0.0.0.0" {
 		t.Fatalf("expected first socket only, got %+v", got)
+	}
+}
+
+func TestListenersFromRawSanitizesProcessName(t *testing.T) {
+	nameFn := func(int32) (string, bool) { return "evil\x1b[2K\nsshd", true }
+	got := listenersFromRaw([]rawConn{{Status: "LISTEN", IP: "0.0.0.0", Port: 22, Pid: 1}}, nameFn)
+	if len(got) != 1 {
+		t.Fatalf("got %d listeners, want 1", len(got))
+	}
+	p := got[0].Program
+	if strings.ContainsAny(p, "\x1b\n\r\t") {
+		t.Errorf("Program still carries control characters: %q", p)
+	}
+	if p != "evil?[2K?sshd" {
+		t.Errorf("Program = %q, want %q", p, "evil?[2K?sshd")
 	}
 }
 
