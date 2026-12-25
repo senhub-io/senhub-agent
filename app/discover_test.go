@@ -10,69 +10,141 @@ import (
 	"senhub-agent.go/internal/cliexit"
 )
 
-func TestRenderDiscoverJSON(t *testing.T) {
-	rep := discover.Report{
+func discoverTestReport() discover.Report {
+	return discover.Report{
 		Verdicts: []discover.Verdict{
-			{Program: "postgres", ListenAddress: "0.0.0.0", Port: 5432, Transport: "tcp", Status: discover.StatusUncovered, Reason: "no postgres probe configured", ProbeType: "postgresql"},
-			{Program: "", ListenAddress: "127.0.0.1", Port: 9999, Transport: "tcp", Status: discover.StatusUnknown, Reason: "process not visible"},
+			{
+				Program:   "uncovered-prog",
+				Port:      5432,
+				Transport: "tcp",
+				Status:    discover.StatusUncovered,
+				Reason:    "no probe configured",
+				ProbeType: "postgres",
+			},
+			{
+				Program:   "unknown-prog",
+				Port:      8080,
+				Transport: "tcp",
+				Status:    discover.StatusUnknown,
+				Reason:    "owning process not visible",
+			},
+			{
+				Program:   "catalogless-prog",
+				Port:      9999,
+				Transport: "tcp",
+				Status:    discover.StatusNotInCatalog,
+				Reason:    "no probe type",
+			},
 		},
 		UncoveredCount: 1,
-	}
-
-	var buf bytes.Buffer
-	if code := renderDiscover(rep, true, &buf); code != cliexit.OK {
-		t.Fatalf("renderDiscover json: code = %d, want OK", code)
-	}
-
-	var got map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-	if got["schema"] != "senhub.cli.discover/v1" {
-		t.Errorf("schema = %v, want senhub.cli.discover/v1", got["schema"])
-	}
-	if n, ok := got["uncovered_count"].(float64); !ok || n != 1 {
-		t.Errorf("uncovered_count = %v, want 1", got["uncovered_count"])
-	}
-	services, ok := got["services"].([]any)
-	if !ok || len(services) != 2 {
-		t.Errorf("services = %v, want 2 entries", got["services"])
 	}
 }
 
-func TestRenderDiscoverText(t *testing.T) {
-	rep := discover.Report{
-		Verdicts: []discover.Verdict{
-			{Program: "redis-server", ListenAddress: "0.0.0.0", Port: 6379, Transport: "tcp", Status: discover.StatusUncovered, Reason: "no redis probe configured", ProbeType: "redis"},
-		},
-		UncoveredCount: 1,
-	}
-
+func TestRenderDiscoverJSON(t *testing.T) {
+	rep := discoverTestReport()
 	var buf bytes.Buffer
-	if code := renderDiscover(rep, false, &buf); code != cliexit.OK {
-		t.Fatalf("renderDiscover text: code = %d, want OK", code)
+	code := renderDiscover(rep, discoverRenderOptions{jsonMode: true, configPresent: true}, &buf)
+	if code != cliexit.OK {
+		t.Fatalf("code = %d, want %d", code, cliexit.OK)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(buf.Bytes(), &m); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if m["schema"] != "senhub.cli.discover/v1" {
+		t.Errorf("schema = %v", m["schema"])
+	}
+	if m["config_present"] != true {
+		t.Errorf("config_present = %v", m["config_present"])
+	}
+	if m["uncovered_count"] != float64(1) {
+		t.Errorf("uncovered_count = %v", m["uncovered_count"])
+	}
+	services, ok := m["services"].([]interface{})
+	if !ok || len(services) != 3 {
+		t.Errorf("services = %v (len %d)", m["services"], len(services))
+	}
+}
+
+func TestRenderDiscoverTextDefault(t *testing.T) {
+	rep := discoverTestReport()
+	var buf bytes.Buffer
+	code := renderDiscover(rep, discoverRenderOptions{configPresent: true}, &buf)
+	if code != cliexit.OK {
+		t.Fatalf("code = %d", code)
 	}
 	out := buf.String()
-	for _, want := range []string{"6379", "uncovered", "no redis probe configured", `"covered" means a probe targets`} {
-		if !strings.Contains(out, want) {
-			t.Errorf("output missing %q:\n%s", want, out)
-		}
+	if !strings.Contains(out, "5432") {
+		t.Errorf("missing uncovered port")
+	}
+	if !strings.Contains(out, "1 uncovered service(s)") {
+		t.Errorf("missing uncovered summary")
+	}
+	folded := strings.ToLower(out)
+	if strings.Contains(folded, "catalogless-prog") {
+		t.Errorf("not_in_catalog program should be folded away")
+	}
+	if !strings.Contains(folded, "have no probe in the catalog") {
+		t.Errorf("missing folded summary line")
+	}
+}
+
+func TestRenderDiscoverTextShowAll(t *testing.T) {
+	rep := discoverTestReport()
+	var buf bytes.Buffer
+	code := renderDiscover(rep, discoverRenderOptions{showAll: true, configPresent: true}, &buf)
+	if code != cliexit.OK {
+		t.Fatalf("code = %d", code)
+	}
+	if !strings.Contains(buf.String(), "catalogless-prog") {
+		t.Errorf("not_in_catalog program should be listed with --all")
+	}
+}
+
+func TestRenderDiscoverTextNoConfig(t *testing.T) {
+	rep := discoverTestReport()
+	var buf bytes.Buffer
+	code := renderDiscover(rep, discoverRenderOptions{}, &buf)
+	if code != cliexit.OK {
+		t.Fatalf("code = %d", code)
+	}
+	if !strings.HasPrefix(buf.String(), "No configuration file found, nothing is monitored yet.") {
+		t.Errorf("missing no-config preamble: %q", buf.String())
+	}
+}
+
+func TestRenderDiscoverTextLocalScope(t *testing.T) {
+	rep := discover.Report{
+		Verdicts: []discover.Verdict{{
+			Program:   "local-prog",
+			Port:      1234,
+			Transport: "tcp",
+			Status:    discover.StatusCovered,
+			LocalOnly: true,
+		}},
+	}
+	var buf bytes.Buffer
+	if code := renderDiscover(rep, discoverRenderOptions{configPresent: true}, &buf); code != cliexit.OK {
+		t.Fatalf("code = %d", code)
+	}
+	if !strings.Contains(buf.String(), "local") {
+		t.Errorf("missing local scope")
 	}
 }
 
 func TestDiscoverMainHelp(t *testing.T) {
 	var buf bytes.Buffer
 	if code := discoverMain([]string{"-h"}, &buf); code != cliexit.OK {
-		t.Fatalf("code = %d, want OK", code)
+		t.Fatalf("code = %d", code)
 	}
 	if !strings.Contains(buf.String(), "Usage: agent discover") {
-		t.Errorf("output missing usage header:\n%s", buf.String())
+		t.Errorf("missing usage text")
 	}
 }
 
 func TestDiscoverMainUnknownFlag(t *testing.T) {
 	var buf bytes.Buffer
 	if code := discoverMain([]string{"--bogus"}, &buf); code != cliexit.Failure {
-		t.Fatalf("code = %d, want Failure", code)
+		t.Fatalf("code = %d, want %d", code, cliexit.Failure)
 	}
 }

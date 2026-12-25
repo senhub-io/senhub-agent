@@ -2,6 +2,7 @@ package discover
 
 import (
 	"fmt"
+	"net"
 	"strings"
 	"unicode"
 
@@ -36,6 +37,7 @@ func listenersFromRaw(conns []rawConn, nameFn func(pid int32) (name string, ok b
 			ListenAddress: sanitizeField(c.IP),
 			Port:          c.Port,
 			Transport:     "tcp",
+			LocalOnly:     isLoopback(c.IP),
 		}
 		// An unprivileged agent cannot see the owner of a foreign process;
 		// that must surface as "unknown" downstream, never be hidden.
@@ -65,6 +67,14 @@ func ReadListeners() ([]Listener, error) {
 		})
 	}
 	return listenersFromRaw(raw, processName), nil
+}
+
+// isLoopback reports whether a bind address is a loopback address, i.e. the
+// socket is reachable only from this host. A wildcard bind parses to a
+// non-loopback address and so is not local-only.
+func isLoopback(addr string) bool {
+	ip := net.ParseIP(addr)
+	return ip != nil && ip.IsLoopback()
 }
 
 // sanitizeField makes an OS-sourced string safe to show in a terminal. A

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/rs/zerolog"
@@ -19,7 +20,7 @@ func init() {
 }
 
 func discoverUsage(w io.Writer) {
-	fmt.Fprint(w, `Usage: agent discover [--json] [config-path]
+	fmt.Fprint(w, `Usage: agent discover [--json] [--all] [config-path]
 
 Lists the services listening on this host and, for each, whether a probe
 covers it. A verdict is one of:
@@ -28,6 +29,8 @@ covers it. A verdict is one of:
   unknown         the owning process is not visible (insufficient privilege)
   not_in_catalog  no probe type exists for this service
 
+By default services with no probe in the catalog are summarised on one line;
+--all lists them. SCOPE shows "local" when a service listens only on loopback.
 discover opens no connection and enables no probe. It never prints a command
 line or environment variable.
 `)
@@ -39,21 +42,45 @@ func runDiscover() {
 	}
 }
 
-// discoverMain parses flags, gathers the inputs and renders. Flag parsing and
-// --help happen before any I/O, so they are testable.
+type discoverRenderOptions struct {
+	jsonMode      bool
+	showAll       bool
+	configPresent bool
+}
+
+type discoverVerdictJSON struct {
+	Program       string `json:"program,omitempty"`
+	ListenAddress string `json:"listen_address,omitempty"`
+	Port          uint32 `json:"port"`
+	Transport     string `json:"transport"`
+	LocalOnly     bool   `json:"local_only"`
+	Status        string `json:"status"`
+	Reason        string `json:"reason"`
+	ProbeType     string `json:"probe_type,omitempty"`
+}
+
+type discoverReport struct {
+	jsonHeader
+	ConfigPresent  bool                  `json:"config_present"`
+	UncoveredCount int                   `json:"uncovered_count"`
+	Services       []discoverVerdictJSON `json:"services"`
+}
+
 func discoverMain(args []string, out io.Writer) int {
 	args, jsonMode := extractJSONFlag(args)
 
-	configPath := ""
+	var configPath string
+	var showAll bool
 	for _, a := range args {
-		switch a {
-		case "-h", "--help":
+		switch {
+		case a == "-h" || a == "--help":
 			discoverUsage(out)
 			return cliexit.OK
+		case a == "--all":
+			showAll = true
+		case strings.HasPrefix(a, "--"):
+			return reportFailure("discover", jsonMode, out, fmt.Errorf("discover: unknown flag %q", a))
 		default:
-			if len(a) > 2 && a[:2] == "--" {
-				return reportFailure("discover", jsonMode, out, fmt.Errorf("discover: unknown flag %q", a))
-			}
 			configPath = a
 		}
 	}
@@ -70,54 +97,53 @@ func discoverMain(args []string, out io.Writer) int {
 		return reportFailure("discover", jsonMode, out, err)
 	}
 
-	zlog := zerolog.New(os.Stderr).Level(zerolog.WarnLevel)
-	base := (*agentLogger.Logger)(&zlog)
-	log := agentLogger.NewModuleLogger(base, "discover")
-
-	data, err := configuration.LoadForShow(resolved, configuration.ShowResolved, log)
-	if err != nil {
-		return reportFailure("discover", jsonMode, out, err)
+	var probesCfg []configuration.ProbeConfig
+	var configPresent bool
+	info, statErr := os.Stat(resolved)
+	switch {
+	case os.IsNotExist(statErr):
+		// No configuration file: everything is simply unmonitored so far.
+	case statErr != nil:
+		return reportFailure("discover", jsonMode, out, fmt.Errorf("discover: %w", statErr))
+	default:
+		_ = info
+		zlog := zerolog.New(os.Stderr).Level(zerolog.WarnLevel)
+		base := (*agentLogger.Logger)(&zlog)
+		log := agentLogger.NewModuleLogger(base, "discover")
+		data, err := configuration.LoadForShow(resolved, configuration.ShowResolved, log)
+		if err != nil {
+			return reportFailure("discover", jsonMode, out, err)
+		}
+		configPresent = true
+		probesCfg = data.Probes
 	}
 
-	targets := discover.TargetsFromConfig(data.Probes, catalog)
+	targets := discover.TargetsFromConfig(probesCfg, catalog)
 	rep := discover.Classify(listeners, targets, catalog)
 
-	return renderDiscover(rep, jsonMode, out)
+	return renderDiscover(rep, discoverRenderOptions{jsonMode: jsonMode, showAll: showAll, configPresent: configPresent}, out)
 }
 
-// renderDiscover writes the report as text (default) or JSON. Pure: it only
-// writes to out from the given report.
-func renderDiscover(rep discover.Report, jsonMode bool, out io.Writer) int {
-	if jsonMode {
-		type discoverVerdictJSON struct {
-			Program       string `json:"program,omitempty"`
-			ListenAddress string `json:"listen_address,omitempty"`
-			Port          uint32 `json:"port"`
-			Transport     string `json:"transport"`
-			Status        string `json:"status"`
-			Reason        string `json:"reason"`
-			ProbeType     string `json:"probe_type,omitempty"`
-		}
-		type discoverReport struct {
-			jsonHeader
-			UncoveredCount int                   `json:"uncovered_count"`
-			Services       []discoverVerdictJSON `json:"services"`
-		}
-		report := discoverReport{
-			jsonHeader:     newJSONHeader("discover", cliexit.OK),
-			UncoveredCount: rep.UncoveredCount,
-			Services:       make([]discoverVerdictJSON, 0, len(rep.Verdicts)),
-		}
+func renderDiscover(rep discover.Report, opts discoverRenderOptions, out io.Writer) int {
+	if opts.jsonMode {
+		services := make([]discoverVerdictJSON, 0, len(rep.Verdicts))
 		for _, v := range rep.Verdicts {
-			report.Services = append(report.Services, discoverVerdictJSON{
+			services = append(services, discoverVerdictJSON{
 				Program:       v.Program,
 				ListenAddress: v.ListenAddress,
 				Port:          v.Port,
 				Transport:     v.Transport,
+				LocalOnly:     v.LocalOnly,
 				Status:        string(v.Status),
 				Reason:        v.Reason,
 				ProbeType:     v.ProbeType,
 			})
+		}
+		report := discoverReport{
+			jsonHeader:     newJSONHeader("discover", cliexit.OK),
+			ConfigPresent:  opts.configPresent,
+			UncoveredCount: rep.UncoveredCount,
+			Services:       services,
 		}
 		if err := writeJSON(out, report); err != nil {
 			return reportFailure("discover", true, out, err)
@@ -125,9 +151,24 @@ func renderDiscover(rep discover.Report, jsonMode bool, out io.Writer) int {
 		return cliexit.OK
 	}
 
+	if !opts.configPresent {
+		fmt.Fprintln(out, "No configuration file found, nothing is monitored yet.")
+		fmt.Fprintln(out)
+	}
+
 	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "PORT\tTRANSPORT\tSTATUS\tPROGRAM\tPROBE\tDETAIL")
+	fmt.Fprintln(tw, "PORT\tTRANSPORT\tSCOPE\tSTATUS\tPROGRAM\tPROBE\tDETAIL")
+
+	skipped := 0
 	for _, v := range rep.Verdicts {
+		if v.Status == discover.StatusNotInCatalog && !opts.showAll {
+			skipped++
+			continue
+		}
+		scope := "-"
+		if v.LocalOnly {
+			scope = "local"
+		}
 		program := v.Program
 		if program == "" {
 			program = "-"
@@ -136,9 +177,14 @@ func renderDiscover(rep discover.Report, jsonMode bool, out io.Writer) int {
 		if probe == "" {
 			probe = "-"
 		}
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\n", v.Port, v.Transport, v.Status, program, probe, v.Reason)
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", v.Port, v.Transport, scope, v.Status, program, probe, v.Reason)
 	}
 	tw.Flush()
-	fmt.Fprintf(out, "\n%d uncovered service(s). \"covered\" means a probe targets the service, not that it is reachable.\n", rep.UncoveredCount)
+	fmt.Fprintln(out)
+
+	if !opts.showAll && skipped > 0 {
+		fmt.Fprintf(out, "%d service(s) have no probe in the catalog (use --all to list them).\n", skipped)
+	}
+	fmt.Fprintf(out, "%d uncovered service(s). \"covered\" means a probe targets the service, not that it is reachable.\n", rep.UncoveredCount)
 	return cliexit.OK
 }

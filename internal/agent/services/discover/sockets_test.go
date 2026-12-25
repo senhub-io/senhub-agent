@@ -24,7 +24,7 @@ func TestListenersFromRawVisibleProcess(t *testing.T) {
 
 func TestListenersFromRawHiddenProcess(t *testing.T) {
 	got := listenersFromRaw([]rawConn{{Status: "LISTEN", IP: "127.0.0.1", Port: 5432, Pid: 2}}, socketsNameHidden)
-	want := []Listener{{ListenAddress: "127.0.0.1", Port: 5432, Transport: "tcp", ProcessVisible: false}}
+	want := []Listener{{ListenAddress: "127.0.0.1", Port: 5432, Transport: "tcp", ProcessVisible: false, LocalOnly: true}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
@@ -60,6 +60,22 @@ func TestListenersFromRawSanitizesProcessName(t *testing.T) {
 	}
 	if p != "evil?[2K?sshd" {
 		t.Errorf("Program = %q, want %q", p, "evil?[2K?sshd")
+	}
+}
+
+func TestListenersFromRawLocalOnly(t *testing.T) {
+	in := []rawConn{
+		{Status: "LISTEN", IP: "127.0.0.1", Port: 1, Pid: 1},
+		{Status: "LISTEN", IP: "::1", Port: 2, Pid: 1},
+		{Status: "LISTEN", IP: "0.0.0.0", Port: 3, Pid: 1},
+		{Status: "LISTEN", IP: "10.0.0.1", Port: 4, Pid: 1},
+	}
+	got := listenersFromRaw(in, socketsNameVisible)
+	want := map[uint32]bool{1: true, 2: true, 3: false, 4: false}
+	for _, l := range got {
+		if l.LocalOnly != want[l.Port] {
+			t.Errorf("port %d LocalOnly = %v, want %v", l.Port, l.LocalOnly, want[l.Port])
+		}
 	}
 }
 

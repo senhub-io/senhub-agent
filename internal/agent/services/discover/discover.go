@@ -17,6 +17,9 @@ type Listener struct {
 	Port           uint32
 	Transport      string
 	ProcessVisible bool
+	// LocalOnly is true when the socket is bound to a loopback address, i.e. it
+	// is reachable only from this host. The address itself is not displayed.
+	LocalOnly bool
 }
 
 // ProbeTarget is one enabled, applied probe reduced to what it monitors. Only
@@ -93,6 +96,7 @@ type Verdict struct {
 	Status        Status
 	Reason        string
 	ProbeType     string
+	LocalOnly     bool
 }
 
 // Report is the result of classifying all listeners on a host.
@@ -101,10 +105,21 @@ type Report struct {
 	UncoveredCount int
 }
 
-// isEphemeralPort reports whether a port is in the IANA dynamic/ephemeral range
-// (49152 and above). Such ports are transient client sockets, not durable
-// services, and must not inflate the uncovered-services metric.
-func isEphemeralPort(port uint32) bool { return port >= 49152 }
+// statusOrder ranks verdicts for display: the services an operator must act on
+// come first (uncovered), then those we could not judge (unknown), then the
+// monitored ones (covered), and last the services we offer no probe for.
+func statusOrder(s Status) int {
+	switch s {
+	case StatusUncovered:
+		return 0
+	case StatusUnknown:
+		return 1
+	case StatusCovered:
+		return 2
+	default: // StatusNotInCatalog
+		return 3
+	}
+}
 
 // Classify is pure: same inputs, same output, no I/O.
 func Classify(listeners []Listener, applied []ProbeTarget, cat Catalog) Report {
@@ -115,6 +130,7 @@ func Classify(listeners []Listener, applied []ProbeTarget, cat Catalog) Report {
 			ListenAddress: l.ListenAddress,
 			Port:          l.Port,
 			Transport:     l.Transport,
+			LocalOnly:     l.LocalOnly,
 		}
 		// A hidden process must never be reported as covered: without knowing
 		// the owner we cannot claim the socket belongs to a monitored service.
@@ -164,14 +180,15 @@ func Classify(listeners []Listener, applied []ProbeTarget, cat Catalog) Report {
 			} else {
 				v.Reason = "not monitored, no probe is configured"
 			}
-			if !isEphemeralPort(l.Port) {
-				rep.UncoveredCount++
-			}
+			rep.UncoveredCount++
 		}
 		rep.Verdicts = append(rep.Verdicts, v)
 	}
 	sort.Slice(rep.Verdicts, func(i, j int) bool {
 		a, b := rep.Verdicts[i], rep.Verdicts[j]
+		if oa, ob := statusOrder(a.Status), statusOrder(b.Status); oa != ob {
+			return oa < ob
+		}
 		if a.Port != b.Port {
 			return a.Port < b.Port
 		}

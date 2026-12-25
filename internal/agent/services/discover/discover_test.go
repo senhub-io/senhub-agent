@@ -86,14 +86,17 @@ func TestClassify(t *testing.T) {
 			wantCount:     1,
 		},
 		{
-			name: "ephemeral uncovered listed but excluded from count",
+			// A recognized service on a dynamic/high port (for example a named
+			// SQL Server instance) must still count: the exclusion is by
+			// catalog knowledge, not by port number.
+			name: "recognized service on a dynamic port is counted",
 			listeners: []Listener{
 				{Program: "customd", Port: 50000, Transport: "tcp", ProcessVisible: true},
 			},
 			wantStatus:    StatusUncovered,
 			wantReason:    "not monitored, no probe is configured",
 			wantProbeType: "custom",
-			wantCount:     0,
+			wantCount:     1,
 		},
 	}
 
@@ -155,11 +158,22 @@ func TestTypesForPort(t *testing.T) {
 	}
 }
 
-func TestIsEphemeralPort(t *testing.T) {
-	if isEphemeralPort(49151) {
-		t.Error("49151 should not be ephemeral")
+func TestClassifyStatusOrder(t *testing.T) {
+	cat := testCatalog()
+	listeners := []Listener{
+		{Program: "cov", Port: 3306, Transport: "tcp", ProcessVisible: true},
+		{Program: "unk", Port: 6379, Transport: "tcp", ProcessVisible: false},
+		{Program: "notcat", Port: 1, Transport: "tcp", ProcessVisible: true},
+		{Program: "unc", Port: 6379, Transport: "udp", ProcessVisible: true},
 	}
-	if !isEphemeralPort(49152) {
-		t.Error("49152 should be ephemeral")
+	applied := []ProbeTarget{{Type: "mysql", Ports: []uint32{3306}}}
+	rep := Classify(listeners, applied, cat)
+	var order []Status
+	for _, v := range rep.Verdicts {
+		order = append(order, v.Status)
+	}
+	want := []Status{StatusUncovered, StatusUnknown, StatusCovered, StatusNotInCatalog}
+	if !reflect.DeepEqual(order, want) {
+		t.Errorf("status order = %v, want %v", order, want)
 	}
 }
