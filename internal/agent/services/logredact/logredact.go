@@ -8,7 +8,7 @@ import (
 // secretKeyWords is the one list of words that make a parameter or
 // field name secret, for the configuration views, the logs, the
 // console and free text alike.
-var secretKeyWords = []string{"pass", "pwd", "secret", "token", "key", "session", "private", "cookie", "auth", "credential", "dsn", "uri", "community", "bearer", "license", "jwt"}
+var secretKeyWords = []string{"pass", "pwd", "secret", "token", "key", "session", "private", "cookie", "auth", "credential", "dsn", "uri", "community", "bearer", "license", "jwt", "connection_string"}
 
 var secretKeyPattern = regexp.MustCompile(`(?i)(` + strings.Join(secretKeyWords, "|") + `)`)
 
@@ -180,29 +180,45 @@ const (
 // authorization headers and standalone scheme credentials, generic key=value
 // pairs, JWTs and cloud access key ids.
 func String(s string) string {
-	return Redact(s, nil)
+	return RedactWith(s, Options{}, nil)
 }
 
 // Redact is String with an observer: count, when not nil, is called once
 // per masked occurrence with the rule name. A replacement that leaves the
 // text unchanged, as on text masked already, is not counted.
 func Redact(s string, count func(rule string)) string {
-	counted := func(rule string, re *regexp.Regexp, repl func(string) string) {
+	return RedactWith(s, Options{}, count)
+}
+
+// Options configures RedactWith. A caller that shows masked data under its
+// own label (the inventory uses <redacted>) sets Replacement; the zero value
+// keeps the historical "***".
+type Options struct {
+	Replacement string // token substituted for a secret; empty => "***"
+}
+
+func RedactWith(s string, o Options, count func(rule string)) string {
+	repl := o.Replacement
+	if repl == "" {
+		repl = "***"
+	}
+	counted := func(rule string, re *regexp.Regexp, replFn func(string) string) {
 		s = re.ReplaceAllStringFunc(s, func(m string) string {
-			out := repl(m)
+			out := replFn(m)
 			if out != m && count != nil {
 				count(rule)
 			}
 			return out
 		})
 	}
+
 	counted(RuleURLUserinfo, uriUserinfoPattern, func(m string) string {
-		return uriUserinfoPattern.ReplaceAllString(m, "${1}***@")
+		return uriUserinfoPattern.ReplaceAllString(m, "${1}"+repl+"@")
 	})
 	counted(RuleURLQuery, urlQueryPattern, maskURLQuery)
 	counted(RuleURLFragment, urlFragmentPattern, maskURLFragment)
 	counted(RuleDSNPassword, dsnPasswordPattern, func(m string) string {
-		return dsnPasswordPattern.ReplaceAllString(m, "${1}${2}***")
+		return dsnPasswordPattern.ReplaceAllString(m, "${1}${2}"+repl)
 	})
 	counted(RuleAuthorizationHeader, authorizationHeaderPattern, func(m string) string {
 		parts := authorizationHeaderPattern.FindStringSubmatch(m)
@@ -229,23 +245,23 @@ func Redact(s string, count func(rule string)) string {
 		if len(parts) != 4 || !looksLikeCredential(parts[3]) {
 			return m
 		}
-		return parts[1] + parts[2] + "***"
+		return parts[1] + parts[2] + repl
 	})
 	counted(RuleCredentialParam, pathCredentialPairPattern, func(m string) string {
 		parts := pathCredentialPairPattern.FindStringSubmatch(m)
-		if len(parts) != 5 || !isSensitivePairKey(parts[2]) || parts[4] == "***" {
+		if len(parts) != 5 || !isSensitivePairKey(parts[2]) || parts[4] == repl {
 			return m
 		}
-		return parts[1] + parts[2] + parts[3] + "***"
+		return parts[1] + parts[2] + parts[3] + repl
 	})
 	counted(RuleCredentialParam, genericCredentialPairPattern, func(m string) string {
 		parts := genericCredentialPairPattern.FindStringSubmatch(m)
 		if len(parts) != 4 || !isSensitivePairKey(parts[1]) {
 			return m
 		}
-		return parts[1] + parts[2] + "***"
+		return parts[1] + parts[2] + repl
 	})
-	counted(RuleJWT, jwtPattern, func(string) string { return "***" })
-	counted(RuleAWSAccessKeyID, cloudAccessKeyIDPattern, func(string) string { return "***" })
+	counted(RuleJWT, jwtPattern, func(string) string { return repl })
+	counted(RuleAWSAccessKeyID, cloudAccessKeyIDPattern, func(string) string { return repl })
 	return s
 }
