@@ -287,19 +287,21 @@ func scalarToUint32(v interface{}) (uint32, bool) {
 }
 
 // addressParamPaths walks a probe's parameter schema recursively and returns
-// the dotted paths of leaf parameters whose key names a connection address,
-// as reported by spec.IsConnectTargetKey. Unlike spec.DestinationPaths, it
-// does not exclude Secret parameters: a secret URI (e.g. MongoDB's) is still
-// a connect target and must count towards target coverage. Only key NAMES
-// are inspected here; the raw values are never read (parsing happens later
-// via parseAddress). The listen/socket exclusion is left to the caller.
+// the dotted paths of leaf parameters that name a connection address: either
+// the key is recognised by spec.IsConnectTargetKey, or the schema marks the
+// parameter Destination (an address under an unusual name). Unlike
+// spec.DestinationPaths, it does not exclude Secret parameters: a secret URI
+// (e.g. MongoDB's) is still a connect target and must count towards target
+// coverage. Only key names and the Destination flag are inspected here; the
+// raw values are never read (parsing happens later via parseAddress). The
+// listen/socket exclusion is left to the caller.
 func addressParamPaths(params []spec.ParamSpec) []string {
 	var paths []string
 	var walk func(prefix string, params []spec.ParamSpec)
 	walk = func(prefix string, params []spec.ParamSpec) {
 		for _, p := range params {
 			leaf := p.Kind != spec.KindBlock && p.Kind != spec.KindBlockList
-			if leaf && spec.IsConnectTargetKey(p.Key) {
+			if leaf && (spec.IsConnectTargetKey(p.Key) || p.Destination) {
 				paths = append(paths, prefix+p.Key)
 			}
 			walk(prefix+p.Key+".", p.Fields)

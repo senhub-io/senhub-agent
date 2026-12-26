@@ -40,7 +40,7 @@ func TestClassify(t *testing.T) {
 				{Program: "foo", Port: 12345, Transport: "tcp", ProcessVisible: true},
 			},
 			wantStatus: StatusNotInCatalog,
-			wantReason: "no probe exists in the catalog for this service",
+			wantReason: "no probe is known for this port",
 			wantCount:  0,
 		},
 		{

@@ -57,9 +57,10 @@ func hostsContain(targets []discover.ProbeTarget, host string) bool {
 }
 
 // connectTargetPaths walks ALL schema parameters (secrets included) and
-// returns the dotted paths of leaf parameters whose key names a connection
-// address (spec.IsConnectTargetKey). It does not go through
-// spec.DestinationPaths, which excludes secrets.
+// returns the dotted paths of leaf parameters that name a connection address:
+// the key is recognised by spec.IsConnectTargetKey, or the schema marks the
+// parameter Destination. It does not go through spec.DestinationPaths, which
+// excludes secrets.
 func connectTargetPaths(params []spec.ParamSpec) []string {
 	var paths []string
 	var walk func(fields []spec.ParamSpec, prefix string)
@@ -68,7 +69,7 @@ func connectTargetPaths(params []spec.ParamSpec) []string {
 			path := prefix + p.Key
 			isLeaf := p.Kind != spec.KindBlock && p.Kind != spec.KindBlockList
 			if isLeaf {
-				if spec.IsConnectTargetKey(p.Key) {
+				if spec.IsConnectTargetKey(p.Key) || p.Destination {
 					paths = append(paths, path)
 				}
 				continue

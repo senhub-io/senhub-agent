@@ -27,9 +27,9 @@ covers it. A verdict is one of:
   covered         a probe targets the service (not a guarantee it is reachable)
   uncovered       a probe type exists for it but none is configured
   unknown         the owning process is not visible (insufficient privilege)
-  not_in_catalog  no probe type exists for this service
+  not_in_catalog  no probe is known for this port
 
-By default services with no probe in the catalog are summarised on one line;
+By default services whose port no probe is known for are summarised on one line;
 --all lists them. SCOPE shows "local" when a service listens only on loopback.
 discover opens no connection and enables no probe. It never prints a command
 line or environment variable.
@@ -184,7 +184,7 @@ func renderDiscover(rep discover.Report, opts discoverRenderOptions, out io.Writ
 	fmt.Fprintln(out)
 
 	if !opts.showAll && skipped > 0 {
-		fmt.Fprintf(out, "%d service(s) have no probe in the catalog (use --all to list them).\n", skipped)
+		fmt.Fprintf(out, "%d service(s) have no probe known for their port (use --all to list them).\n", skipped)
 	}
 	fmt.Fprintf(out, "%d uncovered service(s). \"covered\" means a probe targets the service, not that it is reachable.\n", rep.UncoveredCount)
 	return cliexit.OK

@@ -84,7 +84,7 @@ func TestRenderDiscoverTextDefault(t *testing.T) {
 	if strings.Contains(folded, "catalogless-prog") {
 		t.Errorf("not_in_catalog program should be folded away")
 	}
-	if !strings.Contains(folded, "have no probe in the catalog") {
+	if !strings.Contains(folded, "have no probe known for their port") {
 		t.Errorf("missing folded summary line")
 	}
 }

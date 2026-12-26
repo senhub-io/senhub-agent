@@ -209,7 +209,7 @@ func Classify(listeners []Listener, applied []ProbeTarget, cat Catalog, localHos
 			// Not in catalog is a separate category: it means we do not offer
 			// monitoring for this service, not that the operator forgot to.
 			v.Status = StatusNotInCatalog
-			v.Reason = "no probe exists in the catalog for this service"
+			v.Reason = "no probe is known for this port"
 			rep.Verdicts = append(rep.Verdicts, v)
 			continue
 		}
