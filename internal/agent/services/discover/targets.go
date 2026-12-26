@@ -13,11 +13,6 @@ import (
 	"senhub-agent.go/internal/agent/services/configuration"
 )
 
-// TargetsFromConfig reduces the applied probe configuration to the enabled
-// probes the classifier needs, each with the ports it monitors. A probe's ports
-// come from its explicit "port"/"ports" parameters when present, otherwise from
-// the catalog default for its type. Disabled probes and probes with an empty
-// type are skipped.
 // TargetsFromConfig builds the target list (hosts and ports) for every enabled
 // probe, driven by each probe's declared schema so address parameters are
 // picked up automatically. A probe with no configured target is local (empty
@@ -85,7 +80,7 @@ func isListenOrSocketKey(key string) bool {
 func targetHostPort(probeType string, params configuration.ProbeConfigParams) (hosts []string, port uint32, portOK bool, configured bool) {
 	paths := fallbackAddressKeys
 	if s, ok := probes.ProbeSpecFor(probeType); ok {
-		paths = spec.DestinationPaths(s.Params)
+		paths = addressParamPaths(s.Params)
 	}
 	for _, path := range paths {
 		last := path
@@ -289,4 +284,27 @@ func scalarToUint32(v interface{}) (uint32, bool) {
 		}
 	}
 	return 0, false
+}
+
+// addressParamPaths walks a probe's parameter schema recursively and returns
+// the dotted paths of leaf parameters whose key names a connection address,
+// as reported by spec.IsConnectTargetKey. Unlike spec.DestinationPaths, it
+// does not exclude Secret parameters: a secret URI (e.g. MongoDB's) is still
+// a connect target and must count towards target coverage. Only key NAMES
+// are inspected here; the raw values are never read (parsing happens later
+// via parseAddress). The listen/socket exclusion is left to the caller.
+func addressParamPaths(params []spec.ParamSpec) []string {
+	var paths []string
+	var walk func(prefix string, params []spec.ParamSpec)
+	walk = func(prefix string, params []spec.ParamSpec) {
+		for _, p := range params {
+			leaf := p.Kind != spec.KindBlock && p.Kind != spec.KindBlockList
+			if leaf && spec.IsConnectTargetKey(p.Key) {
+				paths = append(paths, prefix+p.Key)
+			}
+			walk(prefix+p.Key+".", p.Fields)
+		}
+	}
+	walk("", params)
+	return paths
 }

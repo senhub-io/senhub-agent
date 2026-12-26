@@ -25,3 +25,14 @@ func DestinationPaths(params []ParamSpec) []string {
 	walk("", params)
 	return out
 }
+
+// IsConnectTargetKey reports whether a parameter key names a place the agent
+// connects to (a host, URL, endpoint, DSN, broker list, ...). Unlike
+// DestinationPaths it is a key-only test and says nothing about secrecy: a
+// caller that must read the address even from a secret parameter (service
+// discovery that classifies what a probe monitors) uses this, while the
+// credential rule keeps using DestinationPaths, which excludes secrets. A bare
+// port is not a connect target by name, matching DestinationPaths.
+func IsConnectTargetKey(key string) bool {
+	return destinationKey.MatchString(key)
+}
