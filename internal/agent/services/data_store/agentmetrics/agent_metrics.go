@@ -967,6 +967,21 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 			Description: r.Description,
 		})
 	}
+
+	// Lazily computed by the discover service and injected via
+	// SetUncoveredServicesSource. Read non-blocking on every scrape; the
+	// gauge is omitted when discovery has produced no fresh value.
+	if v, ok := uncoveredServices(); ok {
+		records = append(records, otelmapper.OtelRecord{
+			Name:        "senhub.agent.services.uncovered",
+			Unit:        "{service}",
+			Type:        "gauge",
+			Attributes:  map[string]string{},
+			Value:       float64(v),
+			Description: "Number of listening services on this host that a probe could monitor but none is configured to. A gauge; absent when discovery has produced no fresh value.",
+		})
+	}
+
 	return records
 }
 
