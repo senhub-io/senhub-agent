@@ -8,7 +8,7 @@ import (
 // secretKeyWords is the one list of words that make a parameter or
 // field name secret, for the configuration views, the logs, the
 // console and free text alike.
-var secretKeyWords = []string{"pass", "pwd", "secret", "token", "key", "session", "private", "cookie", "auth", "credential", "dsn", "uri", "community", "bearer", "license", "jwt"}
+var secretKeyWords = []string{"pass", "pwd", "secret", "token", "key", "session", "private", "cookie", "auth", "credential", "dsn", "uri", "community", "bearer", "license", "jwt", "connection_string"}
 
 var secretKeyPattern = regexp.MustCompile(`(?i)(` + strings.Join(secretKeyWords, "|") + `)`)
 
