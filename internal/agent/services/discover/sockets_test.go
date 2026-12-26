@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func socketsNameVisible(pid int32) (string, bool) {
@@ -124,5 +125,64 @@ func TestListenersFromRawCarriesFieldsAndOrder(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestSanitizeFieldTruncatesAtRuneBoundary(t *testing.T) {
+	in := strings.Repeat("世", 100)
+	got := sanitizeField(in)
+
+	if !utf8.ValidString(got) {
+		t.Fatalf("sanitizeField returned invalid UTF-8: %q", got)
+	}
+	if n := utf8.RuneCountInString(got); n != 65 {
+		t.Errorf("rune count: got %d, want 65", n)
+	}
+	if !strings.HasSuffix(got, "…") {
+		t.Errorf("result does not end with ellipsis: got %q", got)
+	}
+
+	if got := sanitizeField("nginx"); got != "nginx" {
+		t.Errorf("sanitizeField(short printable): got %q, want %q", got, "nginx")
+	}
+}
+
+func TestListenersFromRawTrailingLoopbackKeepsExposed(t *testing.T) {
+	conns := []rawConn{
+		{Status: "LISTEN", IP: "127.0.0.1", Port: 443, Pid: 1},
+		{Status: "LISTEN", IP: "0.0.0.0", Port: 443, Pid: 1},
+		{Status: "LISTEN", IP: "127.0.0.1", Port: 443, Pid: 1},
+	}
+
+	got := listenersFromRaw(conns, socketsNameVisible)
+
+	if len(got) != 1 {
+		t.Fatalf("listener count: got %d, want 1", len(got))
+	}
+	if got[0].LocalOnly {
+		t.Errorf("LocalOnly: got true, want false")
+	}
+	if got[0].ListenAddress != "0.0.0.0" {
+		t.Errorf("ListenAddress: got %q, want %q", got[0].ListenAddress, "0.0.0.0")
+	}
+}
+
+func TestIsLoopback(t *testing.T) {
+	tests := []struct {
+		addr string
+		want bool
+	}{
+		{"127.0.0.1", true},
+		{"::1", true},
+		{"0.0.0.0", false},
+		{"10.0.0.1", false},
+		{"", false},
+		{"pas-une-ip", false},
+	}
+
+	for _, tt := range tests {
+		if got := isLoopback(tt.addr); got != tt.want {
+			t.Errorf("isLoopback(%q): got %v, want %v", tt.addr, got, tt.want)
+		}
 	}
 }
