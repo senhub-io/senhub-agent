@@ -29,6 +29,8 @@ import (
 	"senhub-agent.go/internal/agent/services/auto_update"
 	"senhub-agent.go/internal/agent/services/configuration"
 	"senhub-agent.go/internal/agent/services/data_store"
+	"senhub-agent.go/internal/agent/services/data_store/agentmetrics"
+	"senhub-agent.go/internal/agent/services/discover"
 	"senhub-agent.go/internal/agent/services/logger"
 	"senhub-agent.go/internal/agent/services/sensor"
 	"senhub-agent.go/internal/agent/services/statuschan"
@@ -148,6 +150,22 @@ func NewAgentWithArgs(args *agentCliArgs.ParsedArgs) Agent {
 		localConfiguration,
 		logger,
 	)
+
+	// Feed the "uncovered services" self-metric. The source scans listening
+	// sockets and classifies them against the live applied configuration
+	// (read through the provider, never a disk re-read), caching off the hot
+	// path so each scrape stays non-blocking. See discover.UncoveredMetric.
+	discoverCatalog := discover.CatalogFromRegistry()
+	agentmetrics.SetUncoveredServicesSource(discover.NewUncoveredMetric(
+		discover.ReadListeners,
+		func() []discover.ProbeTarget {
+			return discover.TargetsFromConfig(localConfiguration.GetConfiguration().Probes, discoverCatalog)
+		},
+		discoverCatalog,
+		func(err error) {
+			logger.Warn().Err(err).Msg("discover: listing services for the uncovered-services metric failed")
+		},
+	))
 
 	// Entity detection is a producer, not an output: it feeds a fan-out
 	// channel any output may subscribe to. Starting it here rather than

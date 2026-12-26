@@ -152,6 +152,7 @@ func TestEveryCommandHasHelpGuard(t *testing.T) {
 		"secret":        {},
 		"key":           {},
 		"zabbix":        {},
+		"discover":      {},
 	}
 	check := func(name string) {
 		if _, ok := selfHelpCommands[name]; ok {
