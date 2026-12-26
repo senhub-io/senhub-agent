@@ -162,6 +162,10 @@ func NewAgentWithArgs(args *agentCliArgs.ParsedArgs) Agent {
 			return discover.TargetsFromConfig(localConfiguration.GetConfiguration().Probes, discoverCatalog)
 		},
 		discoverCatalog,
+		discover.CurrentLocalHost(),
+		func(err error) {
+			logger.Warn().Err(err).Msg("discover: listing services for the uncovered-services metric failed")
+		},
 	))
 
 	// Entity detection is a producer, not an output: it feeds a fan-out

@@ -5,40 +5,72 @@ import (
 	"time"
 )
 
+// UncoveredMetric caches, in a non-blocking and race-free way, the counters
+// produced by Classify: how many listeners are uncovered by probes, and how
+// many are of unknown classification. Refreshes happen in the background
+// (single-flight) so readers never block on slow I/O.
 type UncoveredMetric struct {
-	readListeners func() ([]Listener, error) // injecté (prod : discover.ReadListeners)
-	appliedProbes func() []ProbeTarget       // injecté : les sondes réellement appliquées
+	readListeners func() ([]Listener, error)
+	appliedProbes func() []ProbeTarget
 	cat           Catalog
-	ttl           time.Duration // fraîcheur avant de relancer un calcul
-	maxAge        time.Duration // au-delà, on ne rend plus la valeur
-	now           func() time.Time
+	localHost     LocalHost
+	warn          func(error) // may be nil: no logging at all
+
+	ttl    time.Duration // refresh a stale value in the background
+	maxAge time.Duration // beyond this, report the value as unavailable
+	now    func() time.Time
 
 	mu         sync.Mutex
-	value      int
+	uncovered  int
+	unknown    int
 	computedAt time.Time
 	hasValue   bool
-	computing  bool
+	computing  bool   // single-flight guard: at most one recompute goroutine
+	lastErr    string // dedup key so a persistent error is logged only once
 }
 
-// NewUncoveredMetric crée la source avec ttl=60s (cadence de découverte),
-// maxAge=5min (au-delà la valeur est jugée périmée) et now=time.Now.
-func NewUncoveredMetric(readListeners func() ([]Listener, error), appliedProbes func() []ProbeTarget, cat Catalog) *UncoveredMetric {
+func NewUncoveredMetric(
+	readListeners func() ([]Listener, error),
+	appliedProbes func() []ProbeTarget,
+	cat Catalog,
+	localHost LocalHost,
+	warn func(error),
+) *UncoveredMetric {
 	return &UncoveredMetric{
 		readListeners: readListeners,
 		appliedProbes: appliedProbes,
 		cat:           cat,
+		localHost:     localHost,
+		warn:          warn,
 		ttl:           60 * time.Second,
 		maxAge:        5 * time.Minute,
 		now:           time.Now,
 	}
 }
 
-// Value rend la dernière valeur calculée, et ok=true SEULEMENT si elle a moins
-// de maxAge. Elle ne fait jamais le balayage elle-même : si la valeur est absente
-// ou vieille d'au moins ttl, un recalcul est lancé en arrière-plan (single-flight :
-// jamais plus d'un goroutine de calcul à la fois, sinon chaque scrape déclencherait
-// un balayage réseau concurrent).
-func (m *UncoveredMetric) Value() (int, bool) {
+// Uncovered returns the cached count of uncovered listeners. The second
+// return value is false when no value fresher than maxAge is available.
+func (m *UncoveredMetric) Uncovered() (int, bool) {
+	uncovered, _, ok := m.snapshot()
+	return uncovered, ok
+}
+
+// Unknown returns the cached count of listeners with unknown classification.
+// The second return value is false when no value fresher than maxAge is
+// available.
+func (m *UncoveredMetric) Unknown() (int, bool) {
+	_, unknown, ok := m.snapshot()
+	return unknown, ok
+}
+
+// snapshot is the shared non-blocking read path for Uncovered and Unknown.
+// It triggers a background refresh when the cached value is stale (older
+// than ttl), but only if no refresh is already running (single-flight), so
+// a slow Classify cannot pile up goroutines under read pressure. The
+// returned ok flag reflects the maxAge policy: readers keep getting the
+// last known counters while they age, up to maxAge, beyond which the
+// metric is reported as unavailable rather than misleadingly fresh.
+func (m *UncoveredMetric) snapshot() (uncovered int, unknown int, ok bool) {
 	m.mu.Lock()
 	t := m.now()
 	stale := !m.hasValue || t.Sub(m.computedAt) >= m.ttl
@@ -46,19 +78,22 @@ func (m *UncoveredMetric) Value() (int, bool) {
 		m.computing = true
 		go m.recompute()
 	}
-	value, computedAt, hasValue := m.value, m.computedAt, m.hasValue
+	uncovered = m.uncovered
+	unknown = m.unknown
+	expired := !m.hasValue || t.Sub(m.computedAt) >= m.maxAge
 	m.mu.Unlock()
 
-	// maxAge : si la découverte échoue durablement, on finit par cesser d'exposer
-	// une valeur qui n'est plus représentative de l'hôte.
-	if !hasValue || t.Sub(computedAt) >= m.maxAge {
-		return 0, false
+	if expired {
+		return 0, 0, false
 	}
-	return value, true
+	return uncovered, unknown, true
 }
 
-// recompute effectue le balayage hors du chemin chaud. Le verrou n'est jamais
-// tenu pendant readListeners/Classify, qui peuvent être lents.
+// recompute refreshes the cached counters. It never holds the mutex while
+// calling the injected functions, so readers stay non-blocking even when
+// readListeners or Classify is slow. On error, the previous counters are
+// kept and computedAt is left untouched, so the maxAge policy eventually
+// flags the metric as unavailable instead of serving stale data forever.
 func (m *UncoveredMetric) recompute() {
 	defer func() {
 		m.mu.Lock()
@@ -68,15 +103,25 @@ func (m *UncoveredMetric) recompute() {
 
 	listeners, err := m.readListeners()
 	if err != nil {
-		// On garde l'ancienne valeur : ni value ni computedAt ne sont modifiés.
+		m.mu.Lock()
+		// Log each distinct failure only once: a persistent error would
+		// otherwise spam the log on every refresh cycle. lastErr is reset
+		// on success so a recurring error after recovery is logged again.
+		if m.warn != nil && err.Error() != m.lastErr {
+			m.warn(err)
+			m.lastErr = err.Error()
+		}
+		m.mu.Unlock()
 		return
 	}
-	applied := m.appliedProbes()
-	rep := Classify(listeners, applied, m.cat)
+
+	report := Classify(listeners, m.appliedProbes(), m.cat, m.localHost)
 
 	m.mu.Lock()
-	m.value = rep.UncoveredCount
+	m.uncovered = report.UncoveredCount
+	m.unknown = report.UnknownCount
 	m.computedAt = m.now()
 	m.hasValue = true
+	m.lastErr = ""
 	m.mu.Unlock()
 }

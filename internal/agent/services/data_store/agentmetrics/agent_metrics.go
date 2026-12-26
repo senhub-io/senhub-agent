@@ -969,8 +969,10 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 	}
 
 	// Lazily computed by the discover service and injected via
-	// SetUncoveredServicesSource. Read non-blocking on every scrape; the
-	// gauge is omitted when discovery has produced no fresh value.
+	// SetUncoveredServicesSource. Read non-blocking on every scrape; each
+	// gauge is omitted when discovery has produced no fresh value. The
+	// unknown gauge keeps the uncovered one honest: with too little
+	// privilege, uncovered falls to 0 while unknown rises.
 	if v, ok := uncoveredServices(); ok {
 		records = append(records, otelmapper.OtelRecord{
 			Name:        "senhub.agent.services.uncovered",
@@ -979,6 +981,16 @@ func BuildAgentRecords(snap AgentMetricsSnapshot) []otelmapper.OtelRecord {
 			Attributes:  map[string]string{},
 			Value:       float64(v),
 			Description: "Number of listening services on this host that a probe could monitor but none is configured to. A gauge; absent when discovery has produced no fresh value.",
+		})
+	}
+	if v, ok := unknownServices(); ok {
+		records = append(records, otelmapper.OtelRecord{
+			Name:        "senhub.agent.services.unknown",
+			Unit:        "{service}",
+			Type:        "gauge",
+			Attributes:  map[string]string{},
+			Value:       float64(v),
+			Description: "Number of listening services whose owning process could not be read for lack of privilege. A nonzero value means the uncovered count is a floor: run the agent with more privilege to classify them.",
 		})
 	}
 

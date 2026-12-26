@@ -102,7 +102,7 @@ func TestClassify(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rep := Classify(tt.listeners, tt.applied, cat)
+			rep := Classify(tt.listeners, tt.applied, cat, NewLocalHost("", "", nil))
 			if len(rep.Verdicts) != 1 {
 				t.Fatalf("got %d verdicts, want 1", len(rep.Verdicts))
 			}
@@ -131,7 +131,7 @@ func TestClassifyOrdering(t *testing.T) {
 		{Program: "mid", Port: 6379, Transport: "udp", ProcessVisible: true},
 		{Program: "low", Port: 3306, Transport: "tcp", ProcessVisible: true},
 	}
-	rep := Classify(listeners, nil, cat)
+	rep := Classify(listeners, nil, cat, NewLocalHost("", "", nil))
 	got := make([]Verdict, len(rep.Verdicts))
 	copy(got, rep.Verdicts)
 	want := []Verdict{
@@ -167,7 +167,7 @@ func TestClassifyStatusOrder(t *testing.T) {
 		{Program: "unc", Port: 6379, Transport: "udp", ProcessVisible: true},
 	}
 	applied := []ProbeTarget{{Type: "mysql", Ports: []uint32{3306}}}
-	rep := Classify(listeners, applied, cat)
+	rep := Classify(listeners, applied, cat, NewLocalHost("", "", nil))
 	var order []Status
 	for _, v := range rep.Verdicts {
 		order = append(order, v.Status)
@@ -175,5 +175,77 @@ func TestClassifyStatusOrder(t *testing.T) {
 	want := []Status{StatusUncovered, StatusUnknown, StatusCovered, StatusNotInCatalog}
 	if !reflect.DeepEqual(order, want) {
 		t.Errorf("status order = %v, want %v", order, want)
+	}
+}
+
+// TestClassifyRemoteProbeLeavesLocalUncovered verifies that a mysql probe
+// targeting a remote machine does not cover the local mysql listener.
+// Regression test: the old code ignored the probe target and reported
+// StatusCovered.
+func TestClassifyRemoteProbeLeavesLocalUncovered(t *testing.T) {
+	lh := NewLocalHost("testhost", "", []string{"192.168.0.2"})
+	listeners := []Listener{{Port: 3306, Transport: "tcp", ProcessVisible: true}}
+	applied := []ProbeTarget{{Type: "mysql", Host: "203.0.113.9", Ports: []uint32{3306}}}
+
+	rep := Classify(listeners, applied, testCatalog(), lh)
+
+	if len(rep.Verdicts) != 1 {
+		t.Fatalf("verdict count: got %d, want 1", len(rep.Verdicts))
+	}
+	if rep.Verdicts[0].Status == StatusCovered {
+		t.Fatalf("status: got %v, want anything but %v (remote probe must not cover local listener)", StatusCovered, StatusCovered)
+	}
+	if rep.Verdicts[0].Status != StatusUncovered {
+		t.Errorf("status: got %v, want %v", rep.Verdicts[0].Status, StatusUncovered)
+	}
+	if rep.UncoveredCount != 1 {
+		t.Errorf("UncoveredCount: got %d, want 1", rep.UncoveredCount)
+	}
+}
+
+// TestClassifyAppliedProbeOnNonDefaultPortCovers verifies that a locally
+// applied mysql probe on a non-default port (3307) covers the service
+// instead of falling back to not_in_catalog.
+// Regression test: the old code ignored applied targets for ports missing
+// from the catalog and returned StatusNotInCatalog.
+func TestClassifyAppliedProbeOnNonDefaultPortCovers(t *testing.T) {
+	lh := NewLocalHost("testhost", "", nil)
+	listeners := []Listener{{Port: 3307, Transport: "tcp", ProcessVisible: true}}
+	applied := []ProbeTarget{{Type: "mysql", Host: "", Ports: []uint32{3307}}}
+
+	rep := Classify(listeners, applied, testCatalog(), lh)
+
+	if len(rep.Verdicts) != 1 {
+		t.Fatalf("verdict count: got %d, want 1", len(rep.Verdicts))
+	}
+	if rep.Verdicts[0].Status != StatusCovered {
+		t.Errorf("status: got %v, want %v", rep.Verdicts[0].Status, StatusCovered)
+	}
+	if rep.Verdicts[0].ProbeType != "mysql" {
+		t.Errorf("probe type: got %q, want %q", rep.Verdicts[0].ProbeType, "mysql")
+	}
+	if rep.UncoveredCount != 0 {
+		t.Errorf("UncoveredCount: got %d, want 0", rep.UncoveredCount)
+	}
+}
+
+// TestClassifyCountsUnknown verifies that a socket whose owning process is
+// not readable is counted as unknown, not as uncovered.
+func TestClassifyCountsUnknown(t *testing.T) {
+	listeners := []Listener{{Port: 3306, Transport: "tcp", ProcessVisible: false}}
+
+	rep := Classify(listeners, nil, testCatalog(), NewLocalHost("", "", nil))
+
+	if len(rep.Verdicts) != 1 {
+		t.Fatalf("verdict count: got %d, want 1", len(rep.Verdicts))
+	}
+	if rep.Verdicts[0].Status != StatusUnknown {
+		t.Errorf("status: got %v, want %v", rep.Verdicts[0].Status, StatusUnknown)
+	}
+	if rep.UnknownCount != 1 {
+		t.Errorf("UnknownCount: got %d, want 1", rep.UnknownCount)
+	}
+	if rep.UncoveredCount != 0 {
+		t.Errorf("UncoveredCount: got %d, want 0", rep.UncoveredCount)
 	}
 }

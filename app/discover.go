@@ -99,14 +99,13 @@ func discoverMain(args []string, out io.Writer) int {
 
 	var probesCfg []configuration.ProbeConfig
 	var configPresent bool
-	info, statErr := os.Stat(resolved)
+	_, statErr := os.Stat(resolved)
 	switch {
 	case os.IsNotExist(statErr):
 		// No configuration file: everything is simply unmonitored so far.
 	case statErr != nil:
 		return reportFailure("discover", jsonMode, out, fmt.Errorf("discover: %w", statErr))
 	default:
-		_ = info
 		zlog := zerolog.New(os.Stderr).Level(zerolog.WarnLevel)
 		base := (*agentLogger.Logger)(&zlog)
 		log := agentLogger.NewModuleLogger(base, "discover")
@@ -119,7 +118,7 @@ func discoverMain(args []string, out io.Writer) int {
 	}
 
 	targets := discover.TargetsFromConfig(probesCfg, catalog)
-	rep := discover.Classify(listeners, targets, catalog)
+	rep := discover.Classify(listeners, targets, catalog, discover.CurrentLocalHost())
 
 	return renderDiscover(rep, discoverRenderOptions{jsonMode: jsonMode, showAll: showAll, configPresent: configPresent}, out)
 }

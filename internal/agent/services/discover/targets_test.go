@@ -93,3 +93,21 @@ func TestTargetsFromConfig(t *testing.T) {
 		})
 	}
 }
+
+// TestTargetsFromConfigReadsHostPortFromURL verifies that when a probe is
+// configured with a full endpoint, both host and port are extracted from it.
+// Regression test: the old code ignored the endpoint and fell back to the
+// catalog default port (3306).
+func TestTargetsFromConfigReadsHostPortFromURL(t *testing.T) {
+	probes := []configuration.ProbeConfig{{
+		Type:   "mysql",
+		Params: configuration.ProbeConfigParams{"endpoint": "mysql://user@localhost:3310/db"},
+	}}
+
+	got := TargetsFromConfig(probes, targetsCatalog())
+	want := []ProbeTarget{{Type: "mysql", Host: "localhost", Ports: []uint32{3310}}}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("TargetsFromConfig mismatch:\n got: %#v\nwant: %#v", got, want)
+	}
+}

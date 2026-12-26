@@ -2,46 +2,52 @@ package agentmetrics
 
 import "sync/atomic"
 
-// UncoveredServicesSource fournit le nombre de services en écoute sur l'hôte
-// qu'une sonde pourrait superviser mais qu'aucune sonde ne couvre.
+// ServicesMetricsSource exposes per-service classification counters.
+// It is defined here (rather than imported from discover) to avoid an
+// import cycle: a startup layer discovers the source and injects it via
+// SetUncoveredServicesSource.
 //
-// On passe par une interface plutôt que par un import direct du paquet
-// discover : agentmetrics est un paquet bas, et discover tire configuration
-// et probes ; l'importer ici risquerait un cycle et alourdirait ce paquet.
-// Un paquet de démarrage, qui connaît déjà la configuration appliquée,
-// construit la source concrète et appelle SetUncoveredServicesSource.
-//
-// La valeur est lue de façon paresseuse, à chaque scrape, plutôt que poussée
-// à chaque changement : la source est responsable de son cache et la lecture
-// est non bloquante, pour que BuildAgentRecords ne ralentisse jamais
-// l'émission des métriques.
-type UncoveredServicesSource interface {
-	// Value rend la dernière valeur connue ; ok=false si aucune valeur
-	// fraîche n'est disponible (la jauge est alors omise).
-	Value() (int, bool)
+// Two counters are exposed on purpose:
+//   - Uncovered: services a probe could monitor but none is configured to.
+//   - Unknown: services whose owning process could not be read (typically
+//     for lack of privilege). Without enough rights, everything lands in
+//     "unknown" and the uncovered count drops to 0, which is falsely
+//     reassuring; exposing "unknown" makes that blind spot visible.
+type ServicesMetricsSource interface {
+	Uncovered() (int, bool)
+	Unknown() (int, bool)
 }
 
-// uncoveredSource est le registre de paquet. atomic.Pointer garantit un accès
-// sans course entre SetUncoveredServicesSource (au démarrage) et les lectures
-// concurrentes lors des scrapes Prometheus/OTLP.
-var uncoveredSource atomic.Pointer[UncoveredServicesSource]
+// servicesSource holds the lazily injected source. Access is non-blocking
+// and race-free via atomic.Pointer.
+var servicesSource atomic.Pointer[ServicesMetricsSource]
 
-// SetUncoveredServicesSource enregistre la source des services non couverts.
-// Passer nil désenregistre la source (la jauge n'est plus émise).
-func SetUncoveredServicesSource(s UncoveredServicesSource) {
+// SetUncoveredServicesSource injects the services metrics source at
+// startup. Passing nil clears it; readers then report no value.
+func SetUncoveredServicesSource(s ServicesMetricsSource) {
 	if s == nil {
-		uncoveredSource.Store(nil)
+		servicesSource.Store(nil)
 		return
 	}
-	uncoveredSource.Store(&s)
+	servicesSource.Store(&s)
 }
 
-// uncoveredServices lit le registre ; non bloquant. Renvoie (0, false)
-// si aucune source n'est enregistrée.
+// uncoveredServices returns the uncovered-services count from the source,
+// if a source is set and has a fresh value. Non-blocking.
 func uncoveredServices() (int, bool) {
-	p := uncoveredSource.Load()
+	p := servicesSource.Load()
 	if p == nil {
 		return 0, false
 	}
-	return (*p).Value()
+	return (*p).Uncovered()
+}
+
+// unknownServices returns the unknown-privilege count from the source,
+// if a source is set and has a fresh value. Non-blocking.
+func unknownServices() (int, bool) {
+	p := servicesSource.Load()
+	if p == nil {
+		return 0, false
+	}
+	return (*p).Unknown()
 }

@@ -5,7 +5,11 @@
 // never that the probe connects successfully.
 package discover
 
-import "sort"
+import (
+	"net"
+	"sort"
+	"strings"
+)
 
 // Listener is one observed listening socket, reduced to the facts that are safe
 // to display. It deliberately carries no command line and no environment: those
@@ -26,7 +30,11 @@ type Listener struct {
 // probes enabled in the applied configuration may appear here: a disabled probe
 // covers nothing.
 type ProbeTarget struct {
-	Type  string
+	Type string
+	// Host is the configured target host of the probe, possibly empty. It is
+	// never displayed or logged; it is only used to judge whether the probe
+	// aims at this machine.
+	Host  string
 	Ports []uint32
 }
 
@@ -103,6 +111,10 @@ type Verdict struct {
 type Report struct {
 	Verdicts       []Verdict
 	UncoveredCount int
+	// UnknownCount is the number of listeners whose owning process could not
+	// be read. A nonzero value means the uncovered count is a floor, not the
+	// whole truth: privilege was missing for some sockets.
+	UnknownCount int
 }
 
 // statusOrder ranks verdicts for display: the services an operator must act on
@@ -121,8 +133,15 @@ func statusOrder(s Status) int {
 	}
 }
 
-// Classify is pure: same inputs, same output, no I/O.
-func Classify(listeners []Listener, applied []ProbeTarget, cat Catalog) Report {
+// Classify determines, for each listener, whether it is covered by an applied
+// probe, uncovered, unknown, or absent from the catalog. It is pure: no I/O,
+// and probe target hosts are never included in verdicts.
+//
+// Applied probes are consulted before the catalog, so a probe on a non-default
+// port still counts as coverage; and a probe is coverage only when its target
+// is this machine (localHost.Locate), so a probe aimed at another host leaves a
+// local service uncovered.
+func Classify(listeners []Listener, applied []ProbeTarget, cat Catalog, localHost LocalHost) Report {
 	rep := Report{Verdicts: make([]Verdict, 0, len(listeners))}
 	for _, l := range listeners {
 		v := Verdict{
@@ -132,14 +151,70 @@ func Classify(listeners []Listener, applied []ProbeTarget, cat Catalog) Report {
 			Transport:     l.Transport,
 			LocalOnly:     l.LocalOnly,
 		}
+
 		// A hidden process must never be reported as covered: without knowing
 		// the owner we cannot claim the socket belongs to a monitored service.
 		if !l.ProcessVisible {
 			v.Status = StatusUnknown
 			v.Reason = "process not visible, insufficient privilege to read it"
+			rep.UnknownCount++
 			rep.Verdicts = append(rep.Verdicts, v)
 			continue
 		}
+
+		// Applied probes take precedence over the catalog: a probe on a
+		// non-standard port still counts as coverage.
+		coveredType := ""
+		undecidedType := ""
+		for _, p := range applied {
+			matches := false
+			for _, port := range p.Ports {
+				if port == l.Port {
+					matches = true
+					break
+				}
+			}
+			if !matches {
+				continue
+			}
+			loc, decided := localHost.Locate(p.Host)
+			switch {
+			case decided && loc:
+				coveredType = p.Type
+			case !decided:
+				// Target host could not be resolved to this machine or
+				// another; remember the first such probe and keep looking
+				// for one that is decidedly local.
+				if undecidedType == "" {
+					undecidedType = p.Type
+				}
+			default:
+				// decided && !loc: the probe targets another machine and
+				// provides no coverage here; ignore it.
+			}
+			if coveredType != "" {
+				break
+			}
+		}
+
+		if coveredType != "" {
+			v.Status = StatusCovered
+			v.ProbeType = coveredType
+			v.Reason = "a probe targets this service"
+			rep.Verdicts = append(rep.Verdicts, v)
+			continue
+		}
+		if undecidedType != "" {
+			v.Status = StatusUncovered
+			v.ProbeType = undecidedType
+			v.Reason = "a probe is configured on this port, but its target host could not be confirmed as this machine"
+			rep.UncoveredCount++
+			rep.Verdicts = append(rep.Verdicts, v)
+			continue
+		}
+
+		// No local or undecided applied probe on this port: fall back to the
+		// catalog.
 		candidates := cat.TypesForPort(l.Port)
 		if len(candidates) == 0 {
 			// Not in catalog is a separate category: it means we do not offer
@@ -149,39 +224,14 @@ func Classify(listeners []Listener, applied []ProbeTarget, cat Catalog) Report {
 			rep.Verdicts = append(rep.Verdicts, v)
 			continue
 		}
-		covered := false
-		for _, t := range candidates {
-			for _, p := range applied {
-				if p.Type != t {
-					continue
-				}
-				for _, pp := range p.Ports {
-					if pp == l.Port {
-						v.Status = StatusCovered
-						v.Reason = "a probe targets this service"
-						v.ProbeType = t
-						covered = true
-						break
-					}
-				}
-				if covered {
-					break
-				}
-			}
-			if covered {
-				break
-			}
+		v.Status = StatusUncovered
+		v.ProbeType = candidates[0]
+		if e, ok := cat.Entry(candidates[0]); ok && e.NeedsCredentials {
+			v.Reason = "not monitored, needs an account and password"
+		} else {
+			v.Reason = "not monitored, no probe is configured"
 		}
-		if !covered {
-			v.Status = StatusUncovered
-			v.ProbeType = candidates[0]
-			if e, ok := cat.Entry(candidates[0]); ok && e.NeedsCredentials {
-				v.Reason = "not monitored, needs an account and password"
-			} else {
-				v.Reason = "not monitored, no probe is configured"
-			}
-			rep.UncoveredCount++
-		}
+		rep.UncoveredCount++
 		rep.Verdicts = append(rep.Verdicts, v)
 	}
 	sort.Slice(rep.Verdicts, func(i, j int) bool {
@@ -198,4 +248,76 @@ func Classify(listeners []Listener, applied []ProbeTarget, cat Catalog) Report {
 		return a.Program < b.Program
 	})
 	return rep
+}
+
+// LocalHost holds the names and addresses that denote this machine, so a
+// probe target can be judged local without any DNS lookup.
+type LocalHost struct {
+	names map[string]bool // lowercased host names that mean this machine
+	ips   map[string]bool // textual IP addresses bound on this machine
+}
+
+// NewLocalHost builds the set from this machine's host name, an optional
+// operator-configured name override (may be empty), and the textual IPs of
+// its interfaces. All names are lowercased; "localhost" is always included;
+// a host name is also added under its short form (the part before the first dot).
+func NewLocalHost(hostname, override string, ips []string) LocalHost {
+	lh := LocalHost{
+		names: map[string]bool{},
+		ips:   map[string]bool{},
+	}
+	lh.names["localhost"] = true
+	for _, name := range []string{hostname, override} {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if name == "" {
+			continue
+		}
+		lh.names[name] = true
+		if short, _, found := strings.Cut(name, "."); found {
+			lh.names[short] = true
+		}
+	}
+	for _, ip := range ips {
+		parsed := net.ParseIP(strings.TrimSpace(ip))
+		if parsed == nil {
+			continue
+		}
+		lh.ips[parsed.String()] = true
+	}
+	return lh
+}
+
+// Locate judges a probe target string.
+//
+//	local   = true  : the target denotes this machine (so a probe on it covers a local socket)
+//	decided = false : the target is a host NAME that is neither localhost nor a known
+//	                  name of this machine; it cannot be resolved here without DNS,
+//	                  so we refuse to guess (caller must not say "covered").
+//
+// Rules (no I/O, no DNS):
+//   - empty target (after trim) -> local=true, decided=true (no host = bound locally)
+//   - "localhost" (case-insensitive) -> local=true, decided=true
+//   - if net.ParseIP(target) != nil:
+//     IsLoopback() or IsUnspecified() -> local=true, decided=true;
+//     otherwise local = (the textual IP is in lh.ips), decided=true
+//   - otherwise (a name): if the lowercased name is in lh.names -> local=true, decided=true;
+//     otherwise -> local=false, decided=FALSE (undecidable without DNS)
+func (lh LocalHost) Locate(target string) (local bool, decided bool) {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return true, true
+	}
+	if strings.ToLower(target) == "localhost" {
+		return true, true
+	}
+	if ip := net.ParseIP(target); ip != nil {
+		if ip.IsLoopback() || ip.IsUnspecified() {
+			return true, true
+		}
+		return lh.ips[ip.String()], true
+	}
+	if lh.names[strings.ToLower(target)] {
+		return true, true
+	}
+	return false, false
 }

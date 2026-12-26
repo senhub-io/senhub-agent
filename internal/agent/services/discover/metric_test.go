@@ -30,6 +30,8 @@ func newTestMetric(read func() ([]Listener, error), applied func() []ProbeTarget
 		readListeners: read,
 		appliedProbes: applied,
 		cat:           cat,
+		localHost:     NewLocalHost("", "", nil),
+		warn:          nil,
 		ttl:           60 * time.Second,
 		maxAge:        5 * time.Minute,
 		now:           clk.Now,
@@ -62,7 +64,7 @@ func TestUncoveredRecomputeComputesValue(t *testing.T) {
 		clk,
 	)
 	m.recompute()
-	v, ok := m.Value()
+	v, ok := m.Uncovered()
 	if !ok {
 		t.Fatalf("ok = false, want true")
 	}
@@ -91,7 +93,7 @@ func TestUncoveredValueNonBlockingAndSingleFlight(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			v, ok := m.Value()
+			v, ok := m.Uncovered()
 			if ok || v != 0 {
 				t.Errorf("during blocked read: got (%d,%v), want (0,false)", v, ok)
 			}
@@ -114,10 +116,10 @@ func TestUncoveredValueNonBlockingAndSingleFlight(t *testing.T) {
 
 	close(release)
 	waitUntil(t, 2*time.Second, func() bool {
-		_, ok := m.Value()
+		_, ok := m.Uncovered()
 		return ok
 	})
-	v, ok := m.Value()
+	v, ok := m.Uncovered()
 	if !ok {
 		t.Fatalf("ok = false, want true")
 	}
@@ -144,7 +146,7 @@ func TestUncoveredValueServesWithinTTLNoRecompute(t *testing.T) {
 	}
 	clk.Advance(30 * time.Second)
 
-	v, ok := m.Value()
+	v, ok := m.Uncovered()
 	if !ok || v != 1 {
 		t.Fatalf("got (%d,%v), want (1,true)", v, ok)
 	}
@@ -172,7 +174,7 @@ func TestUncoveredValueRefreshesAfterTTL(t *testing.T) {
 	}
 	clk.Advance(90 * time.Second)
 
-	v, ok := m.Value()
+	v, ok := m.Uncovered()
 	if !ok || v != 1 {
 		t.Fatalf("got (%d,%v), want (1,true)", v, ok)
 	}
@@ -192,7 +194,7 @@ func TestUncoveredValueDropsBeyondMaxAge(t *testing.T) {
 	m.recompute()
 	clk.Advance(6 * time.Minute)
 
-	v, ok := m.Value()
+	v, ok := m.Uncovered()
 	if ok {
 		t.Fatalf("ok = true, want false beyond maxAge")
 	}
@@ -228,14 +230,14 @@ func TestUncoveredValueKeepsOldValueOnError(t *testing.T) {
 	mu.Unlock()
 
 	clk.Advance(90 * time.Second)
-	v, ok := m.Value()
+	v, ok := m.Uncovered()
 	if !ok || v != 1 {
 		t.Fatalf("got (%d,%v), want (1,true)", v, ok)
 	}
 	waitUntil(t, 2*time.Second, func() bool {
 		return atomic.LoadInt32(&calls) == 2
 	})
-	v, ok = m.Value()
+	v, ok = m.Uncovered()
 	if !ok || v != 1 {
 		t.Fatalf("after failed recompute: got (%d,%v), want (1,true)", v, ok)
 	}
