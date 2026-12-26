@@ -13,8 +13,10 @@ type UncoveredMetric struct {
 	readListeners func() ([]Listener, error)
 	appliedProbes func() []ProbeTarget
 	cat           Catalog
-	localHost     LocalHost
-	warn          func(error) // may be nil: no logging at all
+	// localHost is re-read on every recompute, not frozen at construction, so
+	// an address the host gains later is judged against the current identity.
+	localHost func() LocalHost
+	warn      func(error) // may be nil: no logging at all
 
 	ttl    time.Duration // refresh a stale value in the background
 	maxAge time.Duration // beyond this, report the value as unavailable
@@ -33,14 +35,13 @@ func NewUncoveredMetric(
 	readListeners func() ([]Listener, error),
 	appliedProbes func() []ProbeTarget,
 	cat Catalog,
-	localHost LocalHost,
 	warn func(error),
 ) *UncoveredMetric {
 	return &UncoveredMetric{
 		readListeners: readListeners,
 		appliedProbes: appliedProbes,
 		cat:           cat,
-		localHost:     localHost,
+		localHost:     CurrentLocalHost,
 		warn:          warn,
 		ttl:           60 * time.Second,
 		maxAge:        5 * time.Minute,
@@ -115,7 +116,7 @@ func (m *UncoveredMetric) recompute() {
 		return
 	}
 
-	report := Classify(listeners, m.appliedProbes(), m.cat, m.localHost)
+	report := Classify(listeners, m.appliedProbes(), m.cat, m.localHost())
 
 	m.mu.Lock()
 	m.uncovered = report.UncoveredCount

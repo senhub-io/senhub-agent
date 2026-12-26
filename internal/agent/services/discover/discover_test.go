@@ -185,7 +185,7 @@ func TestClassifyStatusOrder(t *testing.T) {
 func TestClassifyRemoteProbeLeavesLocalUncovered(t *testing.T) {
 	lh := NewLocalHost("testhost", "", []string{"192.168.0.2"})
 	listeners := []Listener{{Port: 3306, Transport: "tcp", ProcessVisible: true}}
-	applied := []ProbeTarget{{Type: "mysql", Host: "203.0.113.9", Ports: []uint32{3306}}}
+	applied := []ProbeTarget{{Type: "mysql", Hosts: []string{"203.0.113.9"}, TargetConfigured: true, Ports: []uint32{3306}}}
 
 	rep := Classify(listeners, applied, testCatalog(), lh)
 
@@ -211,7 +211,7 @@ func TestClassifyRemoteProbeLeavesLocalUncovered(t *testing.T) {
 func TestClassifyAppliedProbeOnNonDefaultPortCovers(t *testing.T) {
 	lh := NewLocalHost("testhost", "", nil)
 	listeners := []Listener{{Port: 3307, Transport: "tcp", ProcessVisible: true}}
-	applied := []ProbeTarget{{Type: "mysql", Host: "", Ports: []uint32{3307}}}
+	applied := []ProbeTarget{{Type: "mysql", Ports: []uint32{3307}}}
 
 	rep := Classify(listeners, applied, testCatalog(), lh)
 
@@ -247,5 +247,44 @@ func TestClassifyCountsUnknown(t *testing.T) {
 	}
 	if rep.UncoveredCount != 0 {
 		t.Errorf("UncoveredCount: got %d, want 0", rep.UncoveredCount)
+	}
+}
+
+func TestClassifyUnparsableTargetIsUndecidedNotCovered(t *testing.T) {
+	// A configured but unparsable target (no analyzable host) must never be
+	// treated as local: it cannot be claimed to cover the local service.
+	listeners := []Listener{{Port: 3306, Transport: "tcp", ProcessVisible: true}}
+	applied := []ProbeTarget{{Type: "mysql", TargetConfigured: true, Hosts: nil, Ports: []uint32{3306}}}
+
+	rep := Classify(listeners, applied, testCatalog(), NewLocalHost("testhost", "", nil))
+
+	if len(rep.Verdicts) != 1 {
+		t.Fatalf("expected 1 verdict, got %d", len(rep.Verdicts))
+	}
+	if rep.Verdicts[0].Status != StatusUncovered {
+		t.Errorf("expected status %v, got %v", StatusUncovered, rep.Verdicts[0].Status)
+	}
+	if rep.UncoveredCount != 1 {
+		t.Errorf("expected UncoveredCount 1, got %d", rep.UncoveredCount)
+	}
+}
+
+func TestClassifyAllRemoteHostsNotCovered(t *testing.T) {
+	// A probe whose configured hosts are ALL remote must not be reported as
+	// covering the local service.
+	lh := NewLocalHost("testhost", "", []string{"192.168.0.2"})
+	listeners := []Listener{{Port: 3306, Transport: "tcp", ProcessVisible: true}}
+	applied := []ProbeTarget{{Type: "mysql", TargetConfigured: true, Hosts: []string{"203.0.113.9", "198.51.100.7"}, Ports: []uint32{3306}}}
+
+	rep := Classify(listeners, applied, testCatalog(), lh)
+
+	if len(rep.Verdicts) != 1 {
+		t.Fatalf("expected 1 verdict, got %d", len(rep.Verdicts))
+	}
+	if rep.Verdicts[0].Status != StatusUncovered {
+		t.Errorf("expected status %v, got %v", StatusUncovered, rep.Verdicts[0].Status)
+	}
+	if rep.UncoveredCount != 1 {
+		t.Errorf("expected UncoveredCount 1, got %d", rep.UncoveredCount)
 	}
 }

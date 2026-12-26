@@ -30,7 +30,7 @@ func newTestMetric(read func() ([]Listener, error), applied func() []ProbeTarget
 		readListeners: read,
 		appliedProbes: applied,
 		cat:           cat,
-		localHost:     NewLocalHost("", "", nil),
+		localHost:     func() LocalHost { return NewLocalHost("", "", nil) },
 		warn:          nil,
 		ttl:           60 * time.Second,
 		maxAge:        5 * time.Minute,

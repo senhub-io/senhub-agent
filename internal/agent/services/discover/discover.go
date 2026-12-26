@@ -31,11 +31,15 @@ type Listener struct {
 // covers nothing.
 type ProbeTarget struct {
 	Type string
-	// Host is the configured target host of the probe, possibly empty. It is
-	// never displayed or logged; it is only used to judge whether the probe
-	// aims at this machine.
-	Host  string
-	Ports []uint32
+	// Hosts are the configured target hosts, parsed from the probe's address
+	// parameters (never the raw value). Empty when no host could be parsed,
+	// even if a target parameter was present.
+	Hosts []string
+	// TargetConfigured is true when the probe declares a target parameter,
+	// whether or not a host could be parsed from it. False means no target at
+	// all, which denotes this machine (the probe binds locally).
+	TargetConfigured bool
+	Ports            []uint32
 }
 
 // CatalogEntry describes one probe type compiled into this build.
@@ -167,34 +171,19 @@ func Classify(listeners []Listener, applied []ProbeTarget, cat Catalog, localHos
 		coveredType := ""
 		undecidedType := ""
 		for _, p := range applied {
-			matches := false
-			for _, port := range p.Ports {
-				if port == l.Port {
-					matches = true
-					break
-				}
-			}
-			if !matches {
+			if !portInList(l.Port, p.Ports) {
 				continue
 			}
-			loc, decided := localHost.Locate(p.Host)
-			switch {
-			case decided && loc:
+			local, undecided := probeCoversLocally(p, localHost)
+			if local {
 				coveredType = p.Type
-			case !decided:
-				// Target host could not be resolved to this machine or
-				// another; remember the first such probe and keep looking
-				// for one that is decidedly local.
-				if undecidedType == "" {
-					undecidedType = p.Type
-				}
-			default:
-				// decided && !loc: the probe targets another machine and
-				// provides no coverage here; ignore it.
-			}
-			if coveredType != "" {
 				break
 			}
+			if undecided && undecidedType == "" {
+				undecidedType = p.Type
+			}
+			// Neither local nor undecided: the probe targets a remote host
+			// and provides no coverage here; ignore it.
 		}
 
 		if coveredType != "" {
@@ -320,4 +309,45 @@ func (lh LocalHost) Locate(target string) (local bool, decided bool) {
 		return true, true
 	}
 	return false, false
+}
+
+// probeCoversLocally judges whether an applied probe, matched on a port,
+// targets THIS machine. local is true when the probe clearly targets this
+// host; undecided is true when it cannot be told (a target is configured but
+// no host parsed, or a host name that is neither this machine nor resolvable
+// here without DNS). A probe with no configured target binds locally, so it is
+// local. For a list of hosts, the probe is local as soon as one host is this
+// machine.
+func probeCoversLocally(p ProbeTarget, localHost LocalHost) (local bool, undecided bool) {
+	if !p.TargetConfigured {
+		return true, false
+	}
+	if len(p.Hosts) == 0 {
+		return false, true
+	}
+	anyUndecided := false
+	for _, h := range p.Hosts {
+		loc, decided := localHost.Locate(h)
+		if decided && loc {
+			return true, false
+		}
+		if !decided {
+			anyUndecided = true
+		}
+		// decided && !loc: a remote host, ignored.
+	}
+	if anyUndecided {
+		return false, true
+	}
+	return false, false
+}
+
+// portInList reports whether port appears in ports.
+func portInList(port uint32, ports []uint32) bool {
+	for _, p := range ports {
+		if p == port {
+			return true
+		}
+	}
+	return false
 }

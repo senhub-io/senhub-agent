@@ -105,9 +105,25 @@ func TestTargetsFromConfigReadsHostPortFromURL(t *testing.T) {
 	}}
 
 	got := TargetsFromConfig(probes, targetsCatalog())
-	want := []ProbeTarget{{Type: "mysql", Host: "localhost", Ports: []uint32{3310}}}
+	want := []ProbeTarget{{Type: "mysql", Hosts: []string{"localhost"}, TargetConfigured: true, Ports: []uint32{3310}}}
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("TargetsFromConfig mismatch:\n got: %#v\nwant: %#v", got, want)
+	}
+}
+
+func TestTargetsFromConfigReadsHostPortFromScalarField(t *testing.T) {
+	// A scalar "address: host:port" field must yield both the parsed host
+	// and the port, not the raw string with a catalog default port.
+	probes := []configuration.ProbeConfig{{
+		Type:   "http",
+		Params: configuration.ProbeConfigParams{"address": "somehost:6379"},
+	}}
+
+	got := TargetsFromConfig(probes, targetsCatalog())
+	want := []ProbeTarget{{Type: "http", Hosts: []string{"somehost"}, TargetConfigured: true, Ports: []uint32{6379}}}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("TargetsFromConfig() = %+v, want %+v", got, want)
 	}
 }

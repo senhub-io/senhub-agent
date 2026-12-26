@@ -3,10 +3,13 @@ package discover
 import (
 	"net"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
+	"senhub-agent.go/internal/agent/probes"
+	"senhub-agent.go/internal/agent/probes/spec"
 	"senhub-agent.go/internal/agent/services/configuration"
 )
 
@@ -15,76 +18,178 @@ import (
 // come from its explicit "port"/"ports" parameters when present, otherwise from
 // the catalog default for its type. Disabled probes and probes with an empty
 // type are skipped.
+// TargetsFromConfig builds the target list (hosts and ports) for every enabled
+// probe, driven by each probe's declared schema so address parameters are
+// picked up automatically. A probe with no configured target is local (empty
+// Hosts, TargetConfigured=false); a probe with a configured but unparseable
+// target keeps TargetConfigured=true with empty Hosts (undecidable, never
+// assumed local). Ports come from explicit values, then the port embedded in
+// an address, then the catalog defaults.
 func TargetsFromConfig(probesCfg []configuration.ProbeConfig, cat Catalog) []ProbeTarget {
 	targets := make([]ProbeTarget, 0, len(probesCfg))
 	for _, p := range probesCfg {
 		if !p.IsEnabled() || p.Type == "" {
 			continue
 		}
-		host, urlPort, urlPortOK := targetHostPort(p.Params)
+		hosts, urlPort, urlPortOK, configured := targetHostPort(p.Type, p.Params)
 		ports := explicitPorts(p.Params)
 		if len(ports) == 0 && urlPortOK {
 			ports = []uint32{urlPort}
 		}
 		if len(ports) == 0 {
-			if entry, ok := cat.Entry(p.Type); ok {
-				ports = append([]uint32(nil), entry.DefaultPorts...)
+			if e, ok := cat.Entry(p.Type); ok {
+				ports = append([]uint32(nil), e.DefaultPorts...)
 			}
 		} else {
 			sort.Slice(ports, func(i, j int) bool { return ports[i] < ports[j] })
 		}
-		targets = append(targets, ProbeTarget{Type: p.Type, Host: host, Ports: ports})
+		targets = append(targets, ProbeTarget{
+			Type:             p.Type,
+			Hosts:            hosts,
+			TargetConfigured: configured,
+			Ports:            ports,
+		})
 	}
 	return targets
 }
 
-// targetHostPort extracts the probe's target host and, when present, its
-// port, from the configuration parameters. It reads the scalar host fields
-// first (host, server, address, target, hostname), then a full-address
-// field (endpoint, url, uri, dsn, base_url, connection_string). The raw
-// address value is NEVER returned, logged or displayed: only the parsed
-// host and port leave this function, because the value may embed a password.
-func targetHostPort(params configuration.ProbeConfigParams) (host string, port uint32, portOK bool) {
-	for _, key := range []string{"host", "server", "address", "target", "hostname"} {
-		if raw, ok := params[key]; ok {
-			if s, ok := raw.(string); ok {
-				s = strings.TrimSpace(s)
-				if s != "" {
-					host = s
-					break
-				}
+// fallbackAddressKeys lists the parameter keys consulted when a probe has no
+// declared schema. It mirrors the common naming used across probe types.
+var fallbackAddressKeys = []string{
+	"host", "hosts", "hostname", "server", "servers",
+	"address", "addresses", "target", "targets",
+	"endpoint", "endpoints", "url", "urls", "uri",
+	"dsn", "brokers", "nodes", "connection_string",
+}
+
+// isListenOrSocketKey reports keys that are not remote connect targets: a
+// listen/bind address of a receiver, or a local unix socket.
+func isListenOrSocketKey(key string) bool {
+	switch strings.ToLower(key) {
+	case "bind_address", "listen_address", "socket", "socket_path":
+		return true
+	}
+	// Matched by exact key, not substring: a connect-target key that merely
+	// contains "bind" or "listen" (a peer_listen_host) must not be excluded.
+	// A socket path not listed here is still safe: it parses to no host and is
+	// judged undecidable, never local.
+	return false
+}
+
+// targetHostPort collects every target host a probe is configured to reach,
+// driven by the probe's schema so a new address parameter is picked up
+// automatically. configured is true when a target parameter is present even
+// if no host could be parsed from it (the target is then undecidable, never
+// assumed local). Listener and socket parameters are not connect targets and
+// are skipped. Raw values are never returned; only parsed hosts and a port.
+func targetHostPort(probeType string, params configuration.ProbeConfigParams) (hosts []string, port uint32, portOK bool, configured bool) {
+	paths := fallbackAddressKeys
+	if s, ok := probes.ProbeSpecFor(probeType); ok {
+		paths = spec.DestinationPaths(s.Params)
+	}
+	for _, path := range paths {
+		last := path
+		if i := strings.LastIndex(path, "."); i >= 0 {
+			last = path[i+1:]
+		}
+		if isListenOrSocketKey(last) {
+			continue
+		}
+		val, present := lookupPath(params, path)
+		if !present {
+			continue
+		}
+		configured = true
+		for _, s := range toStringList(val) {
+			h, pp, pOK := parseAddress(s)
+			if h != "" {
+				hosts = append(hosts, h)
+			}
+			if pOK && !portOK {
+				port, portOK = pp, true
 			}
 		}
 	}
-	for _, key := range []string{"endpoint", "url", "uri", "dsn", "base_url", "connection_string"} {
-		if raw, ok := params[key]; ok {
-			s, ok := raw.(string)
-			if !ok {
-				continue
+	return hosts, port, portOK, configured
+}
+
+// lookupPath walks a dotted path through nested parameter maps. It returns
+// false as soon as a segment is missing or an intermediate value is not a map
+// (a block list is not walked: its address fields, if any, are register or
+// per-item values, not a single connect target).
+func lookupPath(params configuration.ProbeConfigParams, path string) (interface{}, bool) {
+	var current interface{} = params
+	for _, seg := range strings.Split(path, ".") {
+		m, ok := current.(map[string]interface{})
+		if !ok {
+			return nil, false
+		}
+		val, ok := m[seg]
+		if !ok {
+			return nil, false
+		}
+		current = val
+	}
+	return current, true
+}
+
+// toStringList turns a scalar string or a list into the strings it holds,
+// ignoring non-string items.
+func toStringList(v interface{}) []string {
+	switch t := v.(type) {
+	case string:
+		if t == "" {
+			return nil
+		}
+		return []string{t}
+	case []string:
+		return t
+	case []interface{}:
+		var out []string
+		for _, item := range t {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
 			}
-			s = strings.TrimSpace(s)
-			if s == "" {
-				continue
-			}
-			h, p, pOK := parseAddress(s)
-			if host == "" {
-				host = h
-			}
-			if pOK {
-				port = p
-				portOK = true
-			}
-			break // only the first address field found is used
+		}
+		return out
+	}
+	return nil
+}
+
+var hostLabelRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$`)
+
+// validHost reports whether s has the shape of a host: an IP address, or a
+// DNS-style name (letters, digits, dots and hyphens, each label non-empty,
+// no spaces or other characters). It does NOT resolve anything.
+func validHost(s string) bool {
+	if s == "" {
+		return false
+	}
+	if net.ParseIP(s) != nil {
+		return true
+	}
+	if len(s) > 253 {
+		return false
+	}
+	labels := strings.Split(s, ".")
+	if len(labels) == 0 {
+		return false
+	}
+	for _, label := range labels {
+		if !hostLabelRe.MatchString(label) {
+			return false
 		}
 	}
-	return host, port, portOK
+	return true
 }
 
 // parseAddress pulls a host and optional port out of a connection string
 // without ever exposing the string itself. It handles scheme URLs
-// (scheme://[user:pass@]host[:port]/...), libpq-style keyword strings
-// (host=... port=...), and bare host:port. Credentials in the value are
-// never read beyond discarding them.
+// (scheme://[user[:pass]@]host[:port]/...), libpq-style keyword strings
+// (host=... port=...), and bare host or host:port. Only a value shaped like
+// a host or an IP is returned as the host; anything else yields an empty
+// host, so a present-but-unparsable target is later judged undecidable,
+// never local. Credentials embedded in the value are discarded, never read.
 func parseAddress(v string) (host string, port uint32, portOK bool) {
 	v = strings.TrimSpace(v)
 	if v == "" {
@@ -96,13 +201,16 @@ func parseAddress(v string) (host string, port uint32, portOK bool) {
 		if err != nil {
 			return "", 0, false
 		}
-		host = u.Hostname()
+		h := u.Hostname()
+		if !validHost(h) {
+			h = ""
+		}
 		if ps := u.Port(); ps != "" {
 			if p, ok := scalarToUint32(ps); ok {
 				port, portOK = p, true
 			}
 		}
-		return host, port, portOK
+		return h, port, portOK
 	}
 
 	if strings.Contains(v, "=") {
@@ -118,7 +226,7 @@ func parseAddress(v string) (host string, port uint32, portOK bool) {
 			val := strings.TrimSpace(parts[1])
 			switch key {
 			case "host", "hostaddr", "server":
-				if host == "" {
+				if host == "" && validHost(val) {
 					host = val
 				}
 			case "port":
@@ -131,14 +239,19 @@ func parseAddress(v string) (host string, port uint32, portOK bool) {
 	}
 
 	if h, portStr, err := net.SplitHostPort(v); err == nil {
-		host = h
+		if validHost(h) {
+			host = h
+		}
 		if p, ok := scalarToUint32(portStr); ok {
 			port, portOK = p, true
 		}
 		return host, port, portOK
 	}
 
-	return v, 0, false
+	if validHost(v) {
+		return v, 0, false
+	}
+	return "", 0, false
 }
 
 func explicitPorts(params configuration.ProbeConfigParams) []uint32 {
