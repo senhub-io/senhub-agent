@@ -22,6 +22,12 @@ type ExtraCommand struct {
 	// diagnostics that read state and print to stdout without touching
 	// the service, network, log dir, or binary.
 	ReadOnly bool
+	// RequiredTier gates the command behind a licence tier. Empty means no
+	// gate (the default, so existing commands are unaffected). Set it to
+	// "pro" or "enterprise" to require at least that tier; the core refuses
+	// the command before Run when no licence in force grants it. Any other
+	// value is treated as unknown and always refuses (fail-closed).
+	RequiredTier string
 	// Run executes the command. Like the built-in handlers it reads
 	// os.Args itself, so it can parse its own sub-verbs and flags.
 	Run func()

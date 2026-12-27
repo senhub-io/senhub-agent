@@ -2,6 +2,7 @@
 type ExtraCommand struct
   field Name string
   field ReadOnly bool
+  field RequiredTier string
   field Run func()
   field Usage func(w io.Writer)
 func Main()
