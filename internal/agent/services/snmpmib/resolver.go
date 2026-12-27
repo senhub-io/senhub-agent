@@ -30,7 +30,7 @@ import (
 var (
 	initOnce sync.Once
 	mu       sync.Mutex
-	loaded   = map[string]bool{} // absolute file paths already parsed (dedup)
+	loaded   = map[string]bool{} // absolute file paths successfully parsed (available modules)
 )
 
 // Resolver translates numeric OIDs into MIB names. The zero value (or a
@@ -87,6 +87,14 @@ func Load(paths []string, log *logger.ModuleLogger) *Resolver {
 // path (e.g. "IF-MIB" for "IF-MIB.txt"), so we pass that prefix rather
 // than a path. The real module name inside the file drives OID
 // registration regardless of the file name.
+//
+// The gosmi store is process-global and cumulative: a module parsed by
+// an earlier load (e.g. by another probe or a previous config load)
+// stays available. A resolver is therefore active as soon as the
+// modules of its paths are available, even if they were already parsed
+// elsewhere, so a second probe or a config reload must not end up with
+// a disabled resolver. A key is recorded in loaded only on success, so
+// a failed parse is retried on the next load.
 func loadModule(dir, fileName string, log *logger.ModuleLogger) int {
 	moduleName := strings.SplitN(fileName, ".", 2)[0]
 	if moduleName == "" {
@@ -94,14 +102,14 @@ func loadModule(dir, fileName string, log *logger.ModuleLogger) int {
 	}
 	key := filepath.Join(dir, fileName)
 	if loaded[key] {
+		return 1
+	}
+	name, err := gosmi.LoadModule(moduleName)
+	if err != nil || name == "" {
+		log.Warn().Err(err).Str("dir", dir).Str("file", fileName).Msg("MIB file could not be loaded, its OID names will be missing; it will be retried on the next load")
 		return 0
 	}
 	loaded[key] = true
-	name, err := gosmi.LoadModule(moduleName)
-	if err != nil || name == "" {
-		log.Debug().Err(err).Str("file", key).Msg("skipping unparseable/unresolved MIB file")
-		return 0
-	}
 	log.Debug().Str("module", name).Str("file", key).Msg("loaded MIB module")
 	return 1
 }
