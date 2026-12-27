@@ -515,8 +515,7 @@ func Main() {
 	// Registered (out-of-core) subcommands take precedence over the
 	// built-in switch. The enterprise build wires its `ibmi` command
 	// here; the core dispatch stays unaware of it.
-	if cmd, ok := extraCommands[command]; ok {
-		cmd.Run()
+	if dispatchExtraCommand(command) {
 		return
 	}
 
