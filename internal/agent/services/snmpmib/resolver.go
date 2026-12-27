@@ -164,3 +164,91 @@ func joinSubIDs(o types.Oid) string {
 	}
 	return strings.Join(parts, ".")
 }
+
+// Info is the semantic metadata resolved for an OID from the loaded MIBs.
+type Info struct {
+	Name        string
+	OTelType    string // "counter", "gauge", or "" when not a numeric scalar
+	Unit        string
+	Description string
+	Enum        map[int64]string // value->label, or nil
+}
+
+// ResolveRich is Resolve plus the MIB semantic metadata (OTel type, unit,
+// description, named enumerations) of the resolved node.
+func (r *Resolver) ResolveRich(oid string) (Info, bool) {
+	if r == nil || !r.enabled {
+		return Info{}, false
+	}
+	full, err := types.OidFromString(strings.TrimPrefix(oid, "."))
+	if err != nil || len(full) == 0 {
+		return Info{}, false
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	node, err := gosmi.GetNodeByOID(full)
+	if err != nil || node.Name == "" {
+		return Info{}, false
+	}
+	if genericContainers[node.Name] {
+		return Info{}, false
+	}
+	suffix := full[len(node.Oid):]
+	name := node.Name
+	if len(suffix) != 0 {
+		name = node.Name + "." + joinSubIDs(suffix)
+	}
+	info := Info{Name: name}
+
+	// Pick the type source: SmiType (anonymous models.Type) first, else Node.Type.
+	switch {
+	case node.SmiType != nil:
+		info.OTelType = mapOTelType(node.SmiType.Name, node.SmiType.BaseType)
+		info.Unit = node.SmiType.Units
+		if node.Description != "" {
+			info.Description = node.Description
+		} else {
+			info.Description = node.SmiType.Description
+		}
+		if node.SmiType.Enum != nil && len(node.SmiType.Enum.Values) > 0 {
+			info.Enum = make(map[int64]string, len(node.SmiType.Enum.Values))
+			for _, v := range node.SmiType.Enum.Values {
+				info.Enum[v.Value] = v.Name
+			}
+		}
+	case node.Type != nil:
+		info.OTelType = mapOTelType(node.Type.Name, node.Type.BaseType)
+		info.Unit = node.Type.Units
+		if node.Description != "" {
+			info.Description = node.Description
+		} else {
+			info.Description = node.Type.Description
+		}
+		if node.Type.Enum != nil && len(node.Type.Enum.Values) > 0 {
+			info.Enum = make(map[int64]string, len(node.Type.Enum.Values))
+			for _, v := range node.Type.Enum.Values {
+				info.Enum[v.Value] = v.Name
+			}
+		}
+	default:
+		info.Description = node.Description
+	}
+	return info, true
+}
+
+// mapOTelType maps a MIB type name/base type to the OpenTelemetry metric
+// data type: "counter" or "gauge"; "" when not a numeric scalar.
+func mapOTelType(typeName string, base types.BaseType) string {
+	switch typeName {
+	case "Counter32", "Counter64":
+		return "counter"
+	case "Gauge32", "Unsigned32", "Integer32", "Integer", "TimeTicks":
+		return "gauge"
+	}
+	switch base {
+	case types.BaseTypeInteger32, types.BaseTypeUnsigned32,
+		types.BaseTypeInteger64, types.BaseTypeUnsigned64, types.BaseTypeEnum:
+		return "gauge"
+	}
+	return ""
+}
