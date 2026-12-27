@@ -100,6 +100,21 @@ func TestResolveForGateChain(t *testing.T) {
 			t.Errorf("gateDecision(enterprise) = false, want true")
 		}
 	})
+	t.Run("pro insufficient", func(t *testing.T) {
+		dir := t.TempDir()
+		path := writeAgentConfig(t, dir, "", ti.licence(t, license.TierPro, "client1", "jpro", now.Add(30*24*time.Hour)))
+		f, cause, _ := resolveForGate(path)
+		if f.Tier() != license.TierPro {
+			t.Fatalf("tier = %v, want pro (cause %q)", f.Tier(), cause)
+		}
+		if cause != "" {
+			t.Errorf("cause = %q, want empty", cause)
+		}
+		// A valid Pro licence is recognized but is not enough for an enterprise gate.
+		if gateDecision(TierEnterprise, f) {
+			t.Errorf("gateDecision(enterprise) with pro licence = true, want false")
+		}
+	})
 
 	t.Run("grace", func(t *testing.T) {
 		dir := t.TempDir()
