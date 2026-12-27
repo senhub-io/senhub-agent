@@ -2,6 +2,7 @@ package snmpmib
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,12 +14,11 @@ import (
 	"senhub-agent.go/internal/agent/services/logger"
 )
 
-// TestLoadWarnsAndRetriesOnUnreadableMIB épingle le comportement agrégé du
-// chargement d'un dossier de MIB illisibles : un seul avertissement est émis
-// (listant le nombre de fichiers en échec et les premiers noms), le détail
-// par fichier est loggé en Debug, les chemins en échec ne sont pas mis en
-// cache (ils sont donc réessayés au chargement suivant), et un dossier sans
-// MIB valide produit un resolver inactif.
+// TestLoadWarnsAndRetriesOnUnreadableMIB vérifie que Load émet un avertissement
+// (agrégé) pour les fichiers MIB illisibles, que l'avertissement est réémis à
+// chaque appel (pas de cache d'échec), et que le resolver reste inactif.
+// Les lignes de log sont décodées en JSON (et non comparées comme sous-chaînes
+// brutes) afin d'être robuste à l'échappement des antislashs sous Windows.
 func TestLoadWarnsAndRetriesOnUnreadableMIB(t *testing.T) {
 	var buf bytes.Buffer
 	zl := zerolog.New(&buf)
@@ -27,49 +27,79 @@ func TestLoadWarnsAndRetriesOnUnreadableMIB(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"BROKEN-1", "BROKEN-2", "BROKEN-3"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("not a mib\n"), 0o600); err != nil {
-			t.Fatalf("écriture %s : %v", name, err)
+			t.Fatalf("failed to write broken MIB file %s: %v", name, err)
 		}
 	}
 
+	// Premier Load : doit produire exactement une ligne warn agrégée.
 	Load([]string{dir}, ml)
 
-	warnCount := strings.Count(buf.String(), `"level":"warn"`)
-	if warnCount != 1 {
-		t.Errorf("attendu exactement 1 avertissement pour 3 fichiers illisibles, obtenu %d ; logs :\n%s", warnCount, buf.String())
+	var warnLines []map[string]any
+	for _, line := range strings.Split(buf.String(), "\n") {
+		if line == "" {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			continue
+		}
+		if m["level"] == "warn" {
+			warnLines = append(warnLines, m)
+		}
 	}
 
-	var warnLine string
+	if len(warnLines) != 1 {
+		t.Errorf("expected exactly 1 warn log line, got %d\nlogs:\n%s", len(warnLines), buf.String())
+	} else {
+		m := warnLines[0]
+		if got, _ := m["dir"].(string); got != dir {
+			t.Errorf("expected warn dir field %q, got %q\nlogs:\n%s", dir, got, buf.String())
+		}
+		if got, ok := m["failed"].(float64); !ok || got != float64(3) {
+			t.Errorf("expected warn failed field 3, got %v\nlogs:\n%s", m["failed"], buf.String())
+		}
+		files, ok := m["files"].([]any)
+		if !ok {
+			t.Errorf("expected warn files field to be a list, got %T\nlogs:\n%s", m["files"], buf.String())
+		} else {
+			found := false
+			for _, f := range files {
+				if s, _ := f.(string); s == "BROKEN-1" {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("expected warn files field to contain %q, got %v\nlogs:\n%s", "BROKEN-1", files, buf.String())
+			}
+		}
+	}
+
+	// Second Load : l'échec n'est pas mis en cache, on doit ré-avertir.
+	buf.Reset()
+	Load([]string{dir}, ml)
+
+	retried := false
 	for _, line := range strings.Split(buf.String(), "\n") {
-		if strings.Contains(line, `"level":"warn"`) {
-			warnLine = line
+		if line == "" {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			continue
+		}
+		if m["level"] == "warn" {
+			retried = true
 			break
 		}
 	}
-	if warnLine == "" {
-		t.Fatalf("aucune ligne warn trouvée ; logs :\n%s", buf.String())
-	}
-	if !strings.Contains(warnLine, dir) {
-		t.Errorf("la ligne warn ne mentionne pas le dossier %q : %s", dir, warnLine)
-	}
-	if !strings.Contains(warnLine, `"failed":3`) {
-		t.Errorf("la ligne warn ne contient pas \"failed\":3 : %s", warnLine)
-	}
-	if !strings.Contains(warnLine, "BROKEN-1") {
-		t.Errorf("la ligne warn ne liste pas au moins BROKEN-1 : %s", warnLine)
+	if !retried {
+		t.Errorf("expected at least one warn log line on retry (failure should not be cached)\nlogs:\n%s", buf.String())
 	}
 
-	// Les chemins en échec ne sont pas mis en cache : un second chargement
-	// doit réémettre l'avertissement.
-	buf.Reset()
-	Load([]string{dir}, ml)
-	if !strings.Contains(buf.String(), `"level":"warn"`) {
-		t.Errorf("attendu un nouvel avertissement au rechargement (échec non mis en cache) ; logs :\n%s", buf.String())
-	}
-
-	// Un dossier sans MIB valide produit un resolver inactif.
+	// Aucun MIB valide chargé : le resolver doit être inactif.
 	r := Load([]string{dir}, ml)
 	if _, ok := r.Resolve("1.3.6.1.4.1.99991.1"); ok {
-		t.Errorf("Resolve doit échouer (resolver inactif) pour un dossier sans MIB valide")
+		t.Errorf("expected Resolve to return ok=false with no valid MIBs loaded")
 	}
 }
 
