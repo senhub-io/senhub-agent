@@ -13,42 +13,63 @@ import (
 	"senhub-agent.go/internal/agent/services/logger"
 )
 
-// TestLoadWarnsAndRetriesOnUnreadableMIB épingle le comportement de Load face
-// à un dossier contenant une MIB invalide : un avertissement est émis, le
-// chemin en échec n'est pas mis en cache (il est réessayé et re-signalé au
-// prochain appel), et le résolveur reste inactif.
+// TestLoadWarnsAndRetriesOnUnreadableMIB épingle le comportement agrégé du
+// chargement d'un dossier de MIB illisibles : un seul avertissement est émis
+// (listant le nombre de fichiers en échec et les premiers noms), le détail
+// par fichier est loggé en Debug, les chemins en échec ne sont pas mis en
+// cache (ils sont donc réessayés au chargement suivant), et un dossier sans
+// MIB valide produit un resolver inactif.
 func TestLoadWarnsAndRetriesOnUnreadableMIB(t *testing.T) {
 	var buf bytes.Buffer
 	zl := zerolog.New(&buf)
 	ml := logger.NewModuleLogger(&zl, "test.snmpmib")
 
 	dir := t.TempDir()
-	broken := filepath.Join(dir, "BROKEN-MIB")
-	if err := os.WriteFile(broken, []byte("this is not a valid MIB module\n"), 0o600); err != nil {
-		t.Fatalf("failed to write broken MIB: %v", err)
-	}
-
-	_ = Load([]string{dir}, ml)
-
-	logged := buf.String()
-	for _, want := range []string{dir, "BROKEN-MIB", "could not be loaded"} {
-		if !strings.Contains(logged, want) {
-			t.Errorf("expected log output to contain %q; got:\n%s", want, logged)
+	for _, name := range []string{"BROKEN-1", "BROKEN-2", "BROKEN-3"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("not a mib\n"), 0o600); err != nil {
+			t.Fatalf("écriture %s : %v", name, err)
 		}
 	}
 
-	// Le chemin en échec n'est pas mis en cache : un second appel doit
-	// réessayer le fichier et re-signalé l'avertissement.
-	buf.Reset()
-	_ = Load([]string{dir}, ml)
-	logged = buf.String()
-	if !strings.Contains(logged, "could not be loaded") {
-		t.Errorf("expected warning to reappear on retry; got:\n%s", logged)
+	Load([]string{dir}, ml)
+
+	warnCount := strings.Count(buf.String(), `"level":"warn"`)
+	if warnCount != 1 {
+		t.Errorf("attendu exactement 1 avertissement pour 3 fichiers illisibles, obtenu %d ; logs :\n%s", warnCount, buf.String())
 	}
 
+	var warnLine string
+	for _, line := range strings.Split(buf.String(), "\n") {
+		if strings.Contains(line, `"level":"warn"`) {
+			warnLine = line
+			break
+		}
+	}
+	if warnLine == "" {
+		t.Fatalf("aucune ligne warn trouvée ; logs :\n%s", buf.String())
+	}
+	if !strings.Contains(warnLine, dir) {
+		t.Errorf("la ligne warn ne mentionne pas le dossier %q : %s", dir, warnLine)
+	}
+	if !strings.Contains(warnLine, `"failed":3`) {
+		t.Errorf("la ligne warn ne contient pas \"failed\":3 : %s", warnLine)
+	}
+	if !strings.Contains(warnLine, "BROKEN-1") {
+		t.Errorf("la ligne warn ne liste pas au moins BROKEN-1 : %s", warnLine)
+	}
+
+	// Les chemins en échec ne sont pas mis en cache : un second chargement
+	// doit réémettre l'avertissement.
+	buf.Reset()
+	Load([]string{dir}, ml)
+	if !strings.Contains(buf.String(), `"level":"warn"`) {
+		t.Errorf("attendu un nouvel avertissement au rechargement (échec non mis en cache) ; logs :\n%s", buf.String())
+	}
+
+	// Un dossier sans MIB valide produit un resolver inactif.
 	r := Load([]string{dir}, ml)
 	if _, ok := r.Resolve("1.3.6.1.4.1.99991.1"); ok {
-		t.Errorf("expected resolver to be inactive for a directory with no valid MIB, got ok=true")
+		t.Errorf("Resolve doit échouer (resolver inactif) pour un dossier sans MIB valide")
 	}
 }
 

@@ -67,15 +67,27 @@ func Load(paths []string, log *logger.ModuleLogger) *Resolver {
 			// module imports, then load every file in it by module name.
 			gosmi.AppendPath(p)
 			entries, _ := os.ReadDir(p)
+			var failed []string
 			for _, e := range entries {
 				if e.IsDir() {
 					continue
 				}
-				count += loadModule(p, e.Name(), log)
+				c, bad := loadModule(p, e.Name(), log)
+				count += c
+				if bad {
+					failed = append(failed, e.Name())
+				}
+			}
+			if len(failed) > 0 {
+				warnUnloadedMIBs(log, p, failed)
 			}
 		} else {
 			gosmi.AppendPath(filepath.Dir(p))
-			count += loadModule(filepath.Dir(p), filepath.Base(p), log)
+			c, bad := loadModule(filepath.Dir(p), filepath.Base(p), log)
+			count += c
+			if bad {
+				warnUnloadedMIBs(log, filepath.Dir(p), []string{filepath.Base(p)})
+			}
 		}
 	}
 	log.Info().Int("modules_loaded", count).Strs("paths", paths).Msg("Loaded operator SNMP MIBs")
@@ -95,23 +107,44 @@ func Load(paths []string, log *logger.ModuleLogger) *Resolver {
 // elsewhere, so a second probe or a config reload must not end up with
 // a disabled resolver. A key is recorded in loaded only on success, so
 // a failed parse is retried on the next load.
-func loadModule(dir, fileName string, log *logger.ModuleLogger) int {
+//
+// It returns the number of modules contributed (0 or 1) and whether the
+// load attempt failed. Per-file failures are logged at Debug only; the
+// caller aggregates them into a single warning per directory, so a
+// directory holding non-MIB files does not flood the log on every load.
+func loadModule(dir, fileName string, log *logger.ModuleLogger) (int, bool) {
 	moduleName := strings.SplitN(fileName, ".", 2)[0]
 	if moduleName == "" {
-		return 0
+		return 0, false
 	}
 	key := filepath.Join(dir, fileName)
 	if loaded[key] {
-		return 1
+		return 1, false
 	}
 	name, err := gosmi.LoadModule(moduleName)
 	if err != nil || name == "" {
-		log.Warn().Err(err).Str("dir", dir).Str("file", fileName).Msg("MIB file could not be loaded, its OID names will be missing; it will be retried on the next load")
-		return 0
+		log.Debug().Err(err).Str("dir", dir).Str("file", fileName).Msg("MIB file could not be loaded, its OID names will be missing; it will be retried on the next load")
+		return 0, true
 	}
 	loaded[key] = true
 	log.Debug().Str("module", name).Str("file", key).Msg("loaded MIB module")
-	return 1
+	return 1, false
+}
+
+// warnUnloadedMIBs emits a single warning per directory summarising the
+// files that could not be loaded, instead of one warning per file — a
+// directory of non-MIB files would otherwise flood the log on every load.
+func warnUnloadedMIBs(log *logger.ModuleLogger, dir string, failed []string) {
+	const maxFiles = 5
+	files := failed
+	if len(files) > maxFiles {
+		files = files[:maxFiles]
+	}
+	log.Warn().
+		Str("dir", dir).
+		Int("failed", len(failed)).
+		Strs("files", files).
+		Msg("some files in this MIB directory could not be loaded; their OID names will be missing (per-file detail at debug); they will be retried on the next load")
 }
 
 // Resolve translates a dotted numeric OID (with or without a leading dot)
