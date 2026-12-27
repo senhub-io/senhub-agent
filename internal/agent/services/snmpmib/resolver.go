@@ -237,12 +237,18 @@ func (r *Resolver) ResolveRich(oid string) (Info, bool) {
 }
 
 // mapOTelType maps a MIB type name/base type to the OpenTelemetry metric
-// data type: "counter" or "gauge"; "" when not a numeric scalar.
+// data type: "counter" or "gauge"; "" when not a numeric scalar. Textual
+// conventions derived from counters, such as ZeroBasedCounter32/64, keep
+// counter semantics even though their type name differs from
+// "Counter32"/"Counter64"; CounterBasedGauge64 is explicitly a gauge
+// despite "Counter" in its name.
 func mapOTelType(typeName string, base types.BaseType) string {
 	switch typeName {
-	case "Counter32", "Counter64":
+	case "Counter32", "Counter64",
+		"ZeroBasedCounter32", "ZeroBasedCounter64":
 		return "counter"
-	case "Gauge32", "Unsigned32", "Integer32", "Integer", "TimeTicks":
+	case "Gauge32", "Unsigned32", "Integer32", "Integer", "TimeTicks",
+		"CounterBasedGauge64":
 		return "gauge"
 	}
 	switch base {

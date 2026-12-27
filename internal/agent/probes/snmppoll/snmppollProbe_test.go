@@ -104,9 +104,27 @@ func TestOnShutdown_NoError(t *testing.T) {
 
 // A self-contained MIB (same pattern as snmpmib's tests) under a private
 // enterprise arc so it cannot collide with the process-global gosmi store.
+// Typed (Counter32/Gauge32) so the `type: auto` tests can read a metric's
+// type from the MIB with no external dependency.
 const testProbeMIB = `TEST-SENHUBPOLL-MIB DEFINITIONS ::= BEGIN
+
+Counter32 ::= [APPLICATION 1] IMPLICIT INTEGER (0..4294967295)
+Gauge32   ::= [APPLICATION 2] IMPLICIT INTEGER (0..4294967295)
+OBJECT-TYPE MACRO ::= BEGIN END
+
 pollRoot   OBJECT IDENTIFIER ::= { 1 3 6 1 4 1 99992 }
 pollScalar OBJECT IDENTIFIER ::= { pollRoot 7 }
+
+pollPackets OBJECT-TYPE
+    SYNTAX Counter32  MAX-ACCESS read-only  STATUS current
+    DESCRIPTION "Test packet counter."
+    ::= { pollRoot 10 }
+
+pollLoad OBJECT-TYPE
+    SYNTAX Gauge32  MAX-ACCESS read-only  STATUS current
+    DESCRIPTION "Test load gauge."
+    ::= { pollRoot 11 }
+
 END
 `
 

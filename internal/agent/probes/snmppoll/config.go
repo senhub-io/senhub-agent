@@ -72,6 +72,9 @@ type customMapping struct {
 	Metric     string
 	Kind       metricKind
 	IndexLabel string
+	// Auto indicates that the metric type must be resolved from the
+	// operator-configured MIBs at startup ("type: auto").
+	Auto bool
 }
 
 // v3Config holds the USM credentials for SNMPv3 polling. The security
@@ -414,8 +417,14 @@ func parseCustomMappings(v interface{}, haveMIBs bool) ([]customMapping, error) 
 		if metric == "" && !haveMIBs {
 			return nil, fmt.Errorf("'custom_mappings'[%d] requires 'metric' (or configure mib_paths so the name can be resolved from the MIBs)", i)
 		}
+		t := strings.ToLower(strings.TrimSpace(strOf(m["type"])))
 		kind := kindGauge
-		if strings.ToLower(strings.TrimSpace(strOf(m["type"]))) == "counter" {
+		auto := false
+		switch t {
+		case "auto":
+			// Type resolved from the MIB at startup; gauge is the fallback.
+			auto = true
+		case "counter":
 			kind = kindCounter
 		}
 		out = append(out, customMapping{
@@ -423,6 +432,7 @@ func parseCustomMappings(v interface{}, haveMIBs bool) ([]customMapping, error) 
 			Metric:     metric,
 			Kind:       kind,
 			IndexLabel: strings.TrimSpace(strOf(m["index_label"])),
+			Auto:       auto,
 		})
 	}
 	return out, nil

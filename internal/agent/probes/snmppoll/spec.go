@@ -41,7 +41,7 @@ func init() {
 			{Key: "custom_mappings", Kind: probes.KindBlockList, Group: "metrics", Description: "OID to metric mappings", Fields: []probes.ParamSpec{
 				{Key: "oid", Kind: probes.KindString, Required: true, Description: "OID, leading dot optional"},
 				{Key: "metric", Kind: probes.KindString, Description: "Metric name; resolved from mib_paths when omitted"},
-				{Key: "type", Kind: probes.KindString, Default: "gauge", Enum: []string{"gauge", "counter"}, Description: "How the value is reported: a gauge as read, a counter as a monotonic total"},
+				{Key: "type", Kind: probes.KindString, Default: "gauge", Enum: []string{"gauge", "counter", "auto"}, Description: "How the value is reported: a gauge as read, a counter as a monotonic total, or `auto` to take the type from the configured mib_paths (resolved at startup, fixed for the process; switching an existing mapping to `auto` can change its type and start a new series)"},
 				{Key: "index_label", Kind: probes.KindString, Description: "Walk the OID as a table and tag rows with this label"},
 			}},
 			{Key: "discovery", Kind: probes.KindBlock, Group: "discovery", Description: "Topology crawl from seed devices: every device found through LLDP, within allowed_cidrs, is put on the map (topology only, no metrics)", Fields: []probes.ParamSpec{

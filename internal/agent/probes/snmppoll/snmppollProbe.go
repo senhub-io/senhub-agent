@@ -75,23 +75,49 @@ func NewSnmpPollProbe(rawConfig map[string]interface{}, baseLogger *logger.Logge
 	if len(cfg.MibPaths) > 0 {
 		resolver := snmpmib.Load(cfg.MibPaths, moduleLogger)
 		for i := range cfg.Custom {
-			if cfg.Custom[i].Metric != "" {
+			needName := cfg.Custom[i].Metric == ""
+			needType := cfg.Custom[i].Auto
+			if !needName && !needType {
 				continue
 			}
-			label, ok := resolver.Resolve(cfg.Custom[i].OID)
-			if !ok {
-				return nil, fmt.Errorf("snmp_poll custom_mappings[%d]: no 'metric' and OID %s not found in the configured MIBs", i, cfg.Custom[i].OID)
+			info, ok := resolver.ResolveRich(cfg.Custom[i].OID)
+			if needName {
+				if !ok {
+					return nil, fmt.Errorf("snmp_poll custom_mappings[%d]: no 'metric' and OID %s not found in the configured MIBs", i, cfg.Custom[i].OID)
+				}
+				cfg.Custom[i].Metric = info.Name
+				moduleLogger.Debug().
+					Str("oid", cfg.Custom[i].OID).
+					Str("metric", info.Name).
+					Msg("custom mapping name resolved from operator MIBs")
 			}
-			cfg.Custom[i].Metric = label
-			moduleLogger.Debug().
-				Str("oid", cfg.Custom[i].OID).
-				Str("metric", label).
-				Msg("custom mapping name resolved from operator MIBs")
+			if needType {
+				source := "mib"
+				if ok && (info.OTelType == "counter" || info.OTelType == "gauge") {
+					cfg.Custom[i].Kind = metricKind(info.OTelType)
+				} else {
+					cfg.Custom[i].Kind = kindGauge
+					source = "default"
+					moduleLogger.Warn().
+						Str("oid", cfg.Custom[i].OID).
+						Msg("custom mapping type could not be inferred from the configured MIBs, defaulting to gauge")
+				}
+				moduleLogger.Info().
+					Str("oid", cfg.Custom[i].OID).
+					Str("type", string(cfg.Custom[i].Kind)).
+					Str("source", source).
+					Msg("custom mapping type resolved")
+			}
 		}
 	} else {
 		for i := range cfg.Custom {
 			if cfg.Custom[i].Metric == "" {
 				return nil, fmt.Errorf("snmp_poll custom_mappings[%d]: 'metric' is required without mib_paths", i)
+			}
+			if cfg.Custom[i].Auto {
+				moduleLogger.Warn().
+					Str("oid", cfg.Custom[i].OID).
+					Msg("custom mapping type 'auto' has no effect without mib_paths, defaulting to gauge")
 			}
 		}
 	}

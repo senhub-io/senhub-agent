@@ -84,7 +84,7 @@ one series per interface (`if_index` tag).
 
 <!-- schema:params:start -->
 <!-- Generated from the probe's schema. Run `make docs-params` after changing it. -->
-<!-- sha256:c52dfb1bf64f0ba10964e9326b75c0103a364edfefd2ee46f4b865f8cc4b5d4e -->
+<!-- sha256:6778392e31ae8392095178c356b52c2cc0fb5f542682d4e0bad059013ca75945 -->
 
 | Parameter | Must set | Default | Description |
 |---|---|---|---|
@@ -118,7 +118,7 @@ one series per interface (`if_index` tag).
 | `custom_mappings` | No | - | OID to metric mappings |
 | `custom_mappings[].oid` | Yes | - | OID, leading dot optional |
 | `custom_mappings[].metric` | No | - | Metric name; resolved from mib_paths when omitted |
-| `custom_mappings[].type` | No | `gauge` | How the value is reported: a gauge as read, a counter as a monotonic total. One of `gauge`, `counter` |
+| `custom_mappings[].type` | No | `gauge` | How the value is reported: a gauge as read, a counter as a monotonic total, or `auto` to take the type from the configured mib_paths (resolved at startup, fixed for the process; switching an existing mapping to `auto` can change its type and start a new series). One of `gauge`, `counter`, `auto` |
 | `custom_mappings[].index_label` | No | - | Walk the OID as a table and tag rows with this label |
 | `discovery` | No | - | Topology crawl from seed devices: every device found through LLDP, within allowed_cidrs, is put on the map (topology only, no metrics) |
 | `discovery.seeds` | No | - | Entry-point device addresses; default: the host's default gateways |
@@ -165,6 +165,18 @@ one series per interface (`if_index` tag).
 At least one entry under `mibs` or `custom_mappings` is required.
 Configuration errors are accumulated and reported together at
 startup, not one at a time.
+
+With `type: auto`, the metric type is read from the configured
+`mib_paths` at startup and then fixed for the lifetime of the process;
+it does not switch while the agent is running. Switching an existing
+mapping from `gauge` to `auto` can change its type: a counter takes a
+`_total` suffix in Prometheus, which is a new series — the old one
+stops receiving data — and in PRTG a channel may be renamed if it
+shares its display name with another channel, in which case PRTG loses
+that channel's history. An explicit `type` (`gauge` or `counter`)
+always takes precedence; without `auto`, nothing changes. An OID whose
+type cannot be read from the MIBs falls back to `gauge` with a warning
+in the agent log.
 
 `retries` matters on a congested link: UDP loses packets, and each
 attempt costs one `timeout` before the device counts as unanswered.
