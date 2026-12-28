@@ -19,8 +19,8 @@ service. It is the Windows counterpart of the `systemd` probe on Linux.
   type: winservices
 ```
 
-All services visible to the SCM are monitored by default. Use `services` to
-restrict to a subset.
+By default the probe watches the services configured for automatic start,
+delayed included. Use `services` to name the services to watch instead.
 
 ## Parameters
 
@@ -45,9 +45,10 @@ than failing the whole collection.
 | Metric | Unit | Description |
 |---|---|---|
 | `senhub.winservices.up` | 1 | 1 when the SCM is reachable and the probe completed its cycle |
-| `windows.service.state` | 1 | 1 when the service is in the Running state, 0 otherwise, tagged with `windows.service.name` |
-| `windows.service.status` | 1 | Raw SCM service status code (1=Stopped, 2=Start Pending, 3=Stop Pending, 4=Running, …) per service |
-| `windows.service.start_type` | 1 | How the service is configured to start: 0 boot, 1 system, 2 automatic, 3 manual, 4 disabled, 5 automatic with delayed start. Absent for a service whose configuration cannot be read. Not a PRTG channel |
+| `host.service.running` | 1 | 1 when the service is running, 0 otherwise, per watched service. The only per-service series with `detail: state`, the default |
+| `windows.service.state` | 1 | 1 when the service is in the Running state, 0 otherwise, tagged with `windows.service.name`. With `detail: full` only |
+| `windows.service.status` | 1 | Raw SCM service status code (1=Stopped, 2=Start Pending, 3=Stop Pending, 4=Running, …) per service. With `detail: full` only |
+| `windows.service.start_type` | 1 | How the service is configured to start: 0 boot, 1 system, 2 automatic, 3 manual, 4 disabled, 5 automatic with delayed start. Absent for a service whose configuration cannot be read. Not a PRTG channel. With `detail: full` only |
 
 ## Operational notes
 
