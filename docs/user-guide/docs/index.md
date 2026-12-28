@@ -6,41 +6,84 @@ hide:
 
 # SenHub Agent documentation
 
-The **OpenTelemetry-native infrastructure agent** — a single agent you deploy on
-a server you control that turns the state of your infrastructure into clean,
-queryable telemetry, and exposes it through whichever monitoring or
-observability tool you already operate (PRTG, Nagios, Zabbix, Prometheus, OTLP).
+SenHub Agent is installed on a server you control. It collects the state of
+your infrastructure and exposes it to the monitoring tool you already operate
+(PRTG, Nagios, Zabbix, Prometheus, OTLP).
 
 [Get started](installation.md){ .md-button .amber }
 [What's new](whats-new/index.md){ .md-button }
 
+## Install
+
+Debian/Ubuntu:
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://packages.senhub.io/gpg.key | sudo gpg --dearmor --yes -o /etc/apt/keyrings/senhub.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/senhub.gpg] https://packages.senhub.io/apt stable main" | sudo tee /etc/apt/sources.list.d/senhub.list
+sudo apt update && sudo apt install senhub-agent-oss
+```
+
+Windows (administrator prompt, after downloading the MSI from the latest release):
+
+```bat
+msiexec /i senhub-agent-oss-<version>-amd64.msi /qn
+```
+
+For RHEL, the container image and the full detail, see
+[Installation](installation.md#quick-install).
+
+## Connect your tool
+
 <div class="grid cards" markdown>
 
--   :material-rocket-launch: __Getting started__
+-   :material-pulse: __PRTG__
 
     ---
 
-    Install the agent as a service in three steps and point your monitoring
-    tool at it.
+    One HTTP Data Advanced sensor per probe, with the lookup files provided.
 
-    [:octicons-arrow-right-24: Installation](installation.md)
+    [:octicons-arrow-right-24: PRTG](prtg.md)
 
--   :material-docker: __Container__
-
-    ---
-
-    One required variable and one mount. The image writes its configuration
-    from the environment and checks it before the agent starts.
-
-    [:octicons-arrow-right-24: Running in a container](container.md)
-
--   :material-cog: __Configuration__
+-   :material-eye-check-outline: __Nagios__
 
     ---
 
-    Configure probes, storage strategies, licensing and auto-updates from YAML.
+    A plugin calls the agent over HTTP, with the check definitions provided.
 
-    [:octicons-arrow-right-24: Configuration](configuration.md)
+    [:octicons-arrow-right-24: Nagios](nagios.md)
+
+-   :material-chart-areaspline: __Zabbix__
+
+    ---
+
+    The agent runs as a native active Zabbix agent, with templates and
+    autoregistration.
+
+    [:octicons-arrow-right-24: Zabbix](zabbix.md)
+
+-   :material-fire: __Prometheus / VictoriaMetrics__
+
+    ---
+
+    The agent exposes a `/metrics` endpoint to scrape, with alert rules and
+    dashboards provided.
+
+    [:octicons-arrow-right-24: Prometheus](prometheus/index.md)
+
+-   :material-swap-horizontal: __OTLP / OpenTelemetry__
+
+    ---
+
+    The agent pushes metrics, logs and entities to an OpenTelemetry collector.
+
+    [:octicons-arrow-right-24: OTLP](otlp.md)
+
+</div>
+
+## Go further
+
+<div class="grid cards" markdown>
 
 -   :material-radar: __Probes__
 
@@ -50,35 +93,36 @@ observability tool you already operate (PRTG, Nagios, Zabbix, Prometheus, OTLP).
 
     [:octicons-arrow-right-24: Browse probes](probes/index.md)
 
--   :material-swap-horizontal: __Outputs__
+-   :material-cog: __Configuration__
 
     ---
 
-    PRTG, Nagios, Zabbix, Prometheus and OTLP — one neutral pipeline, every output.
+    Probes, storage strategies, licensing and auto-updates, from YAML.
 
-    [:octicons-arrow-right-24: OpenTelemetry](otlp.md)
+    [:octicons-arrow-right-24: Configuration](configuration.md)
 
--   :material-monitor-dashboard: __Web interface__
+-   :material-docker: __Container__
+
+    ---
+
+    One required variable and one mount; the configuration is written from the
+    environment and checked before the agent starts.
+
+    [:octicons-arrow-right-24: Running in a container](container.md)
+
+-   :material-monitor-dashboard: __Web console__
 
     ---
 
     Overview, probe and output editors, and the sensor URLs for your poller.
 
-    [:octicons-arrow-right-24: Web interface](web-interface.md)
-
--   :material-history: __What's new__
-
-    ---
-
-    Release notes for every version, tagged by the kind of change.
-
-    [:octicons-arrow-right-24: Release notes](whats-new/index.md)
+    [:octicons-arrow-right-24: Web console](web-interface.md)
 
 </div>
 
 !!! note "Which version am I reading?"
-    Use the version selector in the top bar to switch between **latest**,
-    **dev** (unreleased) and the archived **0.1** line.
+    Use the version selector in the top bar to switch between **latest** (the
+    current release) and **dev** (unreleased changes).
 
 ---
 
