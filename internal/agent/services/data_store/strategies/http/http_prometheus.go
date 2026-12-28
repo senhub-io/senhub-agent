@@ -49,13 +49,14 @@ func (a *cacheAdapter) GetAll() []otelmapper.CacheMetric {
 			continue
 		}
 		out = append(out, otelmapper.CacheMetric{
-			ProbeName:  m.ProbeName,
-			ProbeType:  probeType,
-			MetricName: m.MetricName,
-			Value:      val,
-			Unit:       m.Unit,
-			Tags:       m.Tags,
-			Histogram:  m.Histogram,
+			ProbeName:   m.ProbeName,
+			ProbeType:   probeType,
+			MetricName:  m.MetricName,
+			Value:       val,
+			Unit:        m.Unit,
+			Tags:        m.Tags,
+			Histogram:   m.Histogram,
+			Description: m.Description,
 		})
 	}
 	return out

@@ -914,11 +914,12 @@ func (d *dataStore) applyUnitCorrections(datapoints []datapoint.DataPoint) []dat
 
 		// Create corrected datapoint
 		correctedDatapoints[i] = datapoint.DataPoint{
-			Name:      dp.Name,
-			Value:     correctedValue,
-			Timestamp: dp.Timestamp,
-			Tags:      enrichedTags,
-			Histogram: dp.Histogram,
+			Name:        dp.Name,
+			Value:       correctedValue,
+			Timestamp:   dp.Timestamp,
+			Tags:        enrichedTags,
+			Histogram:   dp.Histogram,
+			Description: dp.Description,
 		}
 	}
 

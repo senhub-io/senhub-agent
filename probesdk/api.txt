@@ -74,6 +74,7 @@ const ShowResolved senhub-agent.go/internal/agent/services/configuration.ShowMod
 func ParseDuration(value any) (time.Duration, error)
 == senhub-agent.go/probesdk/datapoint (package datapoint) ==
 alias DataPoint = senhub-agent.go/internal/agent/types/datapoint.DataPoint
+  field Description string `json:"description,omitempty"`
   field Histogram *senhub-agent.go/internal/agent/types/datapoint.HistogramValue `json:"histogram,omitempty"`
   field Name string `json:"name"`
   field Tags []senhub-agent.go/internal/agent/tags.Tag `json:"tags,omitempty"`
@@ -83,6 +84,7 @@ alias DataPoint = senhub-agent.go/internal/agent/types/datapoint.DataPoint
 func CreatePrtgChannelExactTag(channel string) senhub-agent.go/internal/agent/tags.Tag
 func CreatePrtgMetricIdTag(metricID string) senhub-agent.go/internal/agent/tags.Tag
 alias DataPoint = senhub-agent.go/internal/agent/types/datapoint.DataPoint
+  field Description string `json:"description,omitempty"`
   field Histogram *senhub-agent.go/internal/agent/types/datapoint.HistogramValue `json:"histogram,omitempty"`
   field Name string `json:"name"`
   field Tags []senhub-agent.go/internal/agent/tags.Tag `json:"tags,omitempty"`

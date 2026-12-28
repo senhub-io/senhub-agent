@@ -113,6 +113,11 @@ type CacheMetric struct {
 	// the source DataPoint. Nil for scalar metrics; set only for
 	// OTLP-ingested explicit-bucket histograms.
 	Histogram *datapoint.HistogramValue
+
+	// Minimal form consumed by Resolve; the description flows from here to the
+	// Prometheus HELP line and the OTLP description via resolveTypedPassthrough.
+	// Never an attribute, so never part of a series key.
+	Description string
 }
 
 // ResolveOptions tunes the resolver's per-scrape behavior. Currently used

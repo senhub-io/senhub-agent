@@ -78,13 +78,14 @@ func (s *store) upsertAt(dp datapoint.DataPoint, receivedAt time.Time) {
 	s.mu.Lock()
 	s.entries[storeKey(probeName, probeType, dp.Name, tagMap)] = entry{
 		metric: otelmapper.CacheMetric{
-			ProbeName:  probeName,
-			ProbeType:  probeType,
-			MetricName: dp.Name,
-			Value:      dp.Value,
-			Unit:       unit,
-			Tags:       tagMap,
-			Histogram:  dp.Histogram,
+			ProbeName:   probeName,
+			ProbeType:   probeType,
+			MetricName:  dp.Name,
+			Value:       dp.Value,
+			Unit:        unit,
+			Tags:        tagMap,
+			Histogram:   dp.Histogram,
+			Description: dp.Description,
 		},
 		observedAt: when,
 		receivedAt: receivedAt,

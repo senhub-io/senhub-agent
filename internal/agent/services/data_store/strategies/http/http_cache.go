@@ -647,6 +647,12 @@ type CachedMetric struct {
 	// Histogram is the native distribution payload for OTLP-ingested
 	// explicit-bucket histograms. Nil for every scalar metric.
 	Histogram *datapoint.HistogramValue
+
+	// Typed passthrough data (e.g. a MIB DESCRIPTION) destined only for the
+	// OTLP description and the Prometheus HELP line. PRTG/Nagios outputs read
+	// this struct directly and ignore this field, so it alters no channel name
+	// or key.
+	Description string
 }
 
 // NewMetricCache creates a new metric cache with the specified TTL and
@@ -985,6 +991,7 @@ func (c *MetricCache) AddDataPointsWithTransformer(dataPoints []datapoint.DataPo
 			Tags:        tags,
 			Histogram:   dp.Histogram,
 			PRTGChannel: prtgChannel,
+			Description: dp.Description,
 		}
 
 		// TSDB approach: Store/replace metric by unique key (deduplication at write-time)

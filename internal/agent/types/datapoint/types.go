@@ -22,6 +22,10 @@ type DataPoint struct {
 	// count so sinks without histogram rendering (PRTG, Nagios, cloud)
 	// still see a meaningful numeric.
 	Histogram *HistogramValue `json:"histogram,omitempty"`
+	// Typed passthrough data (e.g. a MIB DESCRIPTION), carried only to the OTLP
+	// description and the Prometheus HELP line. Never emitted as tag/label, so
+	// it can never leak into a series key or a PRTG channel name.
+	Description string `json:"description,omitempty"`
 }
 
 // HistogramValue is the transport-neutral payload of one explicit-bucket

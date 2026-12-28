@@ -3,6 +3,7 @@ package otelmapper
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"senhub-agent.go/internal/agent/services/data_store/transformers"
 )
@@ -229,10 +230,38 @@ func temporalityFromTags(t map[string]string) string {
 	return ""
 }
 
+// maxDescriptionBytes caps the passthrough description carried to the
+// Prometheus `# HELP` line and the OTLP metric description. One description
+// per metric name, so 512 bytes is ample and keeps an upstream-supplied
+// string (a MIB DESCRIPTION) from inflating every scrape.
+const maxDescriptionBytes = 512
+
+// normalizeDescription makes a free-form, possibly untrusted description
+// deterministic and bounded: invalid UTF-8 runes are dropped, every
+// whitespace run (including newlines and tabs) collapses to a single space
+// with the ends trimmed, and the result is cut to maxDescriptionBytes on a
+// rune boundary so a multi-byte rune is never split. The same input always
+// yields the same output.
+func normalizeDescription(s string) string {
+	s = strings.ToValidUTF8(s, "")
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) <= maxDescriptionBytes {
+		return s
+	}
+	cut := maxDescriptionBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
 // resolveTypedPassthrough emits an OtelRecord for a datapoint that already
 // carries a canonical OTel name and declares its instrument type in the
 // otel_type tag, with no transformer definition. Value and unit are taken
 // as received; an unrecognised type falls back to gauge (the safe default).
+// A caller-supplied description is normalized here — the single place the
+// passthrough description is cleaned and attached — and the generic string
+// stands in when none was carried.
 func resolveTypedPassthrough(m CacheMetric, otelType string, opts ResolveOptions) []OtelRecord {
 	switch otelType {
 	case "counter", "gauge", "updowncounter":
@@ -254,6 +283,10 @@ func resolveTypedPassthrough(m CacheMetric, otelType string, opts ResolveOptions
 			attrs[tagName] = tagVal
 		}
 	}
+	desc := normalizeDescription(m.Description)
+	if desc == "" {
+		desc = "pass-through metric (no transformer definition)"
+	}
 	return []OtelRecord{{
 		Name:        m.MetricName,
 		Unit:        m.Unit,
@@ -261,7 +294,7 @@ func resolveTypedPassthrough(m CacheMetric, otelType string, opts ResolveOptions
 		Temporality: temporalityFromTags(m.Tags),
 		Attributes:  attrs,
 		Value:       m.Value,
-		Description: "pass-through metric (no transformer definition)",
+		Description: desc,
 	}}
 }
 

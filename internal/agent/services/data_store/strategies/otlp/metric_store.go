@@ -79,6 +79,9 @@ type storedMetric struct {
 	// last successful emission. Pending entries are exported once at
 	// their observedAt, regardless of vouching state.
 	pending bool
+	// Carried through the LWW slot, then copied into the export candidate's
+	// CacheMetric. Purely typed passthrough, never a series key.
+	description string
 }
 
 // exportCandidate is one stored series selected for export by snapshot.
@@ -266,6 +269,7 @@ func (s *metricStore) upsertAt(dp datapoint.DataPoint, receivedAt time.Time) {
 		receivedAt:    receivedAt,
 		lastEmittedAt: lastEmittedAt,
 		pending:       true,
+		description:   dp.Description,
 	}
 	s.mu.Unlock()
 }
@@ -424,13 +428,14 @@ func (s *metricStore) snapshot(now time.Time) []exportCandidate {
 func (e storedMetric) candidate(key string, at time.Time, keepalive bool) exportCandidate {
 	return exportCandidate{
 		Metric: otelmapper.CacheMetric{
-			ProbeName:  e.probeName,
-			ProbeType:  e.probeType,
-			MetricName: e.metricName,
-			Value:      e.value,
-			Unit:       e.unit,
-			Tags:       e.tags,
-			Histogram:  e.histogram,
+			ProbeName:   e.probeName,
+			ProbeType:   e.probeType,
+			MetricName:  e.metricName,
+			Value:       e.value,
+			Unit:        e.unit,
+			Tags:        e.tags,
+			Histogram:   e.histogram,
+			Description: e.description,
 		},
 		At:         at,
 		Keepalive:  keepalive,
