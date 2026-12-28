@@ -104,6 +104,7 @@ nav:
   - Configuration: configuration.md
   - Secret store: secret-store.md
   - HTTP / HTTPS: http-https.md
+  - PRTG: prtg.md
   - Nagios: nagios.md
   - Zabbix: zabbix.md
   - Web console: web-interface.md
